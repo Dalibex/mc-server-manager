@@ -524,5 +524,7 @@
     "opTitle": "¿Hacer operador a {name}?",
     "opText": "Los operadores pueden usar todos los comandos del juego, incluso apagar el server.",
     "notTold": "El server no dice ahora quién está conectado. Puede estar ocupado o tener desactivada la opción enable-status."
-  }
+  },
+  "refreshing": "Actualizando",
+  "refreshed": "Actualizado"
 }

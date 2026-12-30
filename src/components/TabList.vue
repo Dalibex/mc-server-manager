@@ -30,8 +30,8 @@ function move(step: number) {
       :aria-selected="name === selected"
       :aria-controls="`${id}-panel`"
       :tabindex="name === selected ? 0 : -1"
-      class="-mb-px border-b-2 px-3 py-2 font-medium hover:text-text"
-      :class="name === selected ? 'border-brand text-text' : 'border-transparent text-muted'"
+      class="tab relative -mb-px px-3 py-2 font-medium transition-colors hover:text-text"
+      :class="name === selected ? 'text-text' : 'text-muted'"
       @click="selected = name"
       @keydown.right.prevent="move(1)"
       @keydown.left.prevent="move(-1)"
@@ -40,3 +40,23 @@ function move(step: number) {
     </button>
   </div>
 </template>
+
+<style scoped>
+.tab::after {
+  position: absolute;
+  inset: auto 0 0;
+  height: 2px;
+  background: var(--color-brand);
+  content: "";
+  opacity: 0;
+  transform: scaleX(0.6);
+  transition:
+    transform 200ms var(--ease-out),
+    opacity 200ms var(--ease-out);
+}
+
+.tab[aria-selected="true"]::after {
+  opacity: 1;
+  transform: none;
+}
+</style>

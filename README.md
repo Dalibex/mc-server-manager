@@ -35,3 +35,5 @@ Read [the contributing guide](CONTRIBUTING.md) to set up the project, report a p
 ---
 
 Not an official Minecraft product. Not approved by or associated with Mojang or Microsoft.
+
+The logos of Fabric, Forge and Paper belong to their projects. [Their sources and licenses](src/assets/loaders/README.md) are next to the files.

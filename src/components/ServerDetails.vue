@@ -7,6 +7,7 @@ import type { UsageHistory } from "../usage";
 import { useOnlinePlayers } from "../useOnlinePlayers";
 import GameOptions from "./GameOptions.vue";
 import LaunchSettings from "./LaunchSettings.vue";
+import LoaderIcon from "./LoaderIcon.vue";
 import ServerAccess from "./ServerAccess.vue";
 import ServerBackups from "./ServerBackups.vue";
 import ServerConsole from "./ServerConsole.vue";
@@ -58,10 +59,13 @@ const tabTexts = computed(() => ({
 }));
 
 const facts = computed(() => [
-  { label: t("type"), value: t(`loader.${server.loader}`) },
+  { label: t("type"), value: t(`loader.${server.loader}`), loader: server.loader },
   { label: t("version"), value: server.minecraftVersion ?? t("unknown") },
   { label: t("runtime.label"), value: t(`runtime.${server.runtime}`) },
 ]);
+/** The server is about to change its state, and the user waits for it. */
+const isChanging = computed(() => state?.state === "starting" || state?.state === "stopping");
+
 const { online, count: onlineCount } = useOnlinePlayers(
   () => server,
   () => state,
@@ -84,12 +88,21 @@ const reasonText = computed(() => {
   <article class="flex min-h-full flex-col gap-5">
     <header class="grid gap-3">
       <div class="flex flex-wrap items-start justify-between gap-3">
-        <div class="min-w-0">
-          <h2 class="text-2xl font-semibold break-words">{{ server.name }}</h2>
-          <p class="text-muted">
-            <ServerStatus role="status" class="font-medium text-text" :status="state" />
-            <template v-if="port"> · {{ t("port", { port }) }}</template>
-          </p>
+        <div class="flex min-w-0 items-center gap-4">
+          <span class="grid size-14 shrink-0 place-items-center rounded-xl bg-raised">
+            <LoaderIcon
+              :loader="server.loader"
+              class="size-10"
+              :class="{ breathing: isChanging }"
+            />
+          </span>
+          <div class="min-w-0">
+            <h2 class="text-2xl font-semibold break-words">{{ server.name }}</h2>
+            <p class="text-muted">
+              <ServerStatus role="status" class="font-medium text-text" :status="state" />
+              <template v-if="port"> · {{ t("port", { port }) }}</template>
+            </p>
+          </div>
         </div>
         <ServerControls
           v-if="state"
@@ -102,6 +115,7 @@ const reasonText = computed(() => {
           @kill="emit('kill')"
         />
       </div>
+      <div class="busy-track" :class="{ 'is-busy': isChanging }" aria-hidden="true" />
       <p v-if="waitingFor" role="status" class="flex flex-wrap items-center gap-3 text-muted">
         {{
           waitingFor === server.name ? t("restarting") : t("waitingFor", { name: waitingFor })
@@ -124,9 +138,10 @@ const reasonText = computed(() => {
     <TabList :id="id" v-model="tab" :names="TABS" :texts="tabTexts" :label="t('tabs.label')" />
     <div
       :id="`${id}-panel`"
+      :key="tab"
       role="tabpanel"
       :aria-labelledby="`${id}-${tab}`"
-      class="flex flex-1 flex-col gap-5"
+      class="appear flex flex-1 flex-col gap-5"
     >
       <ServerConsole
         v-if="tab === 'console'"
@@ -184,7 +199,10 @@ const reasonText = computed(() => {
         <dl class="grid gap-3 sm:grid-cols-3">
           <div v-for="fact in facts" :key="fact.label" class="rounded-xl bg-raised p-4">
             <dt class="text-sm text-muted">{{ fact.label }}</dt>
-            <dd class="text-lg font-medium">{{ fact.value }}</dd>
+            <dd class="flex items-center gap-2 text-lg font-medium">
+              <LoaderIcon v-if="fact.loader" :loader="fact.loader" class="size-6" />
+              {{ fact.value }}
+            </dd>
           </div>
         </dl>
         <div class="rounded-xl bg-raised p-4">

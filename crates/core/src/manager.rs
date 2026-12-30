@@ -119,9 +119,27 @@ struct Job {
 /// A backup or a restore in another thread.
 struct Work {
     kind: WorkKind,
-    progress: Arc<Mutex<Option<Progress>>>,
+    progress: SharedProgress,
     result: JoinHandle<Result<(), WorkError>>,
 }
+
+/// The stage of a backup or a restore, and the percentage of the whole work.
+type SharedProgress = Arc<Mutex<Option<(Stage, u64)>>>;
+
+/// Joins the steps of a work in one percentage that never goes back.
+struct Steps {
+    /// About how much of the time each step takes, out of 100.
+    weights: &'static [u64],
+    step: usize,
+    last: Option<Progress>,
+}
+
+/// Copy and check.
+const BACKUP_STEPS: &[u64] = &[75, 25];
+/// Check the backup and extract it.
+const RESTORE_STEPS: &[u64] = &[30, 70];
+/// The same, after a backup of the current world.
+const SAFE_RESTORE_STEPS: &[u64] = &[45, 15, 10, 30];
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -783,7 +801,8 @@ impl Manager {
             .unwrap_or_default()
             .backups;
         let minutes = Minutes::of(server);
-        self.run_work(server, kind, move |progress| {
+        self.run_work(server, kind, move |shared| {
+            let progress = &mut Steps::new(BACKUP_STEPS).report_to(&shared);
             remove_unfinished(&folder);
             let world = properties::world_name(&data);
             let mut created = None;
@@ -825,11 +844,18 @@ impl Manager {
             return Err(WorkError::Other("the server must be stopped".into()));
         }
         let folder = backups_folder(server);
-        self.run_work(server, WorkKind::Restore, move |progress| {
+        self.run_work(server, WorkKind::Restore, move |shared| {
             backup::recover(&data)?;
             let world = properties::world_name(&data);
             // Without a world there is nothing to lose
-            if data.join(&world).join("level.dat").is_file() {
+            let has_world = data.join(&world).join("level.dat").is_file();
+            let steps = if has_world {
+                SAFE_RESTORE_STEPS
+            } else {
+                RESTORE_STEPS
+            };
+            let progress = &mut Steps::new(steps).report_to(&shared);
+            if has_world {
                 let name = backup_name(&folder, BEFORE_RESTORE);
                 backup::create(&data, &world, &folder, &name, progress)?;
             }
@@ -856,7 +882,7 @@ impl Manager {
         &self,
         server: &Server,
         kind: WorkKind,
-        action: impl FnOnce(&mut dyn FnMut(Progress)) -> Result<(), WorkError> + Send + 'static,
+        action: impl FnOnce(SharedProgress) -> Result<(), WorkError> + Send + 'static,
     ) -> Result<(), WorkError> {
         let mut known = lock(&self.servers);
         let is_busy = known.work.contains_key(&server.path)
@@ -866,9 +892,9 @@ impl Manager {
             return Err(WorkError::Other("the server is busy".into()));
         }
         known.results.remove(&server.path);
-        let progress = Arc::new(Mutex::new(None));
+        let progress = SharedProgress::default();
         let shared = Arc::clone(&progress);
-        let result = thread::spawn(move || action(&mut |now| *lock(&shared) = Some(now)));
+        let result = thread::spawn(move || action(shared));
         let work = Work {
             kind,
             progress,
@@ -1328,16 +1354,37 @@ fn port_problem(
 impl Work {
     fn state(&self) -> WorkState {
         let progress = *lock(&self.progress);
-        let percent = |progress: Progress| {
-            let done = progress.done_bytes.saturating_mul(100);
-            // A file can grow while the app reads it
-            done.checked_div(progress.total_bytes).unwrap_or(0).min(100)
-        };
         WorkState {
             kind: self.kind,
-            stage: progress.map(|progress| progress.stage),
-            percent: progress.map_or(0, percent),
+            stage: progress.map(|(stage, _)| stage),
+            percent: progress.map_or(0, |(_, percent)| percent),
         }
+    }
+}
+
+impl Steps {
+    fn new(weights: &'static [u64]) -> Self {
+        Self {
+            weights,
+            step: 0,
+            last: None,
+        }
+    }
+
+    fn report_to(mut self, shared: &SharedProgress) -> impl FnMut(Progress) {
+        move |now| *lock(shared) = Some((now.stage, self.percent(now)))
+    }
+
+    fn percent(&mut self, now: Progress) -> u64 {
+        let is_next = |last: Progress| last.stage != now.stage || last.done_bytes > now.done_bytes;
+        if self.last.replace(now).is_some_and(is_next) && self.step + 1 < self.weights.len() {
+            self.step += 1;
+        }
+        let before: u64 = self.weights[..self.step].iter().sum();
+        let done = now.done_bytes.saturating_mul(self.weights[self.step]);
+        // A file can grow while the app reads it
+        let done = done.checked_div(now.total_bytes).unwrap_or(0);
+        before + done.min(self.weights[self.step])
     }
 }
 
@@ -2126,7 +2173,7 @@ mod tests {
 
         // Both are closed, but a restore has the world
         let (hold, wait) = std::sync::mpsc::channel::<()>();
-        let work = move |_: &mut dyn FnMut(Progress)| {
+        let work = move |_: SharedProgress| {
             let _ = wait.recv();
             Ok(())
         };
@@ -2232,6 +2279,30 @@ mod tests {
         assert_eq!(manager.game_options(server).unwrap(), port("25570"));
         manager.close_children();
         until(|| manager.closing() == Closing::Done);
+    }
+
+    #[test]
+    fn joins_the_steps_of_a_restore_in_one_percentage() {
+        let mut steps = Steps::new(SAFE_RESTORE_STEPS);
+        let mut percent = |stage, done_bytes, total_bytes| {
+            steps.percent(Progress {
+                stage,
+                done_bytes,
+                total_bytes,
+            })
+        };
+        let seen = [
+            percent(Stage::Copying, 0, 200),
+            percent(Stage::Copying, 100, 200),
+            percent(Stage::Copying, 200, 200),
+            percent(Stage::Checking, 50, 100),
+            percent(Stage::Checking, 100, 100),
+            // The other backup, which the user chose
+            percent(Stage::Checking, 10, 100),
+            percent(Stage::Copying, 0, 100),
+            percent(Stage::Copying, 100, 100),
+        ];
+        assert_eq!(seen, [0, 22, 45, 52, 60, 61, 70, 100]);
     }
 
     #[test]

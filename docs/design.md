@@ -113,6 +113,10 @@ The log hides the two lines that the game writes for each RCON connection from t
 - **A failed backup is visible** in the window until the user reads it.
 - **A volume of Docker is out of reach.** The app needs a folder of the computer in `/data`.
 
+## Motion
+
+The game runs on the same computer, so the interface moves only when something changes. The only animations without an end are the ones of a server that starts or stops, and the ones of a backup. They use `transform` and `opacity`, and they follow the option of the system that reduces the motion.
+
 ## Not decided
 
 A version for the terminal, without a window, would need a separate process that keeps the servers of the app.

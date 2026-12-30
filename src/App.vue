@@ -7,6 +7,8 @@ import { showsSkins } from "./faces";
 import ServerDetails from "./components/ServerDetails.vue";
 import ServerStatus from "./components/ServerStatus.vue";
 import LeaveDialog from "./components/LeaveDialog.vue";
+import LoaderIcon from "./components/LoaderIcon.vue";
+import RefreshButton from "./components/RefreshButton.vue";
 import StartDialog from "./components/StartDialog.vue";
 import { useStart } from "./useStart";
 import { useStates } from "./useStates";
@@ -70,6 +72,11 @@ const refresh = () =>
     if (folder.value) servers.value = await api.listServers();
   });
 
+async function refreshAndTell() {
+  await refresh();
+  return error.value === null;
+}
+
 const chooseFolder = () =>
   run(async () => {
     const chosen = await api.chooseFolder();
@@ -97,22 +104,23 @@ onMounted(() =>
           v-for="server in servers"
           :key="server.path"
           type="button"
-          class="block w-full rounded-lg px-3 py-2 text-left hover:bg-raised"
+          class="flex w-full items-center gap-3 rounded-lg px-3 py-2 text-left transition-colors hover:bg-raised"
           :class="{ 'bg-raised': server === selected }"
           :aria-current="server === selected ? 'true' : undefined"
           @click="selectedPath = server.path"
         >
-          <span class="block truncate">{{ server.name }}</span>
-          <span class="block truncate text-xs text-muted">
-            <ServerStatus class="text-text" :status="states.get(server.path)" />
-            · {{ t(`loader.${server.loader}`) }} {{ server.minecraftVersion }}
+          <LoaderIcon :loader="server.loader" class="size-8" />
+          <span class="min-w-0">
+            <span class="block truncate">{{ server.name }}</span>
+            <span class="block truncate text-xs text-muted">
+              <ServerStatus class="text-text" :status="states.get(server.path)" />
+              · {{ t(`loader.${server.loader}`) }} {{ server.minecraftVersion }}
+            </span>
           </span>
         </button>
       </nav>
       <div v-if="folder" class="grid gap-2">
-        <button type="button" class="btn" :disabled="loading" @click="refresh">
-          {{ t("refresh") }}
-        </button>
+        <RefreshButton :action="refreshAndTell" :disabled="loading" />
         <button type="button" class="btn" :disabled="loading || hasOwnServers" @click="chooseFolder">
           {{ t("changeFolder") }}
         </button>

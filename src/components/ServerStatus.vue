@@ -20,8 +20,8 @@ const state = computed(() => status?.state ?? "checking");
 <template>
   <span class="whitespace-nowrap">
     <span
-      class="mr-1.5 inline-block size-2 rounded-full align-middle"
-      :class="colors[state]"
+      class="mr-1.5 inline-block size-2 rounded-full align-middle transition-colors duration-300"
+      :class="[colors[state], { breathing: state === 'starting' || state === 'stopping' }]"
       aria-hidden="true"
     />
     {{ t(`state.${state}`) }}
