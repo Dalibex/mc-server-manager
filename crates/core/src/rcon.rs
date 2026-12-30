@@ -12,6 +12,7 @@ const COMMAND: i32 = 2;
 const LONGEST_TEXT: usize = 4096;
 
 /// The remote console of a server. It has no `Debug`, so that the password cannot reach a log.
+#[derive(Clone)]
 pub struct Rcon {
     address: SocketAddr,
     password: String,

@@ -77,7 +77,8 @@
     "stopOther": "Guardar y apagar el otro",
     "otherPort": "Usar el puerto {port}",
     "lowMemory": "El server puede usar hasta {needed} de memoria y ahora hay {free} libres. El PC puede ir muy lento.",
-    "anyway": "Encender igualmente"
+    "anyway": "Encender igualmente",
+    "busy": "Hay una copia o una restauración en marcha. Espera a que termine."
   },
   "launch": {
     "title": "Arranque",
@@ -98,20 +99,28 @@
     "extraArgs": "Opciones adicionales para Java"
   },
   "leave": {
-    "title": "Hay un server encendido",
-    "text": "Si lo dejas encendido, la app se queda junto al reloj hasta que se apague.",
-    "keep": "Dejar encendido",
+    "title": {
+      "servers": "Hay un server encendido",
+      "backups": "Hay copias automáticas activas"
+    },
+    "text": {
+      "servers": "Si lo dejas encendido, la app se queda junto al reloj hasta que se apague.",
+      "backups": "Tu server sigue encendido sin la app, pero sus copias automáticas solo se hacen con ella abierta. Puede quedarse junto al reloj."
+    },
+    "keep": "Dejar en segundo plano",
     "stop": "Guardar y apagar",
     "stopping": "Guardando y apagando",
     "stoppingText": "La app se cerrará sola cuando termine.",
     "seeServers": "Ver los servers",
     "tooltip": "MC Server Manager: hay un server encendido",
-    "open": "Abrir"
+    "open": "Abrir",
+    "close": "Cerrar la app"
   },
   "tabs": {
     "label": "Secciones del server",
     "summary": "Resumen",
-    "console": "Consola"
+    "console": "Consola",
+    "backups": "Copias"
   },
   "console": {
     "label": "Consola de {name}",
@@ -124,5 +133,58 @@
     "toEnd": "Ir al final",
     "error": "No se ha podido leer la consola",
     "sendError": "No se ha podido enviar"
+  },
+  "backups": {
+    "create": "Hacer copia ahora",
+    "automatic": "Copias automáticas",
+    "period": "Frecuencia",
+    "never": "Desactivadas",
+    "minutes": "Cada {minutes} minutos de juego",
+    "keep": "Copias que se conservan",
+    "automaticText": "Solo cuenta el tiempo con jugadores dentro y la app abierta, también junto al reloj. Las copias manuales no se borran solas.",
+    "empty": "Todavía no hay copias de este server.",
+    "total": "{count} copias, {size} en total",
+    "restore": "Restaurar",
+    "restoreOne": "Restaurar la copia del {date}",
+    "restoreTitle": "¿Restaurar esta copia?",
+    "restoreText": "El mundo volverá a estar como el {date}. Antes, la app guarda el mundo actual en otra copia.",
+    "delete": "Borrar",
+    "deleteOne": "Borrar la copia del {date}",
+    "deleteTitle": "¿Borrar esta copia?",
+    "deleteText": "La copia del {date} se borra para siempre.",
+    "stopToRestore": "Apaga el server para restaurar una copia.",
+    "notNow": "Espera a que el server esté encendido o apagado del todo.",
+    "noCommands": "La app no puede pedirle que guarde, porque se abrió fuera y no tiene RCON. Apágalo para hacer la copia.",
+    "unreachable": "El mundo de este server está en un volumen de Docker, y la app no puede leerlo.",
+    "kind": {
+      "manual": "Manual",
+      "automatic": "Automática",
+      "beforeRestore": "Antes de restaurar",
+      "other": "De otro programa"
+    },
+    "error": {
+      "cannotSave": "El server no ha podido guardar el mundo, así que no hay copia",
+      "savingIsOff": "Atención: el server ya no guarda solo. Escribe save-on en su consola",
+      "diskFull": "No queda espacio en el disco.",
+      "other": "Ha fallado"
+    }
+  },
+  "work": {
+    "backup": "Haciendo una copia",
+    "automaticBackup": "Haciendo una copia automática",
+    "restore": "Restaurando una copia",
+    "copying": "copiando",
+    "checking": "comprobando",
+    "dismiss": "Entendido",
+    "done": {
+      "backup": "La copia está hecha y comprobada.",
+      "automaticBackup": "La última copia automática está hecha y comprobada.",
+      "restore": "El mundo está restaurado."
+    },
+    "failed": {
+      "backup": "La copia no se ha hecho ({time}).",
+      "automaticBackup": "La copia automática no se ha hecho ({time}).",
+      "restore": "No se ha restaurado la copia ({time})."
+    }
   }
 }

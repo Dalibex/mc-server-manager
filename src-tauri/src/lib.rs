@@ -5,8 +5,8 @@ use std::path::PathBuf;
 
 use background::Background;
 use mcsm_core::{
-    ConsoleLines, LaunchOptions, LaunchSettings, Manager, Server, ServerState, StartProblem,
-    StartRequest, json_file,
+    Backup, ConsoleLines, LaunchOptions, LaunchSettings, Manager, Server, ServerState,
+    StartProblem, StartRequest, WorkError, json_file,
 };
 use settings::Settings;
 use tauri::{AppHandle, Manager as _, RunEvent, State, WindowEvent};
@@ -86,6 +86,42 @@ fn console_lines(
 }
 
 #[tauri::command(async)]
+fn list_backups(manager: State<'_, Manager>, server: Server) -> Result<Vec<Backup>, String> {
+    manager.backups(&server).map_err(|e| e.to_string())
+}
+
+/// `server_states` tells how the backup or the restore continues.
+#[tauri::command(async)]
+fn back_up(manager: State<'_, Manager>, server: Server) -> Result<(), WorkError> {
+    manager.back_up(&server, false)
+}
+
+#[tauri::command(async)]
+fn restore_backup(
+    manager: State<'_, Manager>,
+    server: Server,
+    file_name: String,
+) -> Result<(), WorkError> {
+    manager.restore(&server, &file_name)
+}
+
+#[tauri::command(async)]
+fn delete_backup(
+    manager: State<'_, Manager>,
+    server: Server,
+    file_name: String,
+) -> Result<(), String> {
+    manager
+        .delete_backup(&server, &file_name)
+        .map_err(|e| e.to_string())
+}
+
+#[tauri::command(async)]
+fn forget_result(manager: State<'_, Manager>, server: Server) {
+    manager.forget_result(&server);
+}
+
+#[tauri::command(async)]
 fn send_command(
     manager: State<'_, Manager>,
     server: Server,
@@ -127,9 +163,18 @@ pub fn run() {
             kill_server,
             console_lines,
             send_command,
+            list_backups,
+            back_up,
+            restore_backup,
+            delete_backup,
+            forget_result,
             background::stop_and_exit,
             background::keep_in_background
         ])
+        .setup(|app| {
+            background::watch_backups(app.handle().clone());
+            Ok(())
+        })
         .on_window_event(|window, event| {
             if let WindowEvent::CloseRequested { api, .. } = event {
                 api.prevent_close();
@@ -152,7 +197,7 @@ pub fn run() {
 
 #[cfg(test)]
 mod tests {
-    use mcsm_core::{Control, Reason, ServerState, StartProblem, Status};
+    use mcsm_core::{Control, Players, Reason, ServerState, StartProblem, Status};
     use serde_json::json;
 
     /// `src/api.ts` repeats these shapes by hand.
@@ -179,11 +224,26 @@ mod tests {
             status: Status::Running,
             port: Some(25566),
             control: Control::Console,
+            players: Some(Players {
+                online: 1,
+                max: 5,
+                names: vec!["Ana".into()],
+            }),
             error: None,
+            work: None,
+            result: None,
         };
         assert_eq!(
             serde_json::to_value(state).unwrap(),
-            json!({ "state": "running", "port": 25566, "control": "console", "error": null })
+            json!({
+                "state": "running",
+                "port": 25566,
+                "control": "console",
+                "players": { "online": 1, "max": 5, "names": ["Ana"] },
+                "error": null,
+                "work": null,
+                "result": null
+            })
         );
         let problem = StartProblem::LowMemory {
             needed_mb: 2,

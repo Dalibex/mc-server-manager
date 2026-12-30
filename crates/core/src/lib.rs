@@ -1,5 +1,6 @@
 //! Logic of the manager. It knows nothing about Tauri, so another front end can use it later.
 
+mod backup;
 mod compose;
 mod console;
 mod detect;
@@ -13,13 +14,21 @@ mod process;
 mod properties;
 mod rcon;
 mod status;
+mod talk;
 mod version;
 
+pub use backup::{Backup, Stage};
 pub use console::ConsoleLines;
 pub use detect::{Loader, Runtime, Server, scan};
 pub use java::Java;
 pub use launch::{
-    LaunchOptions, LaunchSettings, Memory, MemorySource, accept_eula, options, save_settings,
+    BackupSettings, LaunchOptions, LaunchSettings, Memory, MemorySource, accept_eula, options,
+    save_settings,
 };
-pub use manager::{Closing, Control, Manager, ServerState, StartProblem, StartRequest};
+pub use manager::{
+    Closing, Control, Manager, NeedsApp, ServerState, StartProblem, StartRequest, WorkKind,
+    WorkResult, WorkState,
+};
+pub use ping::Players;
 pub use status::{Reason, Status};
+pub use talk::WorkError;

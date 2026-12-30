@@ -40,14 +40,24 @@ pub struct TrayTexts {
 pub fn ask_before_closing(window: Window) {
     thread::spawn(move || {
         let servers = window.state::<Servers>();
-        if servers.has_children() {
-            let _ = window.emit("ask-before-closing", ());
+        if let Some(reason) = servers.needs_app() {
+            let _ = window.emit("ask-before-closing", reason);
             return;
         }
         // Docker can still be saving a world, so the app ends after that
         let _ = window.hide();
         servers.close_children();
         exit_after_the_servers(window.app_handle().clone(), Duration::from_millis(100));
+    });
+}
+
+/// Creates the automatic backups, also without a window.
+pub fn watch_backups(app: AppHandle) {
+    thread::spawn(move || {
+        loop {
+            thread::sleep(Duration::from_secs(60));
+            app.state::<Servers>().back_up_on_time();
+        }
     });
 }
 

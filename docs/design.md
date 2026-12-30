@@ -70,6 +70,16 @@ With Docker, the app runs `docker compose up --detach` and `docker compose stop`
 
 The app keeps the last 2000 lines of each console. While the window is minimized it does not ask for them, and it shows them when the window opens again.
 
+## Backups
+
+- **One method for all servers.** Backups are `.zip` files in the `backups` folder of the server. The app reads each one again in full before it reports success. It does not use the system `tar` command: on Windows, `tar.exe` 3.8.9 crashed on files that some mods create.
+- **The server saves before the copy.** The app sends `save-off` and `save-all flush`, copies, and sends `save-on`, also after an error. If `save-on` fails, the app says so. Without commands, such as in a server from outside the app without RCON, a backup needs a stopped server.
+- **What is inside.** The three dimensions of the world, `config`, `defaultconfigs`, `datapacks`, `server.properties` and the lists of players. A restore replaces only the world.
+- **A restore first saves the current world** in another backup. It extracts the new world next to the old one and then moves the folders, so a failure or a power cut does not leave a server without a world.
+- **Automatic backups count minutes with players.** They need the app, with its window or next to the clock. The app deletes only its own automatic backups.
+- **A failed backup is visible** in the window until the user reads it.
+- **A volume of Docker is out of reach.** The app needs a folder of the computer in `/data`.
+
 A version for the terminal, without a window, would need a separate process that keeps the servers. That is not decided.
 
 ## Decisions for the next stages
@@ -77,9 +87,6 @@ A version for the terminal, without a window, would need a separate process that
 These points are agreed but not built.
 
 - **The app opens no network port.**
-- **One backup method for all servers.** Backups are `.zip` files that the app reads again in full before it reports success. It does not use the system `tar` command: on Windows, `tar.exe` 3.8.9 crashed on files that some mods create.
-- **A failed backup is visible.** Automatic backups that fail must show a notice, not only a line in a log.
-- **A restore first saves the current world.**
 
 ## Lessons from earlier scripts
 

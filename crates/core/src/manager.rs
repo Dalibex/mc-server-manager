@@ -1,37 +1,42 @@
 use std::{
     collections::HashMap,
-    fs,
-    io::{self, Write},
+    fs, io,
     net::{Ipv4Addr, SocketAddr, TcpListener},
     path::{Path, PathBuf},
     process::{Child, ChildStdin, Command, Stdio},
-    sync::{Mutex, MutexGuard, PoisonError},
+    sync::{Arc, Mutex, MutexGuard, PoisonError},
     thread::{self, JoinHandle},
-    time::{Duration, Instant},
+    time::{Duration, Instant, SystemTime, UNIX_EPOCH},
 };
 
 use serde::{Deserialize, Serialize};
 
 use crate::{
     Runtime, Server,
+    backup::{self, Backup, Progress, Stage},
     console::{self, ConsoleLines, DockerLog, Log, LogFile, SharedLog},
     docker::Docker,
     launch::{self, LaunchOptions},
-    ping,
+    ping::{self, Players},
     process::hide_window,
     properties,
     rcon::Rcon,
     status::{Checked, Monitor, Reason, Status},
+    talk::{Talk, WorkError},
 };
 
 /// The lines that explain why a server closed.
 const LAST_LINES: usize = 15;
 /// A large modpack needs time to save, so the app waits before it offers to end the process.
 const SLOW_STOP: Duration = Duration::from_secs(3 * 60);
+/// The start of the names of the backups. The app only deletes the automatic ones by itself.
+const MANUAL: &str = "mcsm-manual-";
+const AUTOMATIC: &str = "mcsm-auto-";
+const BEFORE_RESTORE: &str = "mcsm-before-restore-";
+/// The minutes with players since the last automatic backup.
+const MINUTES_FILE: &str = ".mcsm-minutes";
 /// The interface asks for the lines several times a second while it shows them.
 const UNUSED_LOG: Duration = Duration::from_secs(20);
-/// Some commands of large mods need time.
-const SLOW_COMMAND: Duration = Duration::from_secs(60);
 
 /// Starts and stops the servers. Without Docker, the ones that it starts are its children, and
 /// it reads their console. It can also see the ones that another program started.
@@ -64,12 +69,17 @@ struct Servers {
     old_logs: HashMap<PathBuf, SharedLog>,
     docker_logs: HashMap<PathBuf, DockerLog>,
     log_files: HashMap<PathBuf, LogFile>,
+    /// The servers of the last check.
+    list: Vec<Server>,
+    /// The backups and restores in progress, and how the last one of each server ended.
+    work: HashMap<PathBuf, Work>,
+    results: HashMap<PathBuf, WorkResult>,
     exit: Exit,
 }
 
 struct Running {
     process: Child,
-    console: ChildStdin,
+    input: Arc<Mutex<ChildStdin>>,
     log: SharedLog,
     readers: Vec<JoinHandle<()>>,
     port: u16,
@@ -80,6 +90,37 @@ struct Running {
 struct Job {
     is_start: bool,
     result: JoinHandle<Result<(), String>>,
+}
+
+/// A backup or a restore in another thread.
+struct Work {
+    kind: WorkKind,
+    progress: Arc<Mutex<Option<Progress>>>,
+    result: JoinHandle<Result<(), WorkError>>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub enum WorkKind {
+    Backup,
+    AutomaticBackup,
+    Restore,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct WorkState {
+    pub kind: WorkKind,
+    /// Nothing while the server saves its world.
+    pub stage: Option<Stage>,
+    pub percent: u64,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct WorkResult {
+    pub kind: WorkKind,
+    pub error: Option<WorkError>,
+    /// In seconds since 1970.
+    pub time: u64,
 }
 
 #[derive(Clone)]
@@ -112,6 +153,14 @@ pub enum Closing {
     Done,
 }
 
+/// What ends when the app closes.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub enum NeedsApp {
+    Servers,
+    Backups,
+}
+
 /// What the interface shows for one server.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -121,8 +170,11 @@ pub struct ServerState {
     /// Where the server answers now. It can be different from the one in its files.
     pub port: Option<u16>,
     pub control: Control,
+    pub players: Option<Players>,
     /// What Docker said when the last action failed.
     pub error: Option<String>,
+    pub work: Option<WorkState>,
+    pub result: Option<WorkResult>,
 }
 
 /// How the app can stop a server.
@@ -156,6 +208,8 @@ pub struct StartRequest {
 )]
 pub enum StartProblem {
     AlreadyRunning,
+    /// A backup or a restore is in progress.
+    Busy,
     /// A Java process that the app cannot identify can be this server.
     MaybeRunning,
     NoProgram,
@@ -186,6 +240,7 @@ fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
 impl Manager {
     /// Returns one state for each server, in the same order.
     pub fn check(&self, servers: &[Server]) -> Vec<ServerState> {
+        lock(&self.servers).list = servers.to_vec();
         self.check_with(&mut lock(&self.monitor), servers)
     }
 
@@ -214,6 +269,9 @@ impl Manager {
         }
         let mut monitor = lock(&self.monitor);
         let states = self.check_with(&mut monitor, servers);
+        if lock(&self.servers).work.contains_key(&server.path) {
+            return Ok(Some(StartProblem::Busy));
+        }
         let problem = match server.runtime {
             Runtime::Native => self.start_native(server, servers, &states, request)?,
             Runtime::Docker => self.start_docker(server, servers, &states)?,
@@ -244,6 +302,8 @@ impl Manager {
         if let Some(problem) = find_problem(server, servers, states, &options, free_mb, request) {
             return Ok(Some(problem));
         }
+        // A restore can have stopped in the middle, with the app or with the computer
+        backup::recover(&server.path)?;
         let mut command = Command::new(&java.program);
         command.args(arguments);
         let mut known = lock(&self.servers);
@@ -286,6 +346,9 @@ impl Manager {
             }
             return Ok(Some(problem));
         }
+        if let Some(data) = &server.data {
+            backup::recover(data)?;
+        }
         let mut known = lock(&self.servers);
         known.can_start()?;
         let docker = self.docker.clone();
@@ -300,6 +363,10 @@ impl Manager {
             let mut known = lock(&self.servers);
             if known.stopping.contains_key(&server.path) {
                 return Ok(());
+            }
+            // The server writes in its world when it stops
+            if known.work.contains_key(&server.path) {
+                return Err(io::ErrorKind::ResourceBusy.into());
             }
             let open = known.open.get(&server.path).cloned();
             if let Some(child) = known.children.get_mut(&server.path) {
@@ -396,62 +463,233 @@ impl Manager {
         if command == "stop" {
             return self.stop(server);
         }
-        let path = &server.path;
-        let open = {
-            let mut known = lock(&self.servers);
-            if let Some(child) = known.children.get_mut(path) {
-                console::lock(&child.log).push_command(command, "");
-                return child.write(command);
-            }
-            known.open.get(path).cloned()
-        };
         // The server can need seconds to answer
-        let answer = match open {
-            Some(Open {
-                control: Control::Rcon,
-                ..
-            }) => {
-                let rcon = Rcon::of(server).ok_or(io::ErrorKind::Unsupported)?;
-                rcon.run(command, SLOW_COMMAND)?
-            }
-            Some(Open {
-                control: Control::Docker,
-                container: Some(container),
-                ..
-            }) => {
-                let answer = self.docker.command(&container, command, SLOW_COMMAND);
-                answer.map_err(io::Error::other)?
-            }
-            _ => return Err(io::ErrorKind::Unsupported.into()),
-        };
+        let talk = self.talk(server).ok_or(io::ErrorKind::Unsupported)?;
+        let answer = talk.run(command)?;
+        if matches!(talk, Talk::Console { .. }) {
+            return Ok(());
+        }
         let mut known = lock(&self.servers);
-        if let Some(file) = known.log_files.get_mut(path) {
+        if let Some(file) = known.log_files.get_mut(&server.path) {
             file.log.push_command(command, &answer);
         }
-        if let Some(open) = known.docker_logs.get(path) {
+        if let Some(open) = known.docker_logs.get(&server.path) {
             console::lock(&open.log).push_command(command, &answer);
         }
         Ok(())
     }
 
-    /// Whether a server of the app is still open. The ones with Docker do not need the app.
-    pub fn has_children(&self) -> bool {
+    /// How to send commands to a server, if it is open and the app can.
+    fn talk(&self, server: &Server) -> Option<Talk> {
+        let known = lock(&self.servers);
+        if let Some(child) = known.children.get(&server.path) {
+            return Some(child.talk());
+        }
+        let open = known.open.get(&server.path)?;
+        match (open.control, &open.container) {
+            (Control::Rcon, _) => Rcon::of(server).map(Talk::Rcon),
+            (Control::Docker, Some(container)) => Some(Talk::Docker {
+                docker: self.docker.clone(),
+                container: container.clone(),
+            }),
+            _ => None,
+        }
+    }
+
+    /// The backups in the folder of a server, with the newest one first.
+    pub fn backups(&self, server: &Server) -> io::Result<Vec<Backup>> {
+        backup::list(&backups_folder(server))
+    }
+
+    fn state_of(&self, server: &Server) -> Option<ServerState> {
+        // The other servers matter too, because two of them can share a port
+        let mut servers = lock(&self.servers).list.clone();
+        if !servers.iter().any(|other| other.path == server.path) {
+            servers.push(server.clone());
+        }
+        let states = self.check_with(&mut lock(&self.monitor), &servers);
+        let mut both = servers.iter().zip(states);
+        both.find(|(other, _)| other.path == server.path)
+            .map(|(_, state)| state)
+    }
+
+    /// Creates the automatic backups that are due. The app calls it once a minute.
+    pub fn back_up_on_time(&self) {
+        let servers = lock(&self.servers).list.clone();
+        let settings: Vec<_> = servers
+            .iter()
+            .map(|server| {
+                launch::load_settings(&server.path)
+                    .unwrap_or_default()
+                    .backups
+            })
+            .collect();
+        if settings.iter().all(|one| one.every_minutes.is_none()) {
+            return;
+        }
+        let states = self.check_with(&mut lock(&self.monitor), &servers);
+        for ((server, settings), state) in servers.iter().zip(settings).zip(states) {
+            let players = state.players.map_or(0, |players| players.online);
+            let Some(every) = settings.every_minutes else {
+                continue;
+            };
+            // Without players, the world does not change
+            if players == 0 || state.work.is_some() {
+                continue;
+            }
+            // It stays in a file, because a session can be shorter than the time between backups
+            let file = backups_folder(server).join(MINUTES_FILE);
+            let played = fs::read_to_string(&file).ok();
+            let played = played
+                .and_then(|text| text.trim().parse().ok())
+                .unwrap_or(0);
+            let mut played = u32::saturating_add(played, 1);
+            if played >= every {
+                let result = self.back_up(server, true);
+                // After an error, try again soon
+                played = if result.is_ok() {
+                    0
+                } else {
+                    every.saturating_sub(5)
+                };
+                if let Err(error) = result {
+                    lock(&self.servers).remember(
+                        &server.path,
+                        WorkKind::AutomaticBackup,
+                        Some(error),
+                    );
+                }
+            }
+            let _ = fs::create_dir_all(backups_folder(server));
+            let _ = fs::write(&file, played.to_string());
+        }
+    }
+
+    /// Creates a backup in another thread. A running server saves its world before, and does not
+    /// write in it until the backup ends.
+    pub fn back_up(&self, server: &Server, is_automatic: bool) -> Result<(), WorkError> {
+        let data = data_folder(server)?;
+        let talk = match self.state_of(server).map(|state| state.status) {
+            Some(Status::Running) => {
+                let talk = self.talk(server);
+                let reason = "the app cannot send commands to this server";
+                Some(talk.ok_or_else(|| WorkError::CannotSave(reason.into()))?)
+            }
+            Some(Status::Stopped(_)) if !world_is_locked(&data) => None,
+            _ => {
+                let reason = "the server must be running or stopped";
+                return Err(WorkError::CannotSave(reason.into()));
+            }
+        };
+        let (kind, prefix) = if is_automatic {
+            (WorkKind::AutomaticBackup, AUTOMATIC)
+        } else {
+            (WorkKind::Backup, MANUAL)
+        };
+        let folder = backups_folder(server);
+        let settings = launch::load_settings(&server.path).unwrap_or_default();
+        let keep = settings.backups.keep as usize;
+        self.run_work(server, kind, move |progress| {
+            let world = world_name(&data);
+            let mut create = || {
+                let name = backup_name(&folder, prefix);
+                backup::create(&data, &world, &folder, &name, progress).map_err(WorkError::from)
+            };
+            match &talk {
+                Some(talk) => talk.while_saved(create)?,
+                None => {
+                    backup::recover(&data)?;
+                    create()?
+                }
+            };
+            if is_automatic {
+                backup::prune(&folder, AUTOMATIC, keep)?;
+            }
+            Ok(())
+        })
+    }
+
+    /// Replaces the world of a stopped server with the one of a backup, in another thread. It
+    /// saves the current world in another backup first.
+    pub fn restore(&self, server: &Server, file_name: &str) -> Result<(), WorkError> {
+        let data = data_folder(server)?;
+        let file = self.find_backup(server, file_name)?;
+        let status = self.state_of(server).map(|state| state.status);
+        if !matches!(status, Some(Status::Stopped(_))) || world_is_locked(&data) {
+            return Err(WorkError::Other("the server must be stopped".into()));
+        }
+        let folder = backups_folder(server);
+        self.run_work(server, WorkKind::Restore, move |progress| {
+            backup::recover(&data)?;
+            let world = world_name(&data);
+            // Without a world there is nothing to lose
+            if data.join(&world).join("level.dat").is_file() {
+                let name = backup_name(&folder, BEFORE_RESTORE);
+                backup::create(&data, &world, &folder, &name, progress)?;
+            }
+            backup::restore(&file, &data, &world, progress)?;
+            Ok(())
+        })
+    }
+
+    pub fn delete_backup(&self, server: &Server, file_name: &str) -> io::Result<()> {
+        if lock(&self.servers).work.contains_key(&server.path) {
+            return Err(io::ErrorKind::ResourceBusy.into());
+        }
+        fs::remove_file(self.find_backup(server, file_name)?)
+    }
+
+    /// The name comes from the interface, so it must be one of the list.
+    fn find_backup(&self, server: &Server, file_name: &str) -> io::Result<PathBuf> {
+        let backups = self.backups(server)?;
+        let backup = backups.into_iter().find(|one| one.file_name == file_name);
+        Ok(backup.ok_or(io::ErrorKind::NotFound)?.path)
+    }
+
+    fn run_work(
+        &self,
+        server: &Server,
+        kind: WorkKind,
+        action: impl FnOnce(&mut dyn FnMut(Progress)) -> Result<(), WorkError> + Send + 'static,
+    ) -> Result<(), WorkError> {
+        let mut known = lock(&self.servers);
+        let is_busy = known.work.contains_key(&server.path)
+            || known.jobs.contains_key(&server.path)
+            || known.stopping.contains_key(&server.path);
+        if is_busy || known.exit != Exit::No {
+            return Err(WorkError::Other("the server is busy".into()));
+        }
+        known.results.remove(&server.path);
+        let progress = Arc::new(Mutex::new(None));
+        let shared = Arc::clone(&progress);
+        let result = thread::spawn(move || action(&mut |now| *lock(&shared) = Some(now)));
+        let work = Work {
+            kind,
+            progress,
+            result,
+        };
+        known.work.insert(server.path.clone(), work);
+        Ok(())
+    }
+
+    /// The user has read the result of the last backup or restore.
+    pub fn forget_result(&self, server: &Server) {
+        lock(&self.servers).results.remove(&server.path);
+    }
+
+    /// Why the app must stay open after its window closes. The servers with Docker continue
+    /// without it, but only the app creates its automatic backups.
+    pub fn needs_app(&self) -> Option<NeedsApp> {
         let mut known = lock(&self.servers);
         known.notice_ends();
-        !known.children.is_empty()
+        known.needs_app()
     }
 
     /// Asks all the servers of the app to save and close, because the app closes too.
     pub fn close_children(&self) {
         let mut known = lock(&self.servers);
-        let known = &mut *known;
-        for (path, child) in &mut known.children {
-            // It fails when the server has just closed
-            if !known.stopping.contains_key(path) && child.stop().is_ok() {
-                known.stopping.insert(path.clone(), Stopping::now(None));
-            }
-        }
         known.exit = Exit::Waiting;
+        known.stop_children();
     }
 
     /// Tells the app whether it can close after `close_children`.
@@ -464,7 +702,7 @@ impl Manager {
     pub fn close_if_empty(&self, wants_to: impl FnOnce() -> bool) -> bool {
         let mut known = lock(&self.servers);
         known.notice_ends();
-        if !known.children.is_empty() || !wants_to() {
+        if known.needs_app().is_some() || !wants_to() {
             return false;
         }
         known.exit = Exit::Waiting;
@@ -512,6 +750,16 @@ impl Servers {
             .jobs
             .extract_if(|_, job| job.result.is_finished())
             .collect();
+        let done: Vec<_> = self
+            .work
+            .extract_if(|_, work| work.result.is_finished())
+            .collect();
+        for (path, work) in done {
+            let failed = || Err(WorkError::Other("the app failed".into()));
+            let error = work.result.join().unwrap_or_else(|_| failed()).err();
+            self.remember(&path, work.kind, error);
+        }
+
         for (path, job) in ended {
             if !job.is_start {
                 self.stopping.remove(&path);
@@ -521,6 +769,28 @@ impl Servers {
                 self.errors.insert(path, last_lines(error.lines()));
             }
         }
+    }
+
+    fn remember(&mut self, folder: &Path, kind: WorkKind, error: Option<WorkError>) {
+        let result = WorkResult {
+            kind,
+            error,
+            time: seconds_since_1970(),
+        };
+        self.results.insert(folder.to_owned(), result);
+    }
+
+    /// The open servers that lose something when the app closes.
+    fn needs_app(&self) -> Option<NeedsApp> {
+        if !self.children.is_empty() {
+            return Some(NeedsApp::Servers);
+        }
+        let has_backups = |path: &PathBuf| {
+            let settings = launch::load_settings(path).unwrap_or_default();
+            settings.backups.every_minutes.is_some()
+        };
+        let mut open = self.open.keys();
+        open.any(has_backups).then_some(NeedsApp::Backups)
     }
 
     fn describe_all(&mut self, servers: &[Server], found: Vec<Checked>) -> Vec<ServerState> {
@@ -612,7 +882,10 @@ impl Servers {
             status,
             port,
             control,
+            players: found.players,
             error: self.errors.get(path).cloned(),
+            work: self.work.get(path).map(Work::state),
+            result: self.results.get(path).cloned(),
         }
     }
 
@@ -627,13 +900,27 @@ impl Servers {
 
     fn closing(&mut self) -> Closing {
         self.notice_ends();
-        let is_busy = !self.children.is_empty() || !self.jobs.is_empty();
+        if self.exit == Exit::Waiting {
+            self.stop_children();
+        }
+        let is_busy = !self.children.is_empty() || !self.jobs.is_empty() || !self.work.is_empty();
         match self.exit {
             Exit::No => Closing::Cancelled,
             Exit::Waiting if is_busy => Closing::Waiting,
             Exit::Waiting | Exit::Now => {
                 self.exit = Exit::Now;
                 Closing::Done
+            }
+        }
+    }
+
+    /// The ones with a backup in progress stop after it.
+    fn stop_children(&mut self) {
+        for (path, child) in &self.children {
+            let is_busy = self.stopping.contains_key(path) || self.work.contains_key(path);
+            // It fails when the server has just closed
+            if !is_busy && child.stop().is_ok() {
+                self.stopping.insert(path.clone(), Stopping::now(None));
             }
         }
     }
@@ -676,12 +963,12 @@ impl Servers {
             console::follow(process.stdout.take(), &log),
             console::follow(process.stderr.take(), &log),
         ];
-        let console = process.stdin.take().ok_or(io::ErrorKind::BrokenPipe)?;
+        let input = process.stdin.take().ok_or(io::ErrorKind::BrokenPipe)?;
         self.failures.remove(folder);
         self.stopping.remove(folder);
         let running = Running {
             process,
-            console,
+            input: Arc::new(Mutex::new(input)),
             log,
             readers,
             port,
@@ -726,13 +1013,15 @@ fn last_lines<'a>(lines: impl DoubleEndedIterator<Item = &'a str>) -> String {
 }
 
 impl Running {
-    fn write(&mut self, command: &str) -> io::Result<()> {
-        self.console.write_all(format!("{command}\n").as_bytes())?;
-        self.console.flush()
+    fn talk(&self) -> Talk {
+        Talk::Console {
+            input: Arc::clone(&self.input),
+            log: Arc::clone(&self.log),
+        }
     }
 
-    fn stop(&mut self) -> io::Result<()> {
-        self.write("stop")
+    fn stop(&self) -> io::Result<()> {
+        self.talk().run("stop").map(drop)
     }
 
     /// The last lines can arrive after the process has ended.
@@ -816,13 +1105,83 @@ fn port_problem(
     })
 }
 
+impl Work {
+    fn state(&self) -> WorkState {
+        let progress = *lock(&self.progress);
+        let percent = |progress: Progress| {
+            let done = progress.done_bytes.saturating_mul(100);
+            // A file can grow while the app reads it
+            done.checked_div(progress.total_bytes).unwrap_or(0).min(100)
+        };
+        WorkState {
+            kind: self.kind,
+            stage: progress.map(|progress| progress.stage),
+            percent: progress.map_or(0, percent),
+        }
+    }
+}
+
+fn data_folder(server: &Server) -> Result<PathBuf, WorkError> {
+    let reason = "the world is in a volume of Docker, and the app cannot reach it";
+    let data = server.data.clone();
+    data.ok_or_else(|| WorkError::Other(reason.into()))
+}
+
+fn backups_folder(server: &Server) -> PathBuf {
+    server.path.join("backups")
+}
+
+fn world_name(data: &Path) -> String {
+    let text = properties::read(data);
+    properties::get(&text, "level-name")
+        .filter(|name| !name.is_empty())
+        .unwrap_or("world")
+        .to_owned()
+}
+
+fn seconds_since_1970() -> u64 {
+    let now = SystemTime::now().duration_since(UNIX_EPOCH);
+    now.unwrap_or_default().as_secs()
+}
+
+/// A name that no backup has, even when two are created in the same second.
+fn backup_name(folder: &Path, prefix: &str) -> String {
+    let start = format!("{prefix}{}", date_in_name(seconds_since_1970()));
+    let mut name = format!("{start}.zip");
+    let mut number = 2;
+    while folder.join(&name).exists() {
+        name = format!("{start}-{number}.zip");
+        number += 1;
+    }
+    name
+}
+
+/// Writes a time as 20261230-143005, in UTC.
+/// <https://howardhinnant.github.io/date_algorithms.html#civil_from_days>
+fn date_in_name(seconds: u64) -> String {
+    let (days, time) = (seconds / 86_400 + 719_468, seconds % 86_400);
+    let era = days / 146_097;
+    let day_of_era = days % 146_097;
+    let year_of_era =
+        (day_of_era - day_of_era / 1460 + day_of_era / 36_524 - day_of_era / 146_096) / 365;
+    let day_of_year = day_of_era - (365 * year_of_era + year_of_era / 4 - year_of_era / 100);
+    let shifted_month = (5 * day_of_year + 2) / 153;
+    let day = day_of_year - (153 * shifted_month + 2) / 5 + 1;
+    let month = if shifted_month < 10 {
+        shifted_month + 3
+    } else {
+        shifted_month - 9
+    };
+    let year = year_of_era + era * 400 + u64::from(month <= 2);
+    let (hour, minute, second) = (time / 3600, time / 60 % 60, time % 60);
+    format!("{year:04}{month:02}{day:02}-{hour:02}{minute:02}{second:02}")
+}
+
 /// Windows does not let anyone read a file that the game has locked. Two processes damage a world.
 fn world_is_locked(folder: &Path) -> bool {
     const LOCK_VIOLATION: i32 = 33;
-    let text = properties::read(folder);
-    let world = properties::get(&text, "level-name").unwrap_or("world");
     cfg!(windows)
-        && fs::read(folder.join(world).join("session.lock"))
+        && fs::read(folder.join(world_name(folder)).join("session.lock"))
             .is_err_and(|error| error.raw_os_error() == Some(LOCK_VIOLATION))
 }
 
@@ -834,12 +1193,13 @@ fn is_in_use(port: u16) -> bool {
 
 #[cfg(test)]
 mod tests {
-    use std::io::Read;
+    use std::io::{Read, Write};
 
     use super::*;
     use crate::{
+        launch::{BackupSettings, LaunchSettings},
         scan,
-        status::tests::{Answers, fake_java, until},
+        status::tests::{Answers, accept, fake_java, until},
     };
 
     /// Two servers with the same port, and the program that pretends to be Java.
@@ -902,12 +1262,12 @@ mod tests {
     fn starts_and_stops_a_server() {
         let world = World::new();
         let manager = Manager::default();
-        assert!(!manager.has_children());
+        assert!(!manager.needs_app().is_some());
         world.spawn(&manager, world.port);
         let state = world.first(&manager);
         assert_eq!(state.status, Status::Starting);
         assert_eq!(state.control, Control::Console);
-        assert!(manager.has_children());
+        assert!(manager.needs_app().is_some());
 
         let answers = Answers::on(&world.listener);
         until(|| world.first(&manager).status == Status::Running);
@@ -922,7 +1282,7 @@ mod tests {
             Status::Stopping(None) | Status::Stopped(None)
         ));
         until(|| world.first(&manager).status == Status::Stopped(None));
-        assert!(!manager.has_children());
+        assert!(!manager.needs_app().is_some());
         assert!(manager.stop(&world.servers[0]).is_err());
     }
 
@@ -945,7 +1305,7 @@ mod tests {
         world.spawn(&manager, world.port);
         assert_eq!(world.first(&manager).status, Status::Starting);
         manager.close_children();
-        until(|| !manager.has_children());
+        until(|| !manager.needs_app().is_some());
         assert_eq!(world.first(&manager).status, Status::Stopped(None));
     }
 
@@ -978,7 +1338,7 @@ mod tests {
 
         // It starts in the other port, and the app looks for it there
         manager.close_children();
-        until(|| !manager.has_children());
+        until(|| !manager.needs_app().is_some());
         let other = TcpListener::bind("127.0.0.1:0").unwrap();
         let other_port = other.local_addr().unwrap().port();
         world.spawn(&manager, other_port);
@@ -992,7 +1352,7 @@ mod tests {
             Some(StartProblem::PortInUse { server: None, .. })
         ));
         manager.close_children();
-        until(|| !manager.has_children());
+        until(|| !manager.needs_app().is_some());
     }
 
     #[test]
@@ -1049,9 +1409,8 @@ mod tests {
             // The password is right the second time
             let mut commands = Vec::new();
             for answer in [-1_i32, 1] {
-                let (mut stream, _) = listener.accept().unwrap();
                 let mut log_in = [0; 4 + 10 + 6];
-                stream.read_exact(&mut log_in).unwrap();
+                let mut stream = accept(&listener, &mut log_in);
                 assert_eq!(log_in, *b"\x10\0\0\0\x01\0\0\0\x03\0\0\0secret\0\0");
                 stream.write_all(b"\x0a\0\0\0").unwrap();
                 stream.write_all(&answer.to_le_bytes()).unwrap();
@@ -1088,7 +1447,10 @@ mod tests {
             status: Status::Unknown(Reason::HiddenJava),
             port: None,
             control: Control::None,
+            players: None,
             error: None,
+            work: None,
+            result: None,
         };
         let states = [hidden.clone(), hidden];
         let problem = |request: &StartRequest| {
@@ -1148,6 +1510,7 @@ mod tests {
             process,
             port: process.map(|_| world.port),
             container: None,
+            players: None,
         };
         let mut known = Servers::default();
         let describe = |known: &mut Servers, status, process| {
@@ -1195,6 +1558,7 @@ mod tests {
                 process: Some(7),
                 port: None,
                 container: None,
+                players: None,
             };
             let consoles = HashMap::from([(25575, open)]);
             known.describe(&world.servers[0], found, &consoles).control
@@ -1239,7 +1603,7 @@ mod tests {
         manager.send(server, "/say hola ñ").unwrap();
         until(|| {
             let lines = text(before.id, before.next).lines;
-            lines == ["> say hola ñ", "command say hola ñ"]
+            lines == ["> say hola ñ", "]: command say hola ñ"]
         });
         for wrong in ["", " / ", "say\nstop", "--help"] {
             assert!(manager.send(server, wrong).is_err());
@@ -1250,6 +1614,165 @@ mod tests {
         until(|| world.first(&manager).status == Status::Stopped(None));
         assert!(text(before.id, 0).lines.contains(&"saved".to_owned()));
         assert!(manager.send(server, "list").is_err());
+    }
+
+    fn write_world(server: &Server, text: &str) {
+        let world = server.path.join("world");
+        fs::create_dir_all(&world).unwrap();
+        fs::write(world.join("level.dat"), text).unwrap();
+    }
+
+    fn read_world(server: &Server) -> String {
+        fs::read_to_string(server.path.join("world/level.dat")).unwrap()
+    }
+
+    #[test]
+    fn backs_up_a_running_server_and_restores_it() {
+        let world = World::new();
+        let server = &world.servers[0];
+        write_world(server, "first");
+        let manager = Manager::default();
+        let state = || world.first(&manager);
+        world.spawn(&manager, world.port);
+
+        // While it starts, it does not answer to commands
+        assert!(matches!(
+            manager.back_up(server, false),
+            Err(WorkError::CannotSave(_))
+        ));
+        let answers = Answers::on(&world.listener);
+        until(|| state().status == Status::Running);
+        manager.back_up(server, false).unwrap();
+        assert!(manager.back_up(server, false).is_err(), "one at a time");
+        assert!(manager.stop(server).is_err(), "a stop writes in the world");
+        until(|| state().work.is_none());
+        let result = state().result.unwrap();
+        assert_eq!((result.kind, result.error), (WorkKind::Backup, None));
+        manager.forget_result(server);
+        assert_eq!(state().result, None);
+        let commands: Vec<_> = manager.console(server, 0, 0).unwrap().lines;
+        let commands = commands.iter().filter(|line| line.starts_with("> "));
+        assert_eq!(
+            commands.collect::<Vec<_>>(),
+            ["> save-off", "> save-all flush", "> save-on"]
+        );
+
+        let backups = manager.backups(server).unwrap();
+        let name = &backups[0].file_name;
+        assert!(name.starts_with(MANUAL));
+        assert!(manager.restore(server, name).is_err(), "it is running");
+        drop(answers);
+        manager.stop(server).unwrap();
+        until(|| state().status == Status::Stopped(None));
+
+        write_world(server, "second");
+        assert!(manager.restore(server, "../other.zip").is_err());
+        manager.restore(server, name).unwrap();
+        let start = manager.start(server, &world.servers, &StartRequest::default());
+        assert!(matches!(start, Ok(Some(StartProblem::Busy))) || state().work.is_none());
+        until(|| state().result.is_some());
+        assert_eq!(state().result.unwrap().error, None);
+        assert_eq!(read_world(server), "first");
+
+        // The world from before the restore is in a backup too
+        let backups = manager.backups(server).unwrap();
+        let before = backups
+            .iter()
+            .find(|backup| backup.file_name.starts_with(BEFORE_RESTORE))
+            .unwrap();
+        manager.restore(server, &before.file_name).unwrap();
+        until(|| state().result.is_some());
+        assert_eq!(state().result.unwrap().error, None);
+        assert_eq!(read_world(server), "second");
+        let count = manager.backups(server).unwrap().len();
+        manager.delete_backup(server, &before.file_name).unwrap();
+        assert_eq!(manager.backups(server).unwrap().len(), count - 1);
+    }
+
+    #[test]
+    fn says_why_a_backup_failed_and_saves_before_the_app_closes() {
+        let world = World::new();
+        let server = &world.servers[0];
+        let manager = Manager::default();
+        // There is no world yet
+        manager.back_up(server, false).unwrap();
+        until(|| world.first(&manager).result.is_some());
+        let error = world.first(&manager).result.unwrap().error;
+        assert!(matches!(error, Some(WorkError::Other(text)) if text.contains("level.dat")));
+
+        write_world(server, "world");
+        world.spawn(&manager, world.port);
+        let _answers = Answers::on(&world.listener);
+        until(|| world.first(&manager).status == Status::Running);
+        manager.back_up(server, true).unwrap();
+        manager.close_children();
+        until(|| manager.closing() == Closing::Done);
+        let backups = manager.backups(server).unwrap();
+        assert!(backups[0].file_name.starts_with(AUTOMATIC));
+        let lines = manager.console(server, 0, 0).unwrap().lines;
+        let position = |text: &str| lines.iter().position(|line| line == text);
+        assert!(position("> save-on").unwrap() < position("> stop").unwrap());
+    }
+
+    #[test]
+    fn creates_a_backup_after_some_minutes_with_players() {
+        let world = World::new();
+        let server = &world.servers[0];
+        write_world(server, "world");
+        let backups = BackupSettings {
+            every_minutes: Some(3),
+            keep: 2,
+        };
+        let settings = LaunchSettings {
+            backups,
+            ..Default::default()
+        };
+        launch::save_settings(&server.path, &settings).unwrap();
+        let folder = server.path.join("backups");
+        fs::create_dir(&folder).unwrap();
+        for name in ["mcsm-auto-1.zip", "mcsm-auto-2.zip", "world-1.zip"] {
+            fs::write(folder.join(name), "").unwrap();
+        }
+        let manager = Manager::default();
+        world.spawn(&manager, world.port);
+        let minutes = || fs::read_to_string(folder.join(MINUTES_FILE)).ok();
+        world.first(&manager);
+        manager.back_up_on_time();
+        assert_eq!(minutes(), None, "nobody plays yet");
+
+        let _answers = Answers::on(&world.listener);
+        until(|| {
+            world
+                .first(&manager)
+                .players
+                .is_some_and(|players| players.online == 1)
+        });
+        manager.back_up_on_time();
+        manager.back_up_on_time();
+        assert_eq!(minutes().as_deref(), Some("2"));
+        until(|| {
+            manager.back_up_on_time();
+            world.first(&manager).result.is_some()
+        });
+        let result = world.first(&manager).result.unwrap();
+        assert_eq!(result.kind, WorkKind::AutomaticBackup);
+        assert_eq!(result.error, None);
+        let names: Vec<_> = fs::read_dir(&folder)
+            .unwrap()
+            .map(|entry| entry.unwrap().file_name().into_string().unwrap())
+            .collect();
+        assert!(names.contains(&"world-1.zip".to_owned()), "it is not ours");
+        let own = names.iter().filter(|name| name.starts_with(AUTOMATIC));
+        assert_eq!(own.count(), 2);
+        manager.close_children();
+        until(|| manager.closing() == Closing::Done);
+    }
+
+    #[test]
+    fn writes_the_date_in_the_name() {
+        assert_eq!(date_in_name(0), "19700101-000000");
+        assert_eq!(date_in_name(951_827_696), "20000229-123456");
+        assert_eq!(date_in_name(1_798_641_005), "20261230-143005");
     }
 
     /// A `docker` that writes what it receives in `calls.txt` and answers with the files next
@@ -1332,7 +1855,7 @@ mod tests {
         assert_eq!(state().error, None);
         assert_eq!(start().unwrap(), Some(StartProblem::AlreadyRunning));
         // Docker keeps it open without the app
-        assert!(!manager.has_children());
+        assert!(!manager.needs_app().is_some());
 
         until(|| lock(&manager.servers).jobs.is_empty());
         let console = |id, number| manager.console(server, id, number).unwrap();

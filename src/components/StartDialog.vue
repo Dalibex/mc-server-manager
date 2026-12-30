@@ -31,6 +31,8 @@ const text = computed(() => {
   switch (problem.kind) {
     case "alreadyRunning":
       return t("start.alreadyRunning");
+    case "busy":
+      return t("start.busy");
     case "maybeRunning":
       return t("start.maybeRunning");
     case "noProgram":

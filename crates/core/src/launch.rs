@@ -23,6 +23,26 @@ pub struct LaunchSettings {
     pub java: Option<u32>,
     pub memory_mb: Option<u32>,
     pub extra_args: String,
+    pub backups: BackupSettings,
+}
+
+/// The automatic backups of one server.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default, rename_all = "camelCase")]
+pub struct BackupSettings {
+    /// Minutes with players between two backups. Without a value, there are none.
+    pub every_minutes: Option<u32>,
+    /// The app deletes the oldest automatic ones after this number.
+    pub keep: u32,
+}
+
+impl Default for BackupSettings {
+    fn default() -> Self {
+        Self {
+            every_minutes: None,
+            keep: 10,
+        }
+    }
 }
 
 /// How the app will start a server, and what the user can choose.
@@ -64,8 +84,12 @@ enum Program {
     Jar(String),
 }
 
+pub fn load_settings(folder: &Path) -> io::Result<LaunchSettings> {
+    json_file::load(&folder.join(SETTINGS_FILE))
+}
+
 pub fn options(server: &Server) -> io::Result<LaunchOptions> {
-    let settings: LaunchSettings = json_file::load(&server.path.join(SETTINGS_FILE))?;
+    let settings = load_settings(&server.path)?;
     let (total_mb, _) = memory_of_computer()?;
     Ok(choose(server, settings, java::installed(), total_mb))
 }

@@ -14,13 +14,26 @@ const server = (name: string): api.Server => ({
   port: 25565,
   container: null,
   service: null,
+  data: `/servers/${name}`,
   problem: null,
 });
 const one = server("one");
 const two = server("two");
-const running: api.ServerState = { state: "running", port: 25565, control: "console", error: null };
+const quiet = { players: null, error: null, work: null, result: null };
+const running: api.ServerState = {
+  state: "running",
+  port: 25565,
+  control: "console",
+  ...quiet,
+};
 const stopping: api.ServerState = { ...running, state: "stopping", reason: null };
-const stopped: api.ServerState = { state: "stopped", reason: null, port: null, control: "none", error: null };
+const stopped: api.ServerState = {
+  state: "stopped",
+  reason: null,
+  port: null,
+  control: "none",
+  ...quiet,
+};
 const portInUse: api.StartProblem = {
   kind: "portInUse",
   port: 25565,

@@ -4,12 +4,45 @@ use std::{
     time::{Duration, Instant},
 };
 
+use serde::Serialize;
+use serde_json::Value;
+
 const LIMIT: Duration = Duration::from_millis(500);
 
-/// Asks for the status, as the server list of the game does.
-/// A server opens its port before it loads the world, but it only answers when players can join.
-pub fn answers(address: SocketAddr) -> bool {
-    ask(address).unwrap_or(false)
+/// A server with many mods lists all of them in its answer.
+const LONGEST_ANSWER: usize = 4 << 20;
+
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize)]
+pub struct Players {
+    pub online: u32,
+    pub max: u32,
+    /// The server gives only some names, and its owner can hide them.
+    pub names: Vec<String>,
+}
+
+/// Asks for the status, as the server list of the game does. The error means that there is no
+/// answer. A server opens its port before it loads the world, but it only answers when players
+/// can join.
+pub fn ask(address: SocketAddr) -> io::Result<Players> {
+    let answer = read_status(address)?;
+    if !answer.starts_with(b"{") {
+        return Err(io::ErrorKind::InvalidData.into());
+    }
+    // Some servers send an answer that is not complete, and players can still join
+    let answer: Value = serde_json::from_slice(&answer).unwrap_or_default();
+    let players = &answer["players"];
+    let number = |name: &str| {
+        let number = players[name].as_u64().unwrap_or_default();
+        u32::try_from(number).unwrap_or_default()
+    };
+    let names = players["sample"].as_array().into_iter().flatten();
+    Ok(Players {
+        online: number("online"),
+        max: number("max"),
+        names: names
+            .filter_map(|player| player["name"].as_str().map(str::to_owned))
+            .collect(),
+    })
 }
 
 pub fn port_is_open(address: SocketAddr) -> bool {
@@ -17,7 +50,7 @@ pub fn port_is_open(address: SocketAddr) -> bool {
 }
 
 // https://minecraft.wiki/w/Java_Edition_protocol/Server_List_Ping
-fn ask(address: SocketAddr) -> io::Result<bool> {
+fn read_status(address: SocketAddr) -> io::Result<Vec<u8>> {
     const HOST: &[u8] = b"localhost";
     let mut stream = TcpStream::connect_timeout(&address, LIMIT)?;
     stream.set_write_timeout(Some(LIMIT))?;
@@ -33,31 +66,51 @@ fn ask(address: SocketAddr) -> io::Result<bool> {
     stream.write_all(&message)?;
 
     // The answer is its length, packet 0, the length of the text, and the text, which is JSON
-    let deadline = Instant::now() + LIMIT;
-    let mut next = || {
-        let left = deadline.saturating_duration_since(Instant::now());
-        if left.is_zero() {
-            return Err(io::Error::from(io::ErrorKind::TimedOut));
-        }
-        let mut byte = [0];
-        stream.set_read_timeout(Some(left))?;
-        stream.read_exact(&mut byte)?;
-        Ok(byte[0])
+    let mut stream = Limited {
+        stream,
+        deadline: Instant::now() + LIMIT,
     };
-    skip_length(&mut next)?;
-    let packet = next()?;
-    skip_length(&mut next)?;
-    Ok(packet == 0 && next()? == b'{')
+    read_length(&mut stream)?;
+    let mut packet = [0];
+    stream.read_exact(&mut packet)?;
+    let length = read_length(&mut stream)?;
+    if packet != [0] || length > LONGEST_ANSWER {
+        return Err(io::ErrorKind::InvalidData.into());
+    }
+    let mut text = vec![0; length];
+    stream.read_exact(&mut text)?;
+    Ok(text)
 }
 
-/// A length has up to 5 bytes. All of them except the last one have the first bit on.
-fn skip_length(next: &mut impl FnMut() -> io::Result<u8>) -> io::Result<()> {
-    for _ in 0..5 {
-        if next()? & 0x80 == 0 {
-            return Ok(());
+/// A length has groups of 7 bits, and all of them except the last one have the first bit on.
+fn read_length(stream: &mut impl Read) -> io::Result<usize> {
+    let mut length = 0;
+    for group in 0..5 {
+        let mut byte = [0];
+        stream.read_exact(&mut byte)?;
+        length |= usize::from(byte[0] & 0x7f) << (7 * group);
+        if byte[0] & 0x80 == 0 {
+            return Ok(length);
         }
     }
     Err(io::ErrorKind::InvalidData.into())
+}
+
+/// A program that answers very slowly must not block the app.
+struct Limited {
+    stream: TcpStream,
+    deadline: Instant,
+}
+
+impl Read for Limited {
+    fn read(&mut self, buffer: &mut [u8]) -> io::Result<usize> {
+        let left = self.deadline.saturating_duration_since(Instant::now());
+        if left.is_zero() {
+            return Err(io::ErrorKind::TimedOut.into());
+        }
+        self.stream.set_read_timeout(Some(left))?;
+        self.stream.read(buffer)
+    }
 }
 
 #[cfg(test)]
@@ -65,6 +118,7 @@ mod tests {
     use std::{net::TcpListener, thread};
 
     use super::*;
+    use crate::status::tests::accept;
 
     #[test]
     fn a_program_that_is_not_minecraft_does_not_count_and_does_not_block() {
@@ -72,18 +126,46 @@ mod tests {
         let address = listener.local_addr().unwrap();
         thread::spawn(move || {
             // The first one repeats what it receives, and the second one never ends
-            let (mut echo, _) = listener.accept().unwrap();
-            let mut message = [0; 17];
-            echo.read_exact(&mut message).unwrap();
+            let mut message = [0; 18];
+            let mut echo = accept(&listener, &mut message);
             echo.write_all(&message).unwrap();
-            let (mut endless, _) = listener.accept().unwrap();
+            let mut endless = accept(&listener, &mut message);
             while endless.write_all(&[0x80]).is_ok() {
                 thread::sleep(Duration::from_millis(50));
             }
         });
-        assert!(!answers(address));
+        assert!(ask(address).is_err());
         let start = Instant::now();
-        assert!(!answers(address));
+        assert!(ask(address).is_err());
         assert!(start.elapsed() < Duration::from_secs(5));
+    }
+
+    #[test]
+    fn reads_the_players() {
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        let address = listener.local_addr().unwrap();
+        thread::spawn(move || {
+            let icon = "x".repeat(20_000);
+            let text = format!(
+                r#"{{"favicon":"{icon}","players":{{"max":20,"online":2,"sample":[{{"name":"Ana"}},{{"id":1}}]}}}}"#
+            );
+            let length = |number: usize| {
+                let [low, middle, high] = [number, number >> 7, number >> 14].map(|n| n as u8);
+                [low | 0x80, middle | 0x80, high & 0x7f]
+            };
+            let mut stream = accept(&listener, &mut [0; 18]);
+            stream.write_all(&length(text.len() + 4)).unwrap();
+            stream.write_all(&[0]).unwrap();
+            stream.write_all(&length(text.len())).unwrap();
+            stream.write_all(text.as_bytes()).unwrap();
+        });
+        assert_eq!(
+            ask(address).unwrap(),
+            Players {
+                online: 2,
+                max: 20,
+                names: vec!["Ana".into()]
+            }
+        );
     }
 }

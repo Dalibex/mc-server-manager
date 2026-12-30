@@ -94,6 +94,15 @@ impl Log {
     pub fn iter(&self) -> impl DoubleEndedIterator<Item = &str> {
         self.lines.iter().map(String::as_str)
     }
+
+    /// Whether a line from that number on has the text.
+    pub fn has_since(&self, number: u64, text: &str) -> bool {
+        let skipped = usize::try_from(number.saturating_sub(self.first)).unwrap_or(usize::MAX);
+        self.lines
+            .iter()
+            .skip(skipped)
+            .any(|line| line.contains(text))
+    }
 }
 
 /// Reads a stream until it ends. A program stops when nobody reads its output.
