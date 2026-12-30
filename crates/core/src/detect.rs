@@ -111,7 +111,7 @@ fn detect_native(path: &Path) -> Option<Server> {
     if !path.join(properties::FILE).is_file() && !path.join("server.jar").is_file() {
         return None;
     }
-    let text = properties::read(path);
+    let text = properties::try_read(path);
     let (loader, minecraft_version) = native_loader(path);
     Some(Server {
         name: folder_name(path),
@@ -119,11 +119,13 @@ fn detect_native(path: &Path) -> Option<Server> {
         runtime: Runtime::Native,
         loader,
         minecraft_version,
-        port: Some(properties::port(&text)),
+        port: text.as_deref().ok().map(properties::port),
         container: None,
         service: None,
         data: Some(path.to_owned()),
-        problem: None,
+        problem: text
+            .err()
+            .map(|error| format!("{}: {error}", properties::FILE)),
     })
 }
 
@@ -275,6 +277,25 @@ mod tests {
         let servers = scan(root.path()).unwrap();
         assert!(servers[0].problem.is_some());
         assert_eq!(servers[0].loader, Loader::Unknown);
+    }
+
+    #[test]
+    fn says_when_the_options_of_a_server_cannot_be_read() {
+        let root = tempfile::tempdir().unwrap();
+        write(root.path(), "roto/server.jar", "");
+        fs::create_dir(root.path().join("roto/server.properties")).unwrap();
+        write(root.path(), "nuevo/server.jar", "");
+        let servers = scan(root.path()).unwrap();
+        assert_eq!(servers[0].problem, None);
+        assert_eq!(servers[0].port, Some(25565));
+        assert!(
+            servers[1]
+                .problem
+                .as_ref()
+                .unwrap()
+                .contains("server.properties")
+        );
+        assert_eq!(servers[1].port, None, "the usual port would be a guess");
     }
 
     #[test]

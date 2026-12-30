@@ -1,13 +1,20 @@
-use std::{fs, path::Path};
+use std::{fs, io, path::Path};
 
 pub const FILE: &str = "server.properties";
 
 /// The text of the `server.properties` file of a server, or nothing if it cannot be read.
 pub fn read(folder: &Path) -> String {
-    // Lossy: old servers can have this file in Latin-1
-    fs::read(folder.join(FILE))
-        .map(|bytes| String::from_utf8_lossy(&bytes).into_owned())
-        .unwrap_or_default()
+    try_read(folder).unwrap_or_default()
+}
+
+/// A server that has never started has no file yet, and that is not an error.
+pub fn try_read(folder: &Path) -> io::Result<String> {
+    match fs::read(folder.join(FILE)) {
+        // Lossy: old servers can have this file in Latin-1
+        Ok(bytes) => Ok(String::from_utf8_lossy(&bytes).into_owned()),
+        Err(error) if error.kind() == io::ErrorKind::NotFound => Ok(String::new()),
+        Err(error) => Err(error),
+    }
 }
 
 /// The port where the server listens.

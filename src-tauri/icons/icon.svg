@@ -1,0 +1,9 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1024 1024">
+  <!-- The outline of a block is also the symbol of a power button -->
+  <rect width="1024" height="1024" rx="224" fill="#1e2126" />
+  <path d="M512 512 772 662 512 812 252 662Z" fill="#0f6b38" />
+  <g fill="none" stroke="#1bd96a" stroke-width="76" stroke-linecap="round" stroke-linejoin="round">
+    <path d="M634 282 772 362V662L512 812 252 662V362L390 282" />
+    <path d="M512 196V512" />
+  </g>
+</svg>
