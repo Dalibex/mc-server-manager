@@ -35,7 +35,7 @@ impl Rcon {
             .unwrap_or(IpAddr::V4(Ipv4Addr::LOCALHOST));
         Some(Self {
             address: SocketAddr::new(ip, port),
-            password: password.to_owned(),
+            password: properties::unescape(password),
         })
     }
 

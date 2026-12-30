@@ -35,6 +35,28 @@ pub fn get<'a>(text: &'a str, key: &str) -> Option<&'a str> {
         })
 }
 
+/// Decodes a value. The file has codes such as `\u00f1`.
+pub fn unescape(value: &str) -> String {
+    let mut units: Vec<u16> = Vec::new();
+    let mut letters = value.chars();
+    while let Some(letter) = letters.next() {
+        let letter = match letter {
+            '\\' => match letters.next() {
+                Some('u') => {
+                    let code: String = letters.by_ref().take(4).collect();
+                    units.push(u16::from_str_radix(&code, 16).unwrap_or(0xfffd));
+                    continue;
+                }
+                Some(letter) => letter,
+                None => break,
+            },
+            letter => letter,
+        };
+        units.extend_from_slice(letter.encode_utf16(&mut [0; 2]));
+    }
+    String::from_utf16_lossy(&units)
+}
+
 #[cfg(test)]
 mod tests {
     use super::get;

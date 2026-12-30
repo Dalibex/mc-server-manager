@@ -28,12 +28,17 @@ const other = computed(() =>
     : undefined,
 );
 
+const nameOf = (path: string) =>
+  servers.find((candidate) => candidate.path === path)?.name ?? path;
+
 const text = computed(() => {
   switch (problem.kind) {
     case "alreadyRunning":
       return t("start.alreadyRunning");
     case "busy":
       return t("start.busy");
+    case "worldInUse":
+      return t("start.worldInUse", { name: nameOf(problem.server) });
     case "maybeRunning":
       return t("start.maybeRunning");
     case "noProgram":

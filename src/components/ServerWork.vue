@@ -2,10 +2,12 @@
 import { computed } from "vue";
 import { useI18n } from "vue-i18n";
 import type { ServerState } from "../api";
+import { useWorkErrorText } from "../errors";
 
 const { state } = defineProps<{ state: ServerState }>();
 const emit = defineEmits<{ dismiss: [] }>();
 const { t, d } = useI18n();
+const workErrorText = useWorkErrorText();
 
 const step = computed(() => {
   const { work } = state;
@@ -34,9 +36,11 @@ const error = computed(() => state.result?.error ?? null);
   >
     <p class="min-w-0 flex-1 break-words select-text">
       <template v-if="error">
-        {{ t(`work.failed.${state.result.kind}`, { time: d(state.result.time * 1000, "long") }) }}
-        {{ t(`backups.error.${error.code}`)
-        }}<template v-if="error.code !== 'diskFull'">: {{ error.detail }}</template>
+        <!-- The backup can be good even if the server does not save since then -->
+        <template v-if="error.code !== 'savingIsOff'">
+          {{ t(`work.failed.${state.result.kind}`, { time: d(state.result.time * 1000, "long") }) }}
+        </template>
+        {{ workErrorText(error) }}
       </template>
       <template v-else>{{ t(`work.done.${state.result.kind}`) }}</template>
     </p>

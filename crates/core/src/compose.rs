@@ -78,9 +78,12 @@ fn data_folder(service: &Yaml) -> Option<String> {
     })
 }
 
-/// Reads the short form of `ports`: `"host:container"` or `"ip:host:container"`.
+/// Reads both forms of `ports`. The short one is: `"host:container"` or `"ip:host:container"`.
 fn host_port(service: &Yaml) -> Option<u16> {
     service["ports"].as_vec()?.iter().find_map(|port| {
+        if scalar(&port["target"]).as_deref() == Some(SERVER_PORT) {
+            return scalar(&port["published"])?.parse().ok();
+        }
         let text = port.as_str()?.trim_end_matches("/tcp");
         let (host, container) = text.rsplit_once(':')?;
         if container != SERVER_PORT {
@@ -151,5 +154,12 @@ services:
         for unreachable in ["['world:/data']", "['${DATA}:/data']", "['./data:/backup']"] {
             assert_eq!(folder(unreachable), None, "{unreachable}");
         }
+    }
+
+    #[test]
+    fn reads_the_long_form_of_a_port() {
+        let text = "services: { mc: { image: itzg/minecraft-server, ports: [{ target: 8100, published: 8100 }, { target: 25565, published: '25570' }] } }";
+        let service = minecraft_service(text).unwrap().unwrap();
+        assert_eq!(service.port, Some(25570));
     }
 }

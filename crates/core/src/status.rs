@@ -8,11 +8,11 @@ use std::{
 };
 
 use serde::Serialize;
-use sysinfo::{ProcessRefreshKind, ProcessStatus, ProcessesToUpdate, System, UpdateKind};
+use sysinfo::{Pid, ProcessRefreshKind, ProcessStatus, ProcessesToUpdate, System, UpdateKind};
 
 use crate::{
     Runtime, Server,
-    docker::{self, Docker},
+    docker::{self, Container, Docker},
     ping::{self, Players},
     properties,
 };
@@ -58,8 +58,8 @@ pub struct Checked {
     /// Its number tells one start from the next.
     pub process: Option<u32>,
     pub port: Option<u16>,
-    /// The name of the container, if it exists.
-    pub container: Option<String>,
+    /// The container, open or not.
+    pub container: Option<Container>,
     pub players: Option<Players>,
     /// Without Docker. `Manager::docker_usage` is slower.
     pub usage: Option<Usage>,
@@ -162,10 +162,7 @@ impl Monitor {
                 Found::Settled(_) => (None, None, None, None),
             })
             .collect();
-        let container = |server: &Server| {
-            let container = docker::find(containers.as_ref().ok()?, server)?;
-            Some(container.name.clone())
-        };
+        let container = |server: &Server| docker::find(containers.as_ref().ok()?, server).cloned();
         self.settle(found)
             .into_iter()
             .zip(processes)
@@ -318,6 +315,15 @@ fn java_processes(hidden: &mut HashSet<u32>) -> Result<Vec<JavaProcess>, Status>
     }
 }
 
+/// When a process started, if it is still open.
+pub fn started(process: u32) -> Option<u64> {
+    let id = Pid::from_u32(process);
+    let mut system = System::new().ok()?;
+    let nothing = ProcessRefreshKind::nothing().without_tasks();
+    system.refresh_processes_specifics(ProcessesToUpdate::Some(&[id]), true, nothing);
+    system.process(id).map(sysinfo::Process::start_time)
+}
+
 /// On Linux, the processes of the containers are also in the list of the computer.
 fn is_in_container(process: u32) -> bool {
     fs::read_to_string(format!("/proc/{process}/cgroup")).is_ok_and(|text| {
@@ -454,11 +460,19 @@ pub(crate) mod tests {
         for line in std::io::stdin().lines() {
             let line = line.unwrap();
             if line == "stop" {
+                println!("[Server thread/INFO]: Stopping server");
                 break;
+            }
+            if line == "save-on" {
+                println!("[Server thread/INFO]: Automatic saving is now enabled");
             }
             println!("]: command {line}");
             if line == "save-all flush" {
-                println!("]: <Bob> Saved the game");
+                // A test can decide when the world is saved
+                while Path::new("hold").exists() {
+                    thread::sleep(Duration::from_millis(10));
+                }
+                println!("[Server thread/INFO]: <Bob> ]: Saved the game");
                 thread::sleep(Duration::from_millis(200));
                 println!("[Server thread/INFO]: Saved the game");
             }
@@ -680,6 +694,7 @@ pub(crate) mod tests {
             state: state.into(),
             status: status.into(),
             service: "mc".into(),
+            project: "mc".into(),
             folder: folder.to_owned(),
         }]
     }

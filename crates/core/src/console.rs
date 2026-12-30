@@ -95,13 +95,15 @@ impl Log {
         self.lines.iter().map(String::as_str)
     }
 
-    /// Whether a line from that number on has the text.
-    pub fn has_since(&self, number: u64, text: &str) -> bool {
+    /// Whether the server has written one of the messages from that number on. Before a message
+    /// there are brackets, and a player cannot write in the same place.
+    pub fn has_message_since(&self, number: u64, messages: &[&str]) -> bool {
         let skipped = usize::try_from(number.saturating_sub(self.first)).unwrap_or(usize::MAX);
-        self.lines
-            .iter()
-            .skip(skipped)
-            .any(|line| line.contains(text))
+        let mut lines = self.lines.iter().skip(skipped);
+        lines.any(|line| {
+            let message = line.split_once("]: ").map(|(_, message)| message);
+            message.is_some_and(|message| messages.iter().any(|one| message.starts_with(one)))
+        })
     }
 }
 

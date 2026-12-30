@@ -1,7 +1,10 @@
 //! What happens to the servers when the user closes the window.
 
 use std::{
-    sync::atomic::{AtomicBool, Ordering},
+    sync::{
+        Mutex,
+        atomic::{AtomicBool, Ordering},
+    },
     thread,
     time::Duration,
 };
@@ -19,11 +22,15 @@ const TRAY: &str = "background";
 
 /// The app has no window, but it keeps servers open.
 #[derive(Default)]
-pub struct Background(AtomicBool);
+pub struct Background {
+    is_active: AtomicBool,
+    /// A double click on the icon asks twice for the window.
+    opening: Mutex<()>,
+}
 
 impl Background {
     pub fn is_active(&self) -> bool {
-        self.0.load(Ordering::SeqCst)
+        self.is_active.load(Ordering::SeqCst)
     }
 }
 
@@ -76,11 +83,11 @@ pub fn keep_in_background(
     texts: TrayTexts,
 ) -> Result<(), String> {
     // The user can press the button twice
-    if background.0.swap(true, Ordering::SeqCst) {
+    if background.is_active.swap(true, Ordering::SeqCst) {
         return Ok(());
     }
     if let Err(error) = add_tray(&app, &texts) {
-        background.0.store(false, Ordering::SeqCst);
+        background.is_active.store(false, Ordering::SeqCst);
         return Err(error.to_string());
     }
     for window in app.webview_windows().into_values() {
@@ -154,6 +161,7 @@ pub fn open_window(app: &AppHandle) {
     thread::spawn(move || {
         let background = app.state::<Background>();
         let servers = app.state::<Servers>();
+        let _opening = background.opening.lock();
         if let Some(window) = app.get_webview_window("main") {
             servers.stay_open(|| {});
             let _ = window.show();
@@ -164,13 +172,13 @@ pub fn open_window(app: &AppHandle) {
         let Some(config) = app.config().app.windows.first() else {
             return;
         };
-        servers.stay_open(|| background.0.store(false, Ordering::SeqCst));
+        servers.stay_open(|| background.is_active.store(false, Ordering::SeqCst));
         let window = WebviewWindowBuilder::from_config(&app, config).and_then(|w| w.build());
         if window.is_ok() {
             app.remove_tray_by_id(TRAY);
         } else {
             // Without a window, the icon is the only way back
-            background.0.store(true, Ordering::SeqCst);
+            background.is_active.store(true, Ordering::SeqCst);
         }
     });
 }

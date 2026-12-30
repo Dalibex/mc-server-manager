@@ -14,6 +14,8 @@ Manage the Minecraft servers on one computer from one simple window. The app mus
 
 The core is separate so that another front end, such as a web page for a phone, can use it later.
 
+The app opens no network port.
+
 ## Detection
 
 The app looks at the direct subfolders of the folder that the user chooses:
@@ -88,13 +90,9 @@ The app keeps the last 2000 lines of each console. While the window is minimized
 - **A failed backup is visible** in the window until the user reads it.
 - **A volume of Docker is out of reach.** The app needs a folder of the computer in `/data`.
 
-A version for the terminal, without a window, would need a separate process that keeps the servers. That is not decided.
+## Not decided
 
-## Decisions for the next stages
-
-These points are agreed but not built.
-
-- **The app opens no network port.**
+A version for the terminal, without a window, would need a separate process that keeps the servers of the app.
 
 ## Lessons from earlier scripts
 

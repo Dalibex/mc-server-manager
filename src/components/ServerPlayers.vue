@@ -1,13 +1,15 @@
 <script setup lang="ts">
-import { computed, onMounted, shallowRef, useId } from "vue";
+import { computed, onMounted, shallowRef, useId, watch } from "vue";
 import { useI18n } from "vue-i18n";
 import * as api from "../api";
+import { useErrorText } from "../errors";
 
 const { server, state } = defineProps<{
   server: api.Server;
   state: api.ServerState | undefined;
 }>();
 const { t } = useI18n();
+const errorText = useErrorText();
 const id = useId();
 
 /** The commands of the game for each list. */
@@ -28,6 +30,7 @@ const isBusy = shallowRef(false);
 const canChange = computed(() => state?.state === "running" && state.control !== "none");
 
 async function load() {
+  if (server.data === null) return;
   lists.value = await api.playerLists(server);
   const whitelist = (await api.gameOptions(server))["white-list"];
   isWhitelistOn.value = whitelist === undefined ? null : whitelist === "true";
@@ -39,7 +42,7 @@ async function run(action: () => Promise<void>) {
   try {
     await action();
   } catch (reason) {
-    error.value = String(reason);
+    error.value = errorText(reason);
   }
   isBusy.value = false;
 }
@@ -56,21 +59,29 @@ async function add(list: ListName) {
   const name = names.value[list].trim();
   if (!name) return;
   await send(`${COMMANDS[list].add} ${name}`);
-  if (!error.value) names.value = { ...names.value, [list]: "" };
+  if (error.value) return;
+  const isThere = lists.value?.[list].some((other) => other.toLowerCase() === name.toLowerCase());
+  if (isThere) names.value = { ...names.value, [list]: "" };
+  else error.value = t("players.notAdded", { name });
 }
 
 onMounted(() => run(load));
+// The server creates its files the first time that it starts
+watch(
+  () => state?.state,
+  () => run(load),
+);
 </script>
 
 <template>
   <section class="grid gap-5" :aria-label="t('tabs.players')">
     <p v-if="server.data === null" class="rounded-xl bg-raised p-4 text-muted">
-      {{ t("backups.unreachable") }}
+      {{ t("players.unreachable") }}
     </p>
-    <p v-if="error" role="alert" class="break-words text-warn select-text">
-      {{ t("players.error") }}: {{ error }}
+    <p v-if="error" role="alert" class="break-words text-warn select-text">{{ error }}</p>
+    <p v-if="lists && !canChange" class="text-sm text-muted">
+      {{ t(state?.state === "starting" ? "wait" : "players.startFirst") }}
     </p>
-    <p v-if="!canChange" class="text-sm text-muted">{{ t("players.startFirst") }}</p>
 
     <template v-if="lists">
       <div

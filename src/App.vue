@@ -1,7 +1,8 @@
 <script setup lang="ts">
-import { computed, onMounted, ref } from "vue";
+import { computed, onMounted, ref, watchEffect } from "vue";
 import { useI18n } from "vue-i18n";
 import * as api from "./api";
+import { useErrorText } from "./errors";
 import ServerDetails from "./components/ServerDetails.vue";
 import ServerStatus from "./components/ServerStatus.vue";
 import LeaveDialog from "./components/LeaveDialog.vue";
@@ -10,11 +11,15 @@ import { useStart } from "./useStart";
 import { useStates } from "./useStates";
 
 const { t } = useI18n();
+const errorText = useErrorText();
 const folder = ref<string | null>(null);
 const servers = ref<api.Server[]>([]);
-const { states, refreshStates } = useStates(servers);
+/** The second half of a restart happens also while the window is minimized. */
+const isWaiting = ref(false);
+const { states, refreshStates } = useStates(servers, isWaiting);
 const starting = useStart({ servers, states, refresh: refreshStates });
 const { blocked, busy, waiting, failure } = starting;
+watchEffect(() => (isWaiting.value = waiting.value.size > 0));
 const selectedPath = ref<string | null>(null);
 const loading = ref(true);
 const error = ref<string | null>(null);
@@ -30,6 +35,17 @@ async function dismiss(server: api.Server) {
   refreshStates();
 }
 
+/** The app has their consoles, so they must stay in the list. */
+const hasOwnServers = computed(() =>
+  [...states.value.values()].some((state) => state.control === "console"),
+);
+
+/** The server that must close before the chosen one starts. */
+const waitingFor = computed(() => {
+  const other = selected.value && waiting.value.get(selected.value.path)?.other;
+  return other === undefined ? null : nameOf(other);
+});
+
 const nameOf = (path: string) =>
   servers.value.find((server) => server.path === path)?.name ?? path;
 
@@ -39,7 +55,7 @@ async function run(action: () => Promise<void>) {
   try {
     await action();
   } catch (reason) {
-    error.value = String(reason);
+    error.value = errorText(reason);
   } finally {
     loading.value = false;
   }
@@ -47,21 +63,21 @@ async function run(action: () => Promise<void>) {
 
 const refresh = () =>
   run(async () => {
-    if (folder.value) servers.value = await api.listServers(folder.value);
+    if (folder.value) servers.value = await api.listServers();
   });
 
 const chooseFolder = () =>
   run(async () => {
-    const chosen = await api.askFolder();
+    const chosen = await api.chooseFolder();
     if (!chosen) return;
-    servers.value = await api.setServersFolder(chosen);
-    folder.value = chosen;
+    servers.value = chosen.servers;
+    folder.value = chosen.folder;
   });
 
 onMounted(() =>
   run(async () => {
     folder.value = (await api.loadSettings()).serversFolder;
-    if (folder.value) servers.value = await api.listServers(folder.value);
+    if (folder.value) servers.value = await api.listServers();
   }),
 );
 </script>
@@ -91,13 +107,14 @@ onMounted(() =>
         <button type="button" class="btn" :disabled="loading" @click="refresh">
           {{ t("refresh") }}
         </button>
-        <button type="button" class="btn" :disabled="loading" @click="chooseFolder">
+        <button type="button" class="btn" :disabled="loading || hasOwnServers" @click="chooseFolder">
           {{ t("changeFolder") }}
         </button>
+        <p v-if="hasOwnServers" class="px-2 text-xs text-muted">{{ t("stopToChangeFolder") }}</p>
       </div>
     </aside>
 
-    <main class="min-w-0 overflow-y-auto p-6">
+    <main class="min-w-0 overflow-y-auto p-6 [scrollbar-gutter:stable]">
       <p v-if="error" role="alert" class="mb-4 rounded-xl border border-warn p-4 text-warn">
         {{ t("error") }}: {{ error }}
       </p>
@@ -107,13 +124,13 @@ onMounted(() =>
         :server="selected"
         :state="states.get(selected.path)"
         :busy="busy"
-        :failure="failure?.path === selected.path ? failure.text : null"
-        :waiting-for="waiting?.server.path === selected.path ? nameOf(waiting.other) : null"
+        :failure="failure?.path === selected.path ? errorText(failure.error) : null"
+        :waiting-for="waitingFor"
         @start="starting.start(selected)"
         @stop="starting.stop(selected)"
         @restart="starting.restart(selected)"
         @kill="starting.kill(selected)"
-        @cancel="starting.cancel"
+        @cancel="starting.stopWaiting(selected)"
         @changed="refreshStates"
         @rescan="refresh"
         @dismiss="dismiss(selected)"

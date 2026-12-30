@@ -25,7 +25,7 @@ export function kindOf(text: string): ConsoleLine["kind"] {
 /** Follows the console of a server while somebody can see it. */
 export function useConsole(server: () => Server) {
   const lines = shallowRef<readonly ConsoleLine[]>([]);
-  const error = shallowRef<string | null>(null);
+  const error = shallowRef<unknown>(null);
   let id = 0;
   let next = 0;
 
@@ -48,7 +48,7 @@ export function useConsole(server: () => Server) {
       }));
       lines.value = (isNew ? added : [...lines.value, ...added]).slice(-LIMIT);
     } catch (reason) {
-      if (asked.path === server().path) error.value = String(reason);
+      if (asked.path === server().path) error.value = reason;
     }
   }
 

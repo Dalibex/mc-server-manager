@@ -1,17 +1,20 @@
 <script setup lang="ts">
 import { computed, onMounted, shallowRef } from "vue";
 import { useI18n } from "vue-i18n";
-import { findJava, installJava, type JavaRelease } from "../api";
+import { findJava, type JavaRelease } from "../api";
+import { useErrorText } from "../errors";
 import { useGigabytes } from "../gigabytes";
+import { downloadedBytes, downloadJava } from "../javaDownload";
 
 const { needed } = defineProps<{ needed: number | null }>();
 const emit = defineEmits<{ installed: [] }>();
 const { t } = useI18n();
+const errorText = useErrorText();
 const gigabytes = useGigabytes();
 
 const release = shallowRef<JavaRelease | null>(null);
-const step = shallowRef<"asking" | "ready" | "none" | "downloading">("asking");
-const doneBytes = shallowRef(0);
+const step = shallowRef<"asking" | "ready" | "none">("asking");
+const isDownloading = computed(() => downloadedBytes.value !== null);
 const error = shallowRef<string | null>(null);
 
 const size = computed(() => gigabytes((release.value?.size ?? 0) / 1024 ** 2));
@@ -23,20 +26,17 @@ async function find() {
     release.value = await findJava(needed);
     step.value = release.value ? "ready" : "none";
   } catch (reason) {
-    error.value = String(reason);
+    error.value = errorText(reason);
   }
 }
 
 async function install() {
   error.value = null;
-  doneBytes.value = 0;
-  step.value = "downloading";
   try {
-    await installJava(needed, (bytes) => (doneBytes.value = bytes));
+    await downloadJava(needed);
     emit("installed");
   } catch (reason) {
-    error.value = String(reason);
-    step.value = "ready";
+    error.value = errorText(reason);
   }
 }
 
@@ -51,19 +51,19 @@ onMounted(find);
     <template v-if="release && step !== 'none'">
       <p>{{ t("java.offer", { version: release.version, size }) }}</p>
       <progress
-        v-if="step === 'downloading'"
+        v-if="isDownloading"
         class="h-2 w-full"
         :max="release.size"
-        :value="doneBytes"
+        :value="downloadedBytes ?? 0"
         :aria-label="t('java.downloading')"
       />
       <button
         type="button"
         class="btn btn-brand justify-self-start"
-        :disabled="step === 'downloading'"
+        :disabled="isDownloading"
         @click="install"
       >
-        {{ t(step === "downloading" ? "java.downloading" : "java.download") }}
+        {{ t(isDownloading ? "java.downloading" : "java.download") }}
       </button>
     </template>
     <p v-else-if="step === 'none'">{{ t("java.none") }}</p>

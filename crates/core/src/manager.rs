@@ -1,5 +1,5 @@
 use std::{
-    collections::{BTreeMap, HashMap},
+    collections::{BTreeMap, HashMap, HashSet},
     fs, io,
     net::{Ipv4Addr, SocketAddr, TcpListener},
     path::{Path, PathBuf},
@@ -15,7 +15,7 @@ use crate::{
     Runtime, Server,
     backup::{self, Backup, Progress, Stage},
     console::{self, ConsoleLines, DockerLog, Log, LogFile, SharedLog},
-    docker::{Docker, DockerUsage},
+    docker::{Container, Docker, DockerUsage},
     java,
     java_download::{self, Release},
     launch::{self, LaunchOptions},
@@ -24,7 +24,7 @@ use crate::{
     process::hide_window,
     properties,
     rcon::Rcon,
-    status::{Checked, Monitor, Reason, Status, Usage},
+    status::{Checked, Monitor, Reason, Status, Usage, same_folder},
     talk::{Talk, WorkError},
 };
 
@@ -38,6 +38,10 @@ const AUTOMATIC: &str = "mcsm-auto-";
 const BEFORE_RESTORE: &str = "mcsm-before-restore-";
 /// The minutes with players since the last automatic backup.
 const MINUTES_FILE: &str = ".mcsm-minutes";
+/// It exists while a server does not save by itself.
+const MARKER_FILE: &str = ".mcsm-saving-off";
+/// After an automatic backup that fails, the app tries again soon.
+const RETRY_MINUTES: u32 = 5;
 /// The interface asks for the lines several times a second while it shows them.
 const UNUSED_LOG: Duration = Duration::from_secs(20);
 
@@ -74,6 +78,8 @@ struct Servers {
     old_logs: HashMap<PathBuf, SharedLog>,
     docker_logs: HashMap<PathBuf, DockerLog>,
     log_files: HashMap<PathBuf, LogFile>,
+    /// The processes that do not save by themselves, after the user knows it.
+    warned: HashSet<(PathBuf, Option<u32>)>,
     /// The servers of the last check.
     list: Vec<Server>,
     /// The backups and restores in progress, and how the last one of each server ended.
@@ -131,7 +137,7 @@ pub struct WorkResult {
 #[derive(Clone)]
 struct Open {
     process: Option<u32>,
-    container: Option<String>,
+    container: Option<Container>,
     control: Control,
 }
 
@@ -217,6 +223,10 @@ pub enum StartProblem {
     AlreadyRunning,
     /// A backup or a restore is in progress.
     Busy,
+    /// Another open server has the same world.
+    WorldInUse {
+        server: PathBuf,
+    },
     /// A Java process that the app cannot identify can be this server.
     MaybeRunning,
     NoProgram,
@@ -297,8 +307,15 @@ impl Manager {
         }
         let mut monitor = lock(&self.monitor);
         let states = self.check_with(&mut monitor, servers);
+        // A backup or a restore also holds `monitor` when it begins
         if lock(&self.servers).work.contains_key(&server.path) {
             return Ok(Some(StartProblem::Busy));
+        }
+        let is_off = |status: &Status| matches!(status, Status::Stopped(_));
+        if let Some(other) = same_world(server, servers, &states, is_off) {
+            return Ok(Some(StartProblem::WorldInUse {
+                server: other.path.clone(),
+            }));
         }
         let problem = match server.runtime {
             Runtime::Native => self.start_native(server, servers, &states, request)?,
@@ -397,9 +414,8 @@ impl Manager {
                 return Err(io::ErrorKind::ResourceBusy.into());
             }
             let open = known.open.get(&server.path).cloned();
-            if let Some(child) = known.children.get_mut(&server.path) {
-                child.stop()?;
-                known.mark_as_stopping(&server.path, None);
+            if known.children.contains_key(&server.path) {
+                known.stop_child(&server.path);
                 return Ok(());
             }
             let unsupported = || io::Error::from(io::ErrorKind::Unsupported);
@@ -440,7 +456,7 @@ impl Manager {
                 control: Control::Docker,
                 container: Some(container),
                 ..
-            }) => self.docker.kill(&container).map_err(io::Error::other),
+            }) => self.docker.kill(&container.name).map_err(io::Error::other),
             _ => Err(io::ErrorKind::Unsupported.into()),
         }
     }
@@ -515,10 +531,13 @@ impl Manager {
         }
         let open = known.open.get(&server.path)?;
         match (open.control, &open.container) {
-            (Control::Rcon, _) => Rcon::of(server).map(Talk::Rcon),
+            (Control::Rcon, _) => Rcon::of(server).map(|rcon| Talk::Rcon {
+                rcon,
+                process: open.process,
+            }),
             (Control::Docker, Some(container)) => Some(Talk::Docker {
                 docker: self.docker.clone(),
-                container: container.clone(),
+                container: container.name.clone(),
             }),
             _ => None,
         }
@@ -536,8 +555,14 @@ impl Manager {
         server: &Server,
         changes: &BTreeMap<String, String>,
     ) -> io::Result<()> {
-        let status = self.state_of(server).map(|state| state.status);
-        if server.runtime != Runtime::Native || !matches!(status, Some(Status::Stopped(_))) {
+        let mut monitor = lock(&self.monitor);
+        let (_, states) = self.look(&mut monitor, server);
+        let status = states.first().map(|state| &state.status);
+        let is_busy = lock(&self.servers).work.contains_key(&server.path);
+        if server.runtime != Runtime::Native
+            || !matches!(status, Some(Status::Stopped(_)))
+            || is_busy
+        {
             return Err(io::ErrorKind::ResourceBusy.into());
         }
         options::write(&server.path, changes)
@@ -552,7 +577,7 @@ impl Manager {
         let container = {
             let known = lock(&self.servers);
             let open = known.open.get(&server.path);
-            open.and_then(|open| open.container.clone())
+            open.and_then(|open| Some(open.container.as_ref()?.name.clone()))
         };
         let container = container.ok_or(io::ErrorKind::NotFound)?;
         self.docker.usage(&container).map_err(io::Error::other)
@@ -563,81 +588,127 @@ impl Manager {
         backup::list(&backups_folder(server))
     }
 
-    fn state_of(&self, server: &Server) -> Option<ServerState> {
-        // The other servers matter too, because two of them can share a port
+    /// The state of one server. The other ones matter too, because they can share a port or a
+    /// world.
+    fn look(&self, monitor: &mut Monitor, server: &Server) -> (Vec<Server>, Vec<ServerState>) {
         let mut servers = lock(&self.servers).list.clone();
-        if !servers.iter().any(|other| other.path == server.path) {
-            servers.push(server.clone());
+        servers.retain(|other| other.path != server.path);
+        servers.insert(0, server.clone());
+        let states = self.check_with(monitor, &servers);
+        (servers, states)
+    }
+
+    /// Checks that nobody else uses the world of a server, and returns the status of the server
+    /// and the folder of the world.
+    fn look_at_world(
+        &self,
+        monitor: &mut Monitor,
+        server: &Server,
+    ) -> Result<(Status, PathBuf), WorkError> {
+        let reason = "the world is in a volume of Docker, and the app cannot reach it";
+        let data = server.data.clone();
+        let data = data.ok_or_else(|| WorkError::Other(reason.into()))?;
+        let (servers, states) = self.look(monitor, server);
+        // A container can start by itself when Docker opens
+        if servers.iter().zip(&states).any(|(other, state)| {
+            other.path == server.path
+                && matches!(
+                    state.status,
+                    Status::Stopped(Some(Reason::DockerStopped))
+                        | Status::Unknown(Reason::DockerMissing | Reason::DockerSilent)
+                )
+        }) {
+            return Err(WorkError::DockerClosed);
         }
-        let states = self.check_with(&mut lock(&self.monitor), &servers);
-        let mut both = servers.iter().zip(states);
-        both.find(|(other, _)| other.path == server.path)
-            .map(|(_, state)| state)
+        let is_off =
+            |status: &Status| matches!(status, Status::Stopped(None | Some(Reason::Closed(_))));
+        if let Some(other) = same_world(server, &servers, &states, is_off) {
+            return Err(WorkError::WorldInUse(other.name.clone()));
+        }
+        let own = states.into_iter().next();
+        let status = own.map_or(Status::Stopped(None), |state| state.status);
+        Ok((status, data))
     }
 
     /// Creates the automatic backups that are due. The app calls it once a minute.
     pub fn back_up_on_time(&self) {
         let servers = lock(&self.servers).list.clone();
-        let settings: Vec<_> = servers
+        let schedules: Vec<_> = servers
             .iter()
             .map(|server| {
-                launch::load_settings(&server.path)
-                    .unwrap_or_default()
-                    .backups
+                let settings = launch::load_settings(&server.path).unwrap_or_default();
+                let has_marker = backups_folder(server).join(MARKER_FILE).exists();
+                (settings.backups.every_minutes, has_marker)
             })
             .collect();
-        if settings.iter().all(|one| one.every_minutes.is_none()) {
+        if schedules.iter().all(|one| *one == (None, false)) {
             return;
         }
         let states = self.check_with(&mut lock(&self.monitor), &servers);
-        for ((server, settings), state) in servers.iter().zip(settings).zip(states) {
-            let players = state.players.map_or(0, |players| players.online);
-            let Some(every) = settings.every_minutes else {
+        for ((server, (every, has_marker)), state) in servers.iter().zip(schedules).zip(states) {
+            if state.work.is_some() {
                 continue;
+            }
+            if has_marker {
+                self.repair_saving(server, &state.status);
+            }
+            let Some(every) = every else { continue };
+            // Without players, the world does not change. Some servers hide them.
+            let has_players = state.players.is_none_or(|players| players.online > 0);
+            if state.status != Status::Running || !has_players {
+                continue;
+            }
+            let minutes = Minutes::of(server);
+            let played = minutes.read().saturating_add(1);
+            let result = if played < every {
+                minutes.write(played).map_err(WorkError::from)
+            } else {
+                self.back_up(server, true)
             };
-            // Without players, the world does not change
-            if players == 0 || state.work.is_some() {
-                continue;
+            if let Err(error) = result {
+                let _ = minutes.write(every.saturating_sub(RETRY_MINUTES));
+                let mut known = lock(&self.servers);
+                known.remember(&server.path, WorkKind::AutomaticBackup, Some(error));
             }
-            // It stays in a file, because a session can be shorter than the time between backups
-            let file = backups_folder(server).join(MINUTES_FILE);
-            let played = fs::read_to_string(&file).ok();
-            let played = played
-                .and_then(|text| text.trim().parse().ok())
-                .unwrap_or(0);
-            let mut played = u32::saturating_add(played, 1);
-            if played >= every {
-                let result = self.back_up(server, true);
-                // After an error, try again soon
-                played = if result.is_ok() {
-                    0
-                } else {
-                    every.saturating_sub(5)
-                };
-                if let Err(error) = result {
-                    lock(&self.servers).remember(
-                        &server.path,
-                        WorkKind::AutomaticBackup,
-                        Some(error),
-                    );
-                }
+        }
+    }
+
+    /// The app closed in the middle of a backup, and the server does not save by itself since
+    /// then.
+    fn repair_saving(&self, server: &Server, status: &Status) {
+        let marker = backups_folder(server).join(MARKER_FILE);
+        if matches!(status, Status::Stopped(_)) {
+            // It saves again when it starts
+            let _ = fs::remove_file(marker);
+        } else if *status == Status::Running {
+            let result = match self.talk(server) {
+                Some(talk) => talk.turn_saving_on(&marker),
+                None => Err(WorkError::SavingIsOff("the app cannot write to it".into())),
+            };
+            let mut known = lock(&self.servers);
+            let process = known.open.get(&server.path).and_then(|open| open.process);
+            // Once for each start, because the user can turn it on in the game
+            if let Err(error @ WorkError::SavingIsOff(_)) = result
+                && known.warned.insert((server.path.clone(), process))
+            {
+                known.remember(&server.path, WorkKind::Backup, Some(error));
             }
-            let _ = fs::create_dir_all(backups_folder(server));
-            let _ = fs::write(&file, played.to_string());
         }
     }
 
     /// Creates a backup in another thread. A running server saves its world before, and does not
     /// write in it until the backup ends.
     pub fn back_up(&self, server: &Server, is_automatic: bool) -> Result<(), WorkError> {
-        let data = data_folder(server)?;
-        let talk = match self.state_of(server).map(|state| state.status) {
-            Some(Status::Running) => {
+        // Until the work is in the list, nobody can start the server
+        let mut monitor = lock(&self.monitor);
+        let (status, data) = self.look_at_world(&mut monitor, server)?;
+        let talk = match status {
+            Status::Running => {
                 let talk = self.talk(server);
                 let reason = "the app cannot send commands to this server";
                 Some(talk.ok_or_else(|| WorkError::CannotSave(reason.into()))?)
             }
-            Some(Status::Stopped(_)) if !world_is_locked(&data) => None,
+            Status::Stopped(_) if !world_is_locked(&data) => None,
             _ => {
                 let reason = "the server must be running or stopped";
                 return Err(WorkError::CannotSave(reason.into()));
@@ -649,35 +720,49 @@ impl Manager {
             (WorkKind::Backup, MANUAL)
         };
         let folder = backups_folder(server);
-        let settings = launch::load_settings(&server.path).unwrap_or_default();
-        let keep = settings.backups.keep as usize;
+        let settings = launch::load_settings(&server.path)
+            .unwrap_or_default()
+            .backups;
+        let minutes = Minutes::of(server);
         self.run_work(server, kind, move |progress| {
+            remove_unfinished(&folder);
             let world = world_name(&data);
+            let mut created = None;
             let mut create = || {
                 let name = backup_name(&folder, prefix);
-                backup::create(&data, &world, &folder, &name, progress).map_err(WorkError::from)
+                let backup = backup::create(&data, &world, &folder, &name, progress)?;
+                created = Some(backup.path);
+                Ok(())
             };
-            match &talk {
-                Some(talk) => talk.while_saved(create)?,
-                None => {
-                    backup::recover(&data)?;
-                    create()?
-                }
+            let result = match &talk {
+                Some(talk) => talk.while_saved(&folder.join(MARKER_FILE), create),
+                None => backup::recover(&data)
+                    .map_err(WorkError::from)
+                    .and_then(|_| create()),
             };
-            if is_automatic {
-                backup::prune(&folder, AUTOMATIC, keep)?;
+            if let (Err(WorkError::CannotSave(_)), Some(file)) = (&result, created) {
+                // It looks like a good one, but the server wrote its world in the middle
+                fs::remove_file(file)?;
             }
-            Ok(())
+            if is_automatic {
+                let every = settings.every_minutes.unwrap_or_default();
+                let retry = every.saturating_sub(RETRY_MINUTES);
+                minutes.write(if result.is_ok() { 0 } else { retry })?;
+                result?;
+                backup::prune(&folder, AUTOMATIC, settings.keep as usize)?;
+                return Ok(());
+            }
+            result
         })
     }
 
     /// Replaces the world of a stopped server with the one of a backup, in another thread. It
     /// saves the current world in another backup first.
     pub fn restore(&self, server: &Server, file_name: &str) -> Result<(), WorkError> {
-        let data = data_folder(server)?;
         let file = self.find_backup(server, file_name)?;
-        let status = self.state_of(server).map(|state| state.status);
-        if !matches!(status, Some(Status::Stopped(_))) || world_is_locked(&data) {
+        let mut monitor = lock(&self.monitor);
+        let (status, data) = self.look_at_world(&mut monitor, server)?;
+        if !matches!(status, Status::Stopped(_)) || world_is_locked(&data) {
             return Err(WorkError::Other("the server must be stopped".into()));
         }
         let folder = backups_folder(server);
@@ -891,7 +976,7 @@ impl Servers {
             _ => Control::None,
         };
         match &found.container {
-            Some(container) => self.containers.insert(path.clone(), container.clone()),
+            Some(container) => self.containers.insert(path.clone(), container.name.clone()),
             None => self.containers.remove(path),
         };
         if found.process.is_some() || control != Control::None {
@@ -903,7 +988,8 @@ impl Servers {
                 control,
             };
             self.open.insert(path.clone(), open);
-        } else {
+        } else if looks_closed(&found.status) {
+            // After an error of Docker, the server can still be open
             self.open.remove(path);
         }
         let is_gone = |stopping: &Stopping| match found.process {
@@ -979,12 +1065,20 @@ impl Servers {
 
     /// The ones with a backup in progress stop after it.
     fn stop_children(&mut self) {
-        for (path, child) in &self.children {
-            let is_busy = self.stopping.contains_key(path) || self.work.contains_key(path);
-            // It fails when the server has just closed
-            if !is_busy && child.stop().is_ok() {
-                self.stopping.insert(path.clone(), Stopping::now(None));
-            }
+        let is_busy =
+            |path: &&PathBuf| self.stopping.contains_key(*path) || self.work.contains_key(*path);
+        let paths = self.children.keys().filter(|path| !is_busy(path));
+        for path in paths.cloned().collect::<Vec<_>>() {
+            self.stop_child(&path);
+        }
+    }
+
+    fn stop_child(&mut self, folder: &Path) {
+        if let Some(child) = self.children.get(folder) {
+            let talk = child.talk();
+            // A process that hangs does not read its console, and the app must not wait for it
+            thread::spawn(move || talk.run("stop"));
+            self.mark_as_stopping(folder, None);
         }
     }
 
@@ -1081,10 +1175,6 @@ impl Running {
             input: Arc::clone(&self.input),
             log: Arc::clone(&self.log),
         }
-    }
-
-    fn stop(&self) -> io::Result<()> {
-        self.talk().run("stop").map(drop)
     }
 
     /// The last lines can arrive after the process has ended.
@@ -1184,10 +1274,57 @@ impl Work {
     }
 }
 
-fn data_folder(server: &Server) -> Result<PathBuf, WorkError> {
-    let reason = "the world is in a volume of Docker, and the app cannot reach it";
-    let data = server.data.clone();
-    data.ok_or_else(|| WorkError::Other(reason.into()))
+/// Another server of the list that uses the same world. A backup or a restore uses it too.
+fn same_world<'a>(
+    server: &Server,
+    servers: &'a [Server],
+    states: &[ServerState],
+    is_off: impl Fn(&Status) -> bool,
+) -> Option<&'a Server> {
+    let data = server.data.as_ref()?;
+    let mut all = servers.iter().zip(states);
+    all.find(|(other, state)| {
+        other.path != server.path
+            && (!is_off(&state.status) || state.work.is_some())
+            && other
+                .data
+                .as_ref()
+                .is_some_and(|one| same_folder(one, data))
+    })
+    .map(|(other, _)| other)
+}
+
+/// The app can close in the middle of a backup. Only one backup of a server runs at a time.
+fn remove_unfinished(backups: &Path) {
+    for entry in fs::read_dir(backups).into_iter().flatten().flatten() {
+        let name = entry.file_name();
+        let name = name.to_string_lossy();
+        if name.starts_with("mcsm-") && name.ends_with(".zip.partial") {
+            let _ = fs::remove_file(entry.path());
+        }
+    }
+}
+
+/// The minutes with players since the last automatic backup. They stay in a file, because a
+/// session can be shorter than the time between two backups.
+struct Minutes(PathBuf);
+
+impl Minutes {
+    fn of(server: &Server) -> Self {
+        Self(backups_folder(server).join(MINUTES_FILE))
+    }
+
+    fn read(&self) -> u32 {
+        let text = fs::read_to_string(&self.0).unwrap_or_default();
+        text.trim().parse().unwrap_or(0)
+    }
+
+    fn write(&self, minutes: u32) -> io::Result<()> {
+        if let Some(folder) = self.0.parent() {
+            fs::create_dir_all(folder)?;
+        }
+        fs::write(&self.0, minutes.to_string())
+    }
 }
 
 fn backups_folder(server: &Server) -> PathBuf {
@@ -1197,9 +1334,9 @@ fn backups_folder(server: &Server) -> PathBuf {
 fn world_name(data: &Path) -> String {
     let text = properties::read(data);
     properties::get(&text, "level-name")
+        .map(properties::unescape)
         .filter(|name| !name.is_empty())
-        .unwrap_or("world")
-        .to_owned()
+        .unwrap_or_else(|| "world".to_owned())
 }
 
 fn seconds_since_1970() -> u64 {
@@ -1711,12 +1848,16 @@ mod tests {
         ));
         let answers = Answers::on(&world.listener);
         until(|| state().status == Status::Running);
+        fs::write(server.path.join("hold"), "").unwrap();
         manager.back_up(server, false).unwrap();
         assert!(manager.back_up(server, false).is_err(), "one at a time");
         assert!(manager.stop(server).is_err(), "a stop writes in the world");
+        assert!(server.path.join("backups").join(MARKER_FILE).exists());
+        fs::remove_file(server.path.join("hold")).unwrap();
         until(|| state().work.is_none());
         let result = state().result.unwrap();
         assert_eq!((result.kind, result.error), (WorkKind::Backup, None));
+        assert!(!server.path.join("backups").join(MARKER_FILE).exists());
         manager.forget_result(server);
         assert_eq!(state().result, None);
         let commands: Vec<_> = manager.console(server, 0, 0).unwrap().lines;
@@ -1784,6 +1925,90 @@ mod tests {
     }
 
     #[test]
+    fn a_backup_is_not_good_if_the_server_closes_in_the_middle() {
+        let world = World::new();
+        let server = &world.servers[0];
+        write_world(server, "world");
+        let manager = Manager::default();
+        world.spawn(&manager, world.port);
+        let _answers = Answers::on(&world.listener);
+        until(|| world.first(&manager).status == Status::Running);
+        let talk = manager.talk(server).unwrap();
+        let folder = server.path.join("backups");
+        let marker = folder.join(MARKER_FILE);
+        let result = talk.while_saved(&marker, || {
+            // Someone writes it in the game, and the server still has to save
+            talk.run("stop").unwrap();
+            Ok(())
+        });
+        assert!(matches!(result, Err(WorkError::CannotSave(_))));
+        assert!(!marker.exists());
+        until(|| manager.needs_app().is_none());
+    }
+
+    #[test]
+    fn does_not_touch_a_world_that_another_server_has_open() {
+        let world = World::new();
+        let mut copy = world.servers[1].clone();
+        copy.data = world.servers[0].data.clone();
+        let servers = [world.servers[0].clone(), copy.clone()];
+        write_world(&servers[0], "world");
+        let manager = Manager::default();
+        manager.check(&servers);
+        world.spawn(&manager, world.port);
+        let in_use = WorkError::WorldInUse("one".into());
+        assert_eq!(manager.back_up(&copy, false), Err(in_use.clone()));
+        let start = manager.start(&copy, &servers, &StartRequest::default());
+        assert_eq!(
+            start.unwrap(),
+            Some(StartProblem::WorldInUse {
+                server: servers[0].path.clone()
+            })
+        );
+        lock(&manager.servers).stop_children();
+        until(|| manager.needs_app().is_none());
+
+        // Both are closed, but a restore has the world
+        let (hold, wait) = std::sync::mpsc::channel::<()>();
+        let work = move |_: &mut dyn FnMut(Progress)| {
+            let _ = wait.recv();
+            Ok(())
+        };
+        manager
+            .run_work(&servers[0], WorkKind::Restore, work)
+            .unwrap();
+        assert_eq!(manager.back_up(&copy, false), Err(in_use));
+        let start = manager.start(&copy, &servers, &StartRequest::default());
+        assert!(matches!(
+            start.unwrap(),
+            Some(StartProblem::WorldInUse { .. })
+        ));
+        drop(hold);
+    }
+
+    #[test]
+    fn lets_a_server_save_again_after_the_app_closed_in_the_middle() {
+        let world = World::new();
+        let server = &world.servers[0];
+        let marker = server.path.join("backups").join(MARKER_FILE);
+        fs::create_dir(server.path.join("backups")).unwrap();
+        fs::write(&marker, "").unwrap();
+        let manager = Manager::default();
+        world.spawn(&manager, world.port);
+        world.first(&manager);
+        manager.back_up_on_time();
+        assert!(marker.exists(), "it does not answer to commands yet");
+        let _answers = Answers::on(&world.listener);
+        until(|| world.first(&manager).status == Status::Running);
+        manager.back_up_on_time();
+        assert!(!marker.exists());
+        let lines = manager.console(server, 0, 0).unwrap().lines;
+        assert!(lines.contains(&"> save-on".to_owned()));
+        manager.close_children();
+        until(|| manager.closing() == Closing::Done);
+    }
+
+    #[test]
     fn creates_a_backup_after_some_minutes_with_players() {
         let world = World::new();
         let server = &world.servers[0];
@@ -1807,7 +2032,7 @@ mod tests {
         let minutes = || fs::read_to_string(folder.join(MINUTES_FILE)).ok();
         world.first(&manager);
         manager.back_up_on_time();
-        assert_eq!(minutes(), None, "nobody plays yet");
+        assert_eq!(minutes(), None, "it is still starting");
 
         let _answers = Answers::on(&world.listener);
         until(|| {
@@ -1862,23 +2087,26 @@ mod tests {
 
     /// A `docker` that writes what it receives in `calls.txt` and answers with the files next
     /// to it: `ps.txt`, and `error.txt` if it has to fail.
-    struct FakeDocker(tempfile::TempDir);
+    struct FakeDocker(tempfile::TempDir, PathBuf);
 
     impl FakeDocker {
-        fn new() -> Self {
+        /// `server` is the folder of the Compose file.
+        fn new(server: &Path) -> Self {
             let folder = tempfile::tempdir().unwrap();
-            let docker = Self(folder);
+            let docker = Self(folder, server.to_owned());
             docker.answer("");
             #[cfg(windows)]
-            let script = "@echo off\r\nif \"%1\"==\"ps\" (type \"%~dp0ps.txt\" & exit /b 0)\r\n>>\"%~dp0calls.txt\" echo %*\r\nif \"%1\"==\"logs\" echo from docker\r\nif exist \"%~dp0error.txt\" (type \"%~dp0error.txt\" 1>&2 & exit /b 1)\r\n";
+            let script = "@echo off\r\nif \"%1\"==\"ps\" (type \"%~dp0ps.txt\" & exit /b 0)\r\n>>\"%~dp0calls.txt\" echo %*\r\nif \"%1\"==\"inspect\" (type \"%~dp0started.txt\" & exit /b 0)\r\nif \"%1\"==\"logs\" echo from docker\r\nif \"%2\"==\"config\" (echo {\"name\":\"mc\"} & exit /b 0)\r\nif \"%3\"==\"rcon-cli\" echo Saved the game\r\nif exist \"%~dp0error.txt\" (type \"%~dp0error.txt\" 1>&2 & exit /b 1)\r\n";
             #[cfg(not(windows))]
-            let script = "#!/bin/sh\nhere=$(dirname \"$0\")\nif [ \"$1\" = ps ]; then cat \"$here/ps.txt\"; exit 0; fi\necho \"$*\" >> \"$here/calls.txt\"\nif [ \"$1\" = logs ]; then echo from docker; fi\nif [ -f \"$here/error.txt\" ]; then cat \"$here/error.txt\" >&2; exit 1; fi\n";
+            let script = "#!/bin/sh\nhere=$(dirname \"$0\")\nif [ \"$1\" = ps ]; then cat \"$here/ps.txt\"; exit 0; fi\necho \"$*\" >> \"$here/calls.txt\"\nif [ \"$1\" = inspect ]; then cat \"$here/started.txt\"; exit 0; fi\nif [ \"$1\" = logs ]; then echo from docker; fi\nif [ \"$2\" = config ]; then echo '{\"name\":\"mc\"}'; exit 0; fi\nif [ \"$3\" = rcon-cli ]; then echo Saved the game; fi\nif [ -f \"$here/error.txt\" ]; then cat \"$here/error.txt\" >&2; exit 1; fi\n";
             fs::write(docker.program(), script).unwrap();
             #[cfg(unix)]
             {
                 use std::os::unix::fs::PermissionsExt;
                 let executable = fs::Permissions::from_mode(0o755);
                 fs::set_permissions(docker.program(), executable).unwrap();
+                // Another test that starts a process can still have the new file open
+                until(|| Command::new(docker.program()).arg("ps").output().is_ok());
             }
             docker
         }
@@ -1897,7 +2125,7 @@ mod tests {
             let line = if state.is_empty() {
                 String::new()
             } else {
-                format!("mc\t{state}\t\t\n")
+                format!("mc\t{state}\t\tmc\t{}\n", self.1.display())
             };
             fs::write(self.0.path().join("ps.txt"), line).unwrap();
         }
@@ -1909,6 +2137,36 @@ mod tests {
     }
 
     #[test]
+    fn a_backup_is_not_good_if_the_container_opens_again_in_the_middle() {
+        let server = tempfile::tempdir().unwrap();
+        let fake = FakeDocker::new(server.path());
+        let file = |name: &str, text: &str| fs::write(fake.0.path().join(name), text).unwrap();
+        let talk = Talk::Docker {
+            docker: Docker::at(&fake.program()),
+            container: "mc".into(),
+        };
+        let marker = server.path().join(MARKER_FILE);
+        file("started.txt", "10:00");
+        assert_eq!(talk.while_saved(&marker, || Ok(())), Ok(()));
+        let result = talk.while_saved(&marker, || {
+            file("started.txt", "10:05");
+            file("error.txt", "connection refused");
+            Ok(())
+        });
+        assert!(matches!(result, Err(WorkError::CannotSave(_))));
+        assert!(!marker.exists());
+
+        // The same container, but it does not answer
+        fs::remove_file(fake.0.path().join("error.txt")).unwrap();
+        let result = talk.while_saved(&marker, || {
+            file("error.txt", "connection refused");
+            Ok(())
+        });
+        assert!(matches!(result, Err(WorkError::SavingIsOff(_))));
+        assert!(marker.exists());
+    }
+
+    #[test]
     fn starts_and_stops_a_server_with_docker() {
         let root = tempfile::tempdir().unwrap();
         let folder = root.path().join("mc server");
@@ -1917,7 +2175,7 @@ mod tests {
         fs::write(folder.join("compose.yaml"), compose).unwrap();
         let servers = scan(root.path()).unwrap();
         let server = &servers[0];
-        let docker = FakeDocker::new();
+        let docker = FakeDocker::new(&folder);
         let manager = Manager {
             docker: Docker::at(&docker.program()),
             ..Default::default()
@@ -1925,6 +2183,16 @@ mod tests {
         let state = || manager.check(&servers).remove(0);
         let start = || manager.start(server, &servers, &StartRequest::default());
         assert_eq!(state().status, Status::Stopped(None));
+
+        // A copy of the folder has the same project, and Compose would replace the original
+        let other = tempfile::tempdir().unwrap();
+        let line = format!("mc\trunning\tUp\tmc\tmc\t{}\n", other.path().display());
+        fs::write(docker.0.path().join("ps.txt"), line).unwrap();
+        assert_eq!(state().status, Status::Stopped(None));
+        assert_eq!(start().unwrap(), None);
+        until(|| state().error.as_deref() == Some("code:sameProject"));
+        assert!(!docker.calls().contains(" up "));
+        docker.answer("");
 
         // Docker says why it could not start
         fs::write(docker.0.path().join("error.txt"), "no such image\n").unwrap();
@@ -1961,14 +2229,16 @@ mod tests {
         let calls: Vec<_> = calls.lines().map(str::trim).collect();
         let up = "compose --ansi never --progress plain up --detach";
         let calls: Vec<_> = calls.iter().map(|call| call.replace('"', "")).collect();
-        assert_eq!(calls[..2], [up, up]);
+        assert_eq!(calls[0], "compose config --format json");
+        assert_eq!(calls.iter().filter(|call| *call == up).count(), 2);
         assert!(calls.contains(&"logs --follow --tail 500 mc".to_owned()));
         assert!(calls.contains(&"exec mc rcon-cli list all".to_owned()));
-        let last = &calls[calls.len() - 2..];
+        let last = &calls[calls.len() - 3..];
         assert_eq!(last[0], "exec mc rcon-cli save-all flush");
         assert_eq!(
             last[1],
-            "compose --ansi never --progress plain stop --timeout 3600"
+            "compose --ansi never --progress plain --project-name mc stop --timeout 3600"
         );
+        assert_eq!(last[2], "stop -t 3600 mc");
     }
 }

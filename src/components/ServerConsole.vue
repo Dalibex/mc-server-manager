@@ -2,10 +2,12 @@
 import { computed, nextTick, shallowRef, useId, useTemplateRef, watch } from "vue";
 import { useI18n } from "vue-i18n";
 import { looksClosed, sendCommand, type Server, type ServerState } from "../api";
+import { useErrorText } from "../errors";
 import { useConsole } from "../useConsole";
 
 const { server, state } = defineProps<{ server: Server; state: ServerState | undefined }>();
 const { t } = useI18n();
+const errorText = useErrorText();
 const inputId = useId();
 const { lines, error, refresh } = useConsole(() => server);
 
@@ -29,7 +31,16 @@ function goToEnd() {
   followsEnd.value = true;
 }
 
+/** The answer to the last command, for people who cannot see the console. */
+const answer = shallowRef("");
+let isWaitingForAnswer = false;
+
 watch(lines, async () => {
+  const last = lines.value[lines.value.length - 1];
+  if (isWaitingForAnswer && last && last.kind !== "command") {
+    answer.value = last.text;
+    isWaitingForAnswer = false;
+  }
   if (!followsEnd.value) return;
   await nextTick();
   goToEnd();
@@ -43,6 +54,7 @@ let position = 0;
 
 const blocked = computed(() => {
   if (!state || looksClosed(state)) return t("console.off");
+  if (state.state === "starting" && state.control === "none") return t("wait");
   return state.control === "none" ? t("console.readOnly") : null;
 });
 
@@ -53,11 +65,12 @@ async function send() {
   position = history.length;
   command.value = "";
   sendError.value = null;
+  isWaitingForAnswer = true;
   followsEnd.value = true;
   try {
     await sendCommand(server, text);
   } catch (reason) {
-    sendError.value = String(reason);
+    sendError.value = errorText(reason);
   }
   refresh();
 }
@@ -70,7 +83,7 @@ function recall(step: number) {
 
 <template>
   <section class="flex min-h-80 flex-1 flex-col gap-3" :aria-label="t('console.label', { name: server.name })">
-    <p v-if="error" role="alert" class="text-warn">{{ t("console.error") }}: {{ error }}</p>
+    <p v-if="error" role="alert" class="text-warn">{{ t("console.error") }}: {{ errorText(error) }}</p>
     <div class="relative min-h-0 flex-1">
       <div
         ref="output"
@@ -117,6 +130,7 @@ function recall(step: number) {
       />
       <button type="submit" class="btn">{{ t("console.send") }}</button>
     </form>
+    <p role="status" class="sr-only">{{ answer }}</p>
     <p v-if="sendError" role="alert" class="text-sm text-warn">
       {{ t("console.sendError") }}: {{ sendError }}
     </p>

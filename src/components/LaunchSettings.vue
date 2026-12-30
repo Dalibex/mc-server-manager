@@ -2,11 +2,13 @@
 import { computed, onMounted, shallowRef, useId } from "vue";
 import { useI18n } from "vue-i18n";
 import * as api from "../api";
+import { useErrorText } from "../errors";
 import { useGigabytes } from "../gigabytes";
 import JavaDownload from "./JavaDownload.vue";
 
 const { server, isOn } = defineProps<{ server: api.Server; isOn: boolean }>();
 const { t } = useI18n();
+const errorText = useErrorText();
 const gigabytes = useGigabytes();
 const id = useId();
 
@@ -25,6 +27,10 @@ const memorySource = computed(() => {
     ? t("launch.memoryFromFile", { file: source.file })
     : t(`launch.memoryFrom.${source.from}`);
 });
+const isJavaEnough = computed(() => {
+  const { java, neededJava } = options.value ?? {};
+  return Boolean(java) && (java?.major ?? 0) >= (neededJava ?? 0);
+});
 const automaticJava = computed(() => {
   const { settings, java } = options.value ?? {};
   return java && !settings?.java
@@ -37,7 +43,7 @@ async function run(action: () => Promise<api.LaunchOptions>) {
   try {
     options.value = await action();
   } catch (reason) {
-    error.value = String(reason);
+    error.value = errorText(reason);
   }
   movingMb.value = null;
 }
@@ -106,7 +112,7 @@ onMounted(load);
             Java {{ java.version }}
           </option>
         </select>
-        <p v-if="options.neededJava" class="text-sm" :class="options.java ? 'text-muted' : 'text-warn'">
+        <p v-if="options.neededJava" class="text-sm" :class="isJavaEnough ? 'text-muted' : 'text-warn'">
           {{ t("launch.neededJava", { version: options.neededJava }) }}
         </p>
         <JavaDownload v-if="!options.java" :needed="options.neededJava" @installed="load" />

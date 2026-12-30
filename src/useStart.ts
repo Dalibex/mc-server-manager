@@ -25,10 +25,22 @@ interface Options {
 /** Starts and stops servers, and remembers what the user has to solve before a start. */
 export function useStart({ servers, states, refresh }: Options) {
   const blocked = shallowRef<(Attempt & { problem: StartProblem }) | null>(null);
-  /** A start that waits until another server closes. */
-  const waiting = shallowRef<(Attempt & { other: string }) | null>(null);
+  /** The starts that wait until a server closes, by the path of the one that starts. */
+  const waiting = shallowRef<ReadonlyMap<string, Attempt & { other: string }>>(new Map());
   const busy = shallowRef(false);
-  const failure = shallowRef<{ path: string; text: string } | null>(null);
+  const failure = shallowRef<{ path: string; error: unknown } | null>(null);
+
+  function waitFor(other: Server, attempt: Attempt) {
+    waiting.value = new Map(waiting.value).set(attempt.server.path, {
+      ...attempt,
+      other: other.path,
+    });
+  }
+
+  function stopWaiting(server: Server) {
+    const left = new Map(waiting.value);
+    if (left.delete(server.path)) waiting.value = left;
+  }
 
   async function run(server: Server, action: () => Promise<void>) {
     failure.value = null;
@@ -36,7 +48,7 @@ export function useStart({ servers, states, refresh }: Options) {
     try {
       await action();
     } catch (error) {
-      failure.value = { path: server.path, text: String(error) };
+      failure.value = { path: server.path, error };
     }
     busy.value = false;
     refresh();
@@ -45,7 +57,7 @@ export function useStart({ servers, states, refresh }: Options) {
   const start = (server: Server, request: StartRequest = {}) =>
     run(server, async () => {
       blocked.value = null;
-      waiting.value = null;
+      stopWaiting(server);
       const problem = await startServer(server, servers.value, request);
       if (problem) blocked.value = { server, request, problem };
     });
@@ -59,7 +71,7 @@ export function useStart({ servers, states, refresh }: Options) {
       const port = states.value.get(server.path)?.port ?? undefined;
       await stopServer(server);
       const request = { port: port === server.port ? undefined : port, allowLowMemory: true };
-      waiting.value = { server, request, other: server.path };
+      waitFor(server, { server, request });
     });
 
   /** Continues with the start that was blocked. */
@@ -86,14 +98,18 @@ export function useStart({ servers, states, refresh }: Options) {
     blocked.value = null;
     await run(attempt.server, async () => {
       await stopServer(other);
-      waiting.value = { server: attempt.server, request: attempt.request, other: other.path };
+      waitFor(other, { server: attempt.server, request: attempt.request });
     });
   }
 
   watch(states, () => {
-    const next = waiting.value;
-    const other = next && states.value.get(next.other);
-    if (next && other && looksClosed(other)) void start(next.server, next.request);
+    for (const { server, request, other } of waiting.value.values()) {
+      const state = states.value.get(other);
+      if (!state) continue;
+      if (looksClosed(state)) void start(server, request);
+      // Docker could not stop it, and its error explains why
+      else if (state.error !== null) stopWaiting(server);
+    }
   });
 
   return {
@@ -108,9 +124,10 @@ export function useStart({ servers, states, refresh }: Options) {
     retry,
     acceptEulaAndStart,
     stopOtherAndStart,
+    stopWaiting,
+    /** Closes the question about a start. */
     cancel() {
       blocked.value = null;
-      waiting.value = null;
     },
   };
 }

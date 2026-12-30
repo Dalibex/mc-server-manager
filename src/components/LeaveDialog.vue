@@ -2,9 +2,11 @@
 import { computed, onMounted, onUnmounted, shallowRef } from "vue";
 import { useI18n } from "vue-i18n";
 import { keepInBackground, onAskBeforeClosing, stopAndExit, type NeedsApp } from "../api";
+import { useErrorText } from "../errors";
 import AppDialog from "./AppDialog.vue";
 
 const { t } = useI18n();
+const errorText = useErrorText();
 const step = shallowRef<"closed" | "asking" | "stopping">("closed");
 const reason = shallowRef<NeedsApp>("servers");
 const busy = shallowRef(false);
@@ -16,7 +18,7 @@ async function run(action: () => Promise<void>) {
   try {
     await action();
   } catch (failure) {
-    error.value = String(failure);
+    error.value = errorText(failure);
   }
   busy.value = false;
 }
@@ -47,6 +49,7 @@ onUnmounted(async () => (await listening)());
 <template>
   <AppDialog
     v-if="step !== 'closed'"
+    :key="step"
     :title="step === 'asking' ? t(`leave.title.${reason}`) : t('leave.stopping')"
     @close="step = 'closed'"
   >
@@ -54,9 +57,11 @@ onUnmounted(async () => (await listening)());
     <p v-if="error" role="alert" class="text-warn">{{ error }}</p>
     <template #actions>
       <template v-if="step === 'asking'">
-        <button type="button" class="btn" @click="step = 'closed'">{{ t("cancel") }}</button>
+        <button type="button" class="btn" autofocus @click="step = 'closed'">
+          {{ t("cancel") }}
+        </button>
         <button type="button" class="btn" :disabled="busy" @click="keep">{{ t("leave.keep") }}</button>
-        <button type="button" class="btn btn-brand" autofocus @click="stop">
+        <button type="button" class="btn btn-brand" @click="stop">
           {{ stopText }}
         </button>
       </template>

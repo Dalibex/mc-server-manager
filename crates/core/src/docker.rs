@@ -7,6 +7,7 @@ use std::{
 };
 
 use serde::Serialize;
+use serde_json::Value;
 
 use crate::{
     Server,
@@ -21,18 +22,23 @@ const LONG: Duration = Duration::from_secs(60 * 60);
 /// Docker ends the process when this time is over, and the world would lose data. The app
 /// offers to do it much earlier, but only the user decides.
 const STOP_SECONDS: &str = "3600";
-const FORMAT: &str = "{{.Names}}\t{{.State}}\t{{.Status}}\t{{.Label \"com.docker.compose.service\"}}\t{{.Label \"com.docker.compose.project.working_dir\"}}";
+const FORMAT: &str = "{{.Names}}\t{{.State}}\t{{.Status}}\t{{.Label \"com.docker.compose.service\"}}\t{{.Label \"com.docker.compose.project\"}}\t{{.Label \"com.docker.compose.project.working_dir\"}}";
 
-#[derive(Debug)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Container {
     pub name: String,
     pub state: String,
     pub status: String,
     /// The name in the Compose file that created it.
     pub service: String,
+    /// Compose finds its containers by this name, and two folders can have the same one.
+    pub project: String,
     /// The folder of that Compose file.
     pub folder: PathBuf,
 }
+
+/// The interface explains it.
+const SAME_PROJECT: &str = "code:sameProject";
 
 /// The `docker` command.
 #[derive(Debug, Clone)]
@@ -69,15 +75,40 @@ impl Docker {
 
     /// Creates and starts the containers of a Compose file, and downloads what is missing.
     pub fn start(&self, folder: &Path) -> Result<(), String> {
+        let config = ["compose", "config", "--format", "json"];
+        let config: Value = serde_json::from_str(&self.run(Some(folder), config, SHORT)?)
+            .map_err(|error| error.to_string())?;
+        let containers = self.containers().map_err(|_| "docker ps".to_owned())?;
+        // Compose would replace the containers of the other folder, even if they are running
+        let is_other = |container: &Container| {
+            // A folder that is not there was moved, unless its container is running
+            Some(container.project.as_str()) == config["name"].as_str()
+                && (container.folder.is_dir() || container.state == "running")
+                && !same_folder(&container.folder, folder)
+        };
+        if containers.iter().any(is_other) {
+            return Err(SAME_PROJECT.into());
+        }
         self.compose(folder, &["up", "--detach"])
     }
 
     /// Saves the world and stops the containers of a Compose file.
-    pub fn stop(&self, folder: &Path, container: &str) -> Result<(), String> {
+    pub fn stop(&self, folder: &Path, container: &Container) -> Result<(), String> {
+        let name = &container.name;
         // The image waits only one minute for the server, so save most of the world before.
         // Without RCON it fails, and the server still saves when it stops.
-        let _ = self.command(container, "save-all flush", Duration::from_secs(3 * 60));
-        self.compose(folder, &["stop", "--timeout", STOP_SECONDS])
+        let _ = self.command(name, "save-all flush", Duration::from_secs(3 * 60));
+        // Without a project, Compose did not create it
+        if !container.project.is_empty() {
+            // The folder can have another name since then
+            let project = ["--project-name", &container.project];
+            let stop = ["stop", "--timeout", STOP_SECONDS];
+            self.compose(folder, &[&project[..], &stop[..]].concat())?;
+        }
+        // Compose does not see it if its service has another name now. It does nothing if the
+        // container has stopped.
+        let stop = ["stop", "-t", STOP_SECONDS, name];
+        self.run(None, stop, LONG + LONG).map(drop)
     }
 
     /// Runs a command of the game and returns its answer. The image has RCON on by default.
@@ -85,9 +116,14 @@ impl Docker {
         self.run(None, ["exec", container, "rcon-cli", text], limit)
     }
 
+    /// When the container started. It changes if the container closes and opens again.
+    pub fn started(&self, container: &str) -> Result<String, String> {
+        let started = ["inspect", "--format", "{{.State.StartedAt}}", container];
+        self.run(None, started, SHORT)
+    }
+
     /// Docker needs one or two seconds to measure a container.
     pub fn usage(&self, container: &str) -> Result<DockerUsage, String> {
-        let started = ["inspect", "--format", "{{.State.StartedAt}}", container];
         let memory = [
             "stats",
             "--no-stream",
@@ -96,7 +132,7 @@ impl Docker {
             container,
         ];
         Ok(DockerUsage {
-            started: self.run(None, started, SHORT)?,
+            started: self.started(container)?,
             memory_mb: megabytes(&self.run(None, memory, SHORT + SHORT)?),
         })
     }
@@ -196,6 +232,7 @@ fn read(output: &str) -> Vec<Container> {
                 state: fields.next()?,
                 status: fields.next()?,
                 service: fields.next()?,
+                project: fields.next()?,
                 folder: fields.next()?.into(),
             })
         })
@@ -248,20 +285,20 @@ mod tests {
 
         // The backups come from the same file, and `docker compose run` leaves old containers
         let lines = [
-            "backups\trunning\tUp 2 hours\tbackups\tHERE",
-            "run-1\texited\tExited (0) 1 hour ago\tmc\tHERE",
-            "survival\trunning\tUp 2 hours (healthy)\tmc\tHERE",
-            "other\tcreated\tCreated\t\t",
+            "backups\trunning\tUp 2 hours\tbackups\tmc\tHERE",
+            "run-1\texited\tExited (0) 1 hour ago\tmc\tmc\tHERE",
+            "survival\trunning\tUp 2 hours (healthy)\tmc\tmc\tHERE",
+            "other\tcreated\tCreated\t\t\t",
         ];
         assert_eq!(find(&lines, original), up);
         assert_eq!(find(&lines, copy), None);
 
         // The user moved the folder after the container was created
-        let moved = ["survival\trunning\tUp 2 hours (healthy)\tmc\t/moved/from/here"];
+        let moved = ["survival\trunning\tUp 2 hours (healthy)\tmc\tmc\t/moved/from/here"];
         assert_eq!(find(&moved, original), up);
 
         // The user gave the service another name in the file after that
-        let renamed = ["survival\trunning\tUp 2 hours (healthy)\told-name\tHERE"];
+        let renamed = ["survival\trunning\tUp 2 hours (healthy)\told-name\tmc\tHERE"];
         assert_eq!(find(&renamed, original), up);
         assert_eq!(find(&renamed, copy), None);
     }

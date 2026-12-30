@@ -86,7 +86,7 @@ function run(action: Action) {
         </button>
       </template>
     </AppDialog>
-    <AppDialog v-else-if="asked" :title="t('playersInside', players)" @close="asked = null">
+    <AppDialog v-else-if="asked && players" :title="t('playersInside', players)" @close="asked = null">
       <p v-if="names" class="break-words">{{ names }}</p>
       <p>{{ t("playersInsideText") }}</p>
       <template #actions>
