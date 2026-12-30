@@ -5,8 +5,8 @@ use std::path::PathBuf;
 
 use background::Background;
 use mcsm_core::{
-    LaunchOptions, LaunchSettings, Manager, Server, ServerState, StartProblem, StartRequest,
-    json_file,
+    ConsoleLines, LaunchOptions, LaunchSettings, Manager, Server, ServerState, StartProblem,
+    StartRequest, json_file,
 };
 use settings::Settings;
 use tauri::{AppHandle, Manager as _, RunEvent, State, WindowEvent};
@@ -72,6 +72,28 @@ fn start_server(
         .map_err(|e| e.to_string())
 }
 
+/// Returns the new lines of the console, after the ones that the interface has.
+#[tauri::command(async)]
+fn console_lines(
+    manager: State<'_, Manager>,
+    server: Server,
+    id: u64,
+    number: u64,
+) -> Result<ConsoleLines, String> {
+    manager
+        .console(&server, id, number)
+        .map_err(|e| e.to_string())
+}
+
+#[tauri::command(async)]
+fn send_command(
+    manager: State<'_, Manager>,
+    server: Server,
+    command: String,
+) -> Result<(), String> {
+    manager.send(&server, &command).map_err(|e| e.to_string())
+}
+
 #[tauri::command(async)]
 fn stop_server(manager: State<'_, Manager>, server: Server) -> Result<(), String> {
     manager.stop(&server).map_err(|e| e.to_string())
@@ -103,6 +125,8 @@ pub fn run() {
             start_server,
             stop_server,
             kill_server,
+            console_lines,
+            send_command,
             background::stop_and_exit,
             background::keep_in_background
         ])

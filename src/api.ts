@@ -122,6 +122,22 @@ export const startServer = (server: Server, servers: Server[], request: StartReq
 
 export const stopServer = (server: Server) => invoke<void>("stop_server", { server });
 
+export interface ConsoleLines {
+  /** With a different number, the lines replace the earlier ones. */
+  id: number;
+  lines: string[];
+  /** The number to ask with the next time. */
+  next: number;
+}
+
+/** Returns the new lines of the console, after the ones that the interface has. */
+export const consoleLines = (server: Server, id: number, number: number) =>
+  invoke<ConsoleLines>("console_lines", { server, id, number });
+
+/** Sends a command of the game. The answer arrives in the console. */
+export const sendCommand = (server: Server, command: string) =>
+  invoke<void>("send_command", { server, command });
+
 /** Ends the process without saving the world. */
 export const killServer = (server: Server) => invoke<void>("kill_server", { server });
 

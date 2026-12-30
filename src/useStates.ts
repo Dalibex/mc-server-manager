@@ -1,7 +1,7 @@
 import { onScopeDispose, readonly, shallowRef, watch, type Ref } from "vue";
-import { getCurrentWindow } from "@tauri-apps/api/window";
 import { serverStates, type Server, type ServerState } from "./api";
 import { startPolling } from "./polling";
+import { isWindowVisible } from "./windowVisible";
 
 /** Keeps the state of each server up to date, by the path of the server. */
 export function useStates(servers: Readonly<Ref<Server[]>>) {
@@ -30,9 +30,7 @@ export function useStates(servers: Readonly<Ref<Server[]>>) {
   const polling = startPolling({
     task: update,
     pause: 2000,
-    // A minimized window still counts as visible for the page
-    isVisible: async () =>
-      !document.hidden && !(await getCurrentWindow().isMinimized().catch(() => false)),
+    isVisible: isWindowVisible,
   });
   watch(servers, polling.now);
   window.addEventListener("focus", polling.now);

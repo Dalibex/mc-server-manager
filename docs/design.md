@@ -60,6 +60,16 @@ The servers are children of the app. When the user closes the window, the app as
 
 With Docker, the app runs `docker compose up --detach` and `docker compose stop` in the folder of the server. Before a stop it saves the world with `rcon-cli`, because the image waits only `STOP_DURATION` for the server, 60 seconds by default. The app gives Docker one hour, so Docker does not end the process on its own. These servers continue without the app, so the app does not ask about them when its window closes.
 
+## Console
+
+| Server | Where the text comes from | How a command arrives |
+| --- | --- | --- |
+| Started by the app | Its output | Its input |
+| Started by another program | `logs/latest.log` | RCON, if it is on |
+| With Docker | `docker logs` | `rcon-cli` inside the container |
+
+The app keeps the last 2000 lines of each console. While the window is minimized it does not ask for them, and it shows them when the window opens again.
+
 A version for the terminal, without a window, would need a separate process that keeps the servers. That is not decided.
 
 ## Decisions for the next stages

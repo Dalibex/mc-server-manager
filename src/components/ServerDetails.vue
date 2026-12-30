@@ -1,10 +1,12 @@
 <script setup lang="ts">
-import { computed } from "vue";
+import { computed, shallowRef, useId } from "vue";
 import { useI18n } from "vue-i18n";
 import type { Server, ServerState } from "../api";
 import LaunchSettings from "./LaunchSettings.vue";
+import ServerConsole from "./ServerConsole.vue";
 import ServerControls from "./ServerControls.vue";
 import ServerStatus from "./ServerStatus.vue";
+import TabList from "./TabList.vue";
 
 const { server, state, busy } = defineProps<{
   server: Server;
@@ -18,6 +20,12 @@ const { server, state, busy } = defineProps<{
 }>();
 const emit = defineEmits<{ start: []; stop: []; kill: []; cancel: [] }>();
 const { t } = useI18n();
+
+const id = useId();
+const TABS = ["summary", "console"] as const;
+/** It stays when the user chooses another server. */
+const tab = shallowRef<(typeof TABS)[number]>("summary");
+const tabTexts = computed(() => ({ summary: t("tabs.summary"), console: t("tabs.console") }));
 
 const facts = computed(() => [
   { label: t("type"), value: t(`loader.${server.loader}`) },
@@ -38,7 +46,7 @@ const reasonText = computed(() => {
 </script>
 
 <template>
-  <article class="grid gap-5">
+  <article class="flex min-h-full flex-col gap-5">
     <header class="grid gap-3">
       <div class="flex flex-wrap items-start justify-between gap-3">
         <div class="min-w-0">
@@ -73,24 +81,35 @@ const reasonText = computed(() => {
         >{{ lastLines }}</pre
       >
     </header>
-    <p v-if="server.problem" class="rounded-xl border border-warn p-4 text-warn">
-      {{ t("problem") }}: {{ server.problem }}
-    </p>
-    <dl class="grid gap-3 sm:grid-cols-3">
-      <div v-for="fact in facts" :key="fact.label" class="rounded-xl bg-raised p-4">
-        <dt class="text-sm text-muted">{{ fact.label }}</dt>
-        <dd class="text-lg font-medium">{{ fact.value }}</dd>
-      </div>
-    </dl>
-    <LaunchSettings
-      v-if="server.runtime === 'native'"
-      :key="server.path"
-      :server="server"
-      :is-on="isOn"
-    />
-    <div class="rounded-xl bg-raised p-4">
-      <p class="text-sm text-muted">{{ t("location") }}</p>
-      <p class="font-mono text-sm break-all select-text">{{ server.path }}</p>
+    <TabList :id="id" v-model="tab" :names="TABS" :texts="tabTexts" :label="t('tabs.label')" />
+    <div
+      :id="`${id}-panel`"
+      role="tabpanel"
+      :aria-labelledby="`${id}-${tab}`"
+      class="flex flex-1 flex-col gap-5"
+    >
+      <ServerConsole v-if="tab === 'console'" :server="server" :state="state" />
+      <template v-else>
+        <p v-if="server.problem" class="rounded-xl border border-warn p-4 text-warn">
+          {{ t("problem") }}: {{ server.problem }}
+        </p>
+        <dl class="grid gap-3 sm:grid-cols-3">
+          <div v-for="fact in facts" :key="fact.label" class="rounded-xl bg-raised p-4">
+            <dt class="text-sm text-muted">{{ fact.label }}</dt>
+            <dd class="text-lg font-medium">{{ fact.value }}</dd>
+          </div>
+        </dl>
+        <LaunchSettings
+          v-if="server.runtime === 'native'"
+          :key="server.path"
+          :server="server"
+          :is-on="isOn"
+        />
+        <div class="rounded-xl bg-raised p-4">
+          <p class="text-sm text-muted">{{ t("location") }}</p>
+          <p class="font-mono text-sm break-all select-text">{{ server.path }}</p>
+        </div>
+      </template>
     </div>
   </article>
 </template>
