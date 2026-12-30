@@ -63,11 +63,12 @@ jobs:
           path: installers
       - name: Take the notes of this version from the changelog
         run: |
-          awk -v heading="## [${GITHUB_REF_NAME#v}]" '
-            /^## / { found = index($0, heading) == 1; next }
+          awk -v version="[${GITHUB_REF_NAME#v}]" '
+            /^\[.+\]: / { if (index($0, version ": ") == 1) print; next }
+            /^## / { found = index($0, "## " version) == 1 }
             found
           ' CHANGELOG.md > notes.md
-          if ! grep -q '[^[:space:]]' notes.md; then
+          if ! grep -q '^- ' notes.md; then
             echo "::error::CHANGELOG.md has no notes for $GITHUB_REF_NAME."
             exit 1
           fi
