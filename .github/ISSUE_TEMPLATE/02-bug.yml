@@ -1,0 +1,73 @@
+name: Bug report
+description: Report something that does not work
+title: "[Bug]: "
+labels: ["bug"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Do not report a vulnerability here. Follow `SECURITY.md`.
+        Before you paste a log, remove passwords, IP addresses and the names of other players.
+  - type: textarea
+    id: actual
+    attributes:
+      label: What happens
+    validations:
+      required: true
+  - type: textarea
+    id: expected
+    attributes:
+      label: What you expected
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: Steps to reproduce
+      value: |
+        1.
+        2.
+        3.
+    validations:
+      required: true
+  - type: dropdown
+    id: system
+    attributes:
+      label: System
+      options:
+        - Windows
+        - Linux
+    validations:
+      required: true
+  - type: dropdown
+    id: runtime
+    attributes:
+      label: Server
+      options:
+        - With Docker
+        - Without Docker
+        - It happens with no server
+    validations:
+      required: true
+  - type: input
+    id: version
+    attributes:
+      label: App version or commit
+    validations:
+      required: true
+  - type: input
+    id: server-type
+    attributes:
+      label: Server type and Minecraft version
+      placeholder: Forge 1.20.1
+  - type: textarea
+    id: logs
+    attributes:
+      label: Logs
+      render: text
+  - type: checkboxes
+    id: data-loss
+    attributes:
+      label: Data
+      options:
+        - label: I lost part of a world or a backup because of this problem

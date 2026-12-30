@@ -23,24 +23,9 @@ Mods and modpacks are out of scope. [Modrinth](https://modrinth.com) and CurseFo
 
 Read [the design](docs/design.md) for the reasons behind the plan.
 
-## Develop
+## Contribute
 
-You need [Rust](https://rustup.rs), Node.js 24, [pnpm](https://pnpm.io) and the [Tauri prerequisites](https://tauri.app/start/prerequisites/) for your system.
-
-```sh
-pnpm install
-pnpm tauri dev
-```
-
-Run the checks:
-
-```sh
-pnpm test
-pnpm build
-cargo fmt --all --check
-cargo clippy --workspace --all-targets -- -D warnings
-cargo test --workspace
-```
+Read [the contributing guide](CONTRIBUTING.md) to set up the project, report a problem or propose a change.
 
 ## License
 

@@ -1,0 +1,21 @@
+# Security policy
+
+## Supported versions
+
+There is no published release yet. Security fixes go to the latest code on `main`.
+
+## Report a vulnerability
+
+Do not open a public issue, pull request or discussion for a vulnerability.
+
+1. Open the [private report form](https://github.com/Dalibex/mc-server-manager/security/advisories/new).
+2. Describe the problem, the steps to reproduce it and what an attacker could do.
+3. Leave out passwords, IP addresses and the data of other players.
+
+Only the maintainer can read the report. The maintainer answers there, prepares a fix and then publishes the report.
+
+## What the app can access
+
+The app reads the folder that you choose and saves its own settings. It opens no network port and sends no data.
+
+A mod or a server file is code from another person, and it runs with your permissions. The app does not check whether that code is safe.

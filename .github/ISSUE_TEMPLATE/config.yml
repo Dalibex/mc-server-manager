@@ -1,0 +1,5 @@
+blank_issues_enabled: false
+contact_links:
+  - name: Report a vulnerability
+    url: https://github.com/Dalibex/mc-server-manager/security/advisories/new
+    about: Report security problems here, in private.

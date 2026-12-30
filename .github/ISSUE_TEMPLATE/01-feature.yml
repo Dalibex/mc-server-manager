@@ -1,0 +1,46 @@
+name: Feature request
+description: Propose something new that the app can do
+title: "[Feature]: "
+labels: ["enhancement"]
+body:
+  - type: markdown
+    attributes:
+      value: Mods and modpacks are out of scope. Read `docs/design.md` for the reasons.
+  - type: textarea
+    id: problem
+    attributes:
+      label: Problem
+      description: What do you want to do, and what stops you today?
+    validations:
+      required: true
+  - type: textarea
+    id: proposal
+    attributes:
+      label: Proposal
+      description: What the app would do, and what you would see in it.
+    validations:
+      required: true
+  - type: textarea
+    id: acceptance
+    attributes:
+      label: Acceptance criteria
+      description: Results that someone can check in the app. You can leave this empty.
+      placeholder: "- [ ] The list shows the server as stopped after it closes."
+  - type: textarea
+    id: failures
+    attributes:
+      label: Failure and limit cases
+      description: The cases from `CONTRIBUTING.md` that apply. You can leave this empty.
+  - type: textarea
+    id: out-of-scope
+    attributes:
+      label: Out of scope
+  - type: checkboxes
+    id: platforms
+    attributes:
+      label: Where it applies
+      options:
+        - label: Servers with Docker
+        - label: Servers without Docker
+        - label: Windows
+        - label: Linux
