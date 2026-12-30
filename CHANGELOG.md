@@ -11,6 +11,7 @@ This file lists the changes that a user of the app can notice. It follows [Keep 
 - Status of each server, updated every 2 seconds: running, starting, stopped or unknown, with the reason.
 - Start and stop of servers, with Docker and without Docker. The app saves the world before a server closes, and shows the last lines of a server that closes by itself.
 - Backups of the world, by hand and automatic, that the app checks in full. A restore saves the current world first.
+- Download of the Java that a server needs, from the Adoptium project.
 - Options of the game, whitelist, operators and banned players.
 - Restart of a server, and its players, memory and running time.
 - Live console of each server, with commands.

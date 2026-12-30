@@ -50,6 +50,7 @@ Without Docker:
 
 - **The app runs Java itself.** It does not use the scripts in the folder, because a script can wait for a key. It takes the file to start from Forge or NeoForge, or a `.jar` file.
 - **The oldest Java that is enough.** Old mods fail with a newer Java. The user can choose another installed version.
+- **The app can download Java.** If no installed version is enough, it offers the JRE of Eclipse Temurin, checks its SHA-256 and keeps it in the folder of the app. It asks first.
 - **The memory of the modpack counts.** The app reads `-Xmx` from `user_jvm_args.txt`, or from a script. The choice of the user wins, and the app does not change those files.
 - **Nothing changes without a request.** The app writes its own `gestor.json` file in a server folder only when the user changes an option there.
 - **One port for each server.** If another server uses the port, the user can stop that one or use another port for this start.

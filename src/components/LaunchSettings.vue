@@ -3,6 +3,7 @@ import { computed, onMounted, shallowRef, useId } from "vue";
 import { useI18n } from "vue-i18n";
 import * as api from "../api";
 import { useGigabytes } from "../gigabytes";
+import JavaDownload from "./JavaDownload.vue";
 
 const { server, isOn } = defineProps<{ server: api.Server; isOn: boolean }>();
 const { t } = useI18n();
@@ -50,7 +51,8 @@ function save(changes: Partial<api.LaunchSettings>) {
 const valueOf = (event: Event) =>
   (event.target as HTMLInputElement | HTMLSelectElement).value;
 
-onMounted(() => run(() => api.launchOptions(server)));
+const load = () => run(() => api.launchOptions(server));
+onMounted(load);
 </script>
 
 <template>
@@ -107,6 +109,7 @@ onMounted(() => run(() => api.launchOptions(server)));
         <p v-if="options.neededJava" class="text-sm" :class="options.java ? 'text-muted' : 'text-warn'">
           {{ t("launch.neededJava", { version: options.neededJava }) }}
         </p>
+        <JavaDownload v-if="!options.java" :needed="options.neededJava" @installed="load" />
       </div>
 
       <details>

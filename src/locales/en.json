@@ -253,5 +253,14 @@
     "nameHelp": "Up to 16 letters, numbers or underscores.",
     "add": "Add",
     "remove": "Remove {name}"
+  },
+  "java": {
+    "asking": "Looking for an official download…",
+    "offer": "The app can download Eclipse Temurin {version} ({size}), the free and official Java of the Adoptium project. It goes to the folder of the app and does not change your system.",
+    "download": "Download Java",
+    "downloading": "Downloading Java",
+    "none": "There is no official download for this system. Install Java yourself.",
+    "retry": "Try again",
+    "error": "The download failed"
   }
 }
