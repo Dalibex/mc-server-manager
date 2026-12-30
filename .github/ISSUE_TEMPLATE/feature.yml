@@ -1,0 +1,16 @@
+name: Feature request
+description: Propose something new that the app can do
+labels: ["enhancement"]
+body:
+  - type: textarea
+    id: problem
+    attributes:
+      label: What do you want to do?
+      description: Mods and modpacks are out of scope.
+    validations:
+      required: true
+  - type: textarea
+    id: proposal
+    attributes:
+      label: How would it work?
+      description: What you would see in the app. You can leave this empty.

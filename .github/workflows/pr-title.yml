@@ -21,10 +21,3 @@ jobs:
             echo "::error::'$TITLE' does not follow Conventional Commits. Example: 'feat(core): stop a server'."
             exit 1
           fi
-      - name: Look for the issue
-        env:
-          BODY: ${{ github.event.pull_request.body }}
-        run: |
-          if ! grep -Eiq '(close[sd]?|fix(e[sd])?|resolve[sd]?):? +#[0-9]+' <<< "$BODY"; then
-            echo "::warning::The description does not close an issue. Add a line such as 'Closes #12'."
-          fi

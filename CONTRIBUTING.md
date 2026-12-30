@@ -1,27 +1,12 @@
 # Contributing
 
-Thank you for helping. This guide applies to every change, from the maintainer or from a fork. Everyone who takes part follows the [Code of Conduct](CODE_OF_CONDUCT.md).
-
-Write issues, pull requests, commits and code in English.
+Thank you for helping. Write issues, pull requests and code in English, and follow the [Code of Conduct](CODE_OF_CONDUCT.md).
 
 ## Report a problem or an idea
 
-Search the [open issues](https://github.com/Dalibex/mc-server-manager/issues) first. If yours is new, choose the template that fits:
+[Open an issue](https://github.com/Dalibex/mc-server-manager/issues/new/choose). Report a vulnerability in private, as [SECURITY.md](SECURITY.md) explains.
 
-| Template | Use it for |
-| --- | --- |
-| Feature request | Something new that the app can do |
-| Bug report | Something that does not work |
-| Task | Technical work that does not change what the app does |
-| Documentation | A mistake or a gap in the documentation |
-
-Report a vulnerability in private, as [SECURITY.md](SECURITY.md) explains.
-
-## Before you write code
-
-Comment on the issue and wait for an answer from the maintainer. A new feature needs an agreement about how it looks and works. Small fixes do not need one.
-
-Mods and modpacks are out of scope. Read [the design](docs/design.md) to learn what the app does and why.
+Mods and modpacks are out of scope. [The design](docs/design.md) explains what the app does and why.
 
 ## Set up the project
 
@@ -32,13 +17,11 @@ pnpm install
 pnpm tauri dev
 ```
 
-The window reloads when you change the interface. Tauri compiles and opens the app again when you change the Rust code.
-
 ## Make a change
 
-1. Create a branch from an up-to-date `main`, with the name `<type>/<issue>-<short-name>`. For example, `feat/12-start-server`.
-2. Make small commits that follow [Conventional Commits](https://www.conventionalcommits.org/en/v1.0.0/). For example, `feat(core): stop a server`.
-3. Run the checks:
+1. For a new feature, agree on it in its issue before you write code. A small fix does not need an issue.
+2. Create a branch from `main`, such as `feat/12-start-server`.
+3. Make the change and run the checks:
 
    ```sh
    pnpm test
@@ -48,54 +31,25 @@ The window reloads when you change the interface. Tauri compiles and opens the a
    cargo test --workspace --locked
    ```
 
-4. Open a pull request to `main` and complete its template.
+4. Open a pull request to `main`. Its title follows [Conventional Commits](https://www.conventionalcommits.org/en/v1.0.0/), such as `feat: stop a server`, because it becomes the commit on `main`.
 
-These are the types for branches, commits and pull request titles:
+GitHub runs the same checks on Windows and Linux. The maintainer tries each visible change in the app before the merge.
 
-| Type | Use |
-| --- | --- |
-| `feat` | New behavior |
-| `fix` | A bug fix |
-| `docs` | Documentation |
-| `refactor` | A code change with the same behavior |
-| `perf` | A speed or memory improvement |
-| `test` | Tests |
-| `build` | Dependencies and the build system |
-| `ci` | GitHub workflows |
-| `chore` | Other maintenance |
+## What to keep in mind
 
-The scope is optional. Use `core`, `ui`, `docker`, `windows` or `linux`.
+- The logic goes in `crates/core`, with tests. `src-tauri` only connects it with the interface.
+- Every text of the interface is in `src/locales/en.json` and `src/locales/es.json`.
+- If a user can notice the change, add a line to `CHANGELOG.md`.
+- Never test with your only copy of a world.
 
-## What a good change has
-
-- It solves one issue.
-- It works on Windows and on Linux. Say which one you could not test.
-- It works with Docker and without Docker, or the issue says that only one applies.
-- Its texts are in `src/locales/en.json` and `src/locales/es.json`. A test compares both files.
-- Its logic is in `crates/core`, with tests. `src-tauri` only connects the core with the interface.
-
-### Failure and limit cases
-
-Worlds and backups belong to the user, so a feature is not complete when only the normal case works. Cover the cases that apply:
+Worlds and backups belong to the user, so test what happens when something fails. Cover the cases that apply:
 
 - The port is in use, or there is not enough memory or disk space.
-- Java or Docker is missing, stopped or too old.
-- The server fails while it starts, or does not answer.
-- The user presses the button twice.
-- The app closes in the middle of the operation.
-- A file is locked, damaged or missing.
-- The path has spaces or accents.
-
-Never test with your only copy of a world.
-
-## Review and merge
-
-GitHub compiles and tests every pull request on Windows and Linux. It also checks that the title follows Conventional Commits.
-
-The maintainer tries each visible change in the app before the merge. The merge is a squash, so the title of the pull request becomes the commit on `main`.
-
-If a user can notice the change, add a line to `CHANGELOG.md` under `[Unreleased]`.
+- Java or Docker is missing or stopped.
+- The server does not start or does not answer.
+- The user presses the button twice, or closes the app in the middle.
+- A file is locked, damaged or missing, or its path has spaces or accents.
 
 ## License
 
-You keep the copyright of your contribution. When you send it, you agree to publish it under [GPL-3.0](LICENSE), the license of the project.
+You keep the copyright of your contribution, and you agree to publish it under [GPL-3.0](LICENSE).
