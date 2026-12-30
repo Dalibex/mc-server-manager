@@ -7,6 +7,7 @@ import ServerBackups from "./ServerBackups.vue";
 import ServerConsole from "./ServerConsole.vue";
 import ServerControls from "./ServerControls.vue";
 import ServerStatus from "./ServerStatus.vue";
+import ServerUsage from "./ServerUsage.vue";
 import ServerWork from "./ServerWork.vue";
 import TabList from "./TabList.vue";
 
@@ -23,6 +24,7 @@ const { server, state, busy } = defineProps<{
 const emit = defineEmits<{
   start: [];
   stop: [];
+  restart: [];
   kill: [];
   cancel: [];
   /** Something changed, and the state must arrive now. */
@@ -76,11 +78,14 @@ const reasonText = computed(() => {
           :busy="busy"
           @start="emit('start')"
           @stop="emit('stop')"
+          @restart="emit('restart')"
           @kill="emit('kill')"
         />
       </div>
       <p v-if="waitingFor" role="status" class="flex flex-wrap items-center gap-3 text-muted">
-        {{ t("waitingFor", { name: waitingFor }) }}
+        {{
+          waitingFor === server.name ? t("restarting") : t("waitingFor", { name: waitingFor })
+        }}
         <button type="button" class="btn" @click="emit('cancel')">{{ t("cancel") }}</button>
       </p>
       <p v-if="failure" role="alert" class="break-words text-warn select-text">
@@ -114,6 +119,7 @@ const reasonText = computed(() => {
         <p v-if="server.problem" class="rounded-xl border border-warn p-4 text-warn">
           {{ t("problem") }}: {{ server.problem }}
         </p>
+        <ServerUsage v-if="state?.state === 'running'" :server="server" :state="state" />
         <dl class="grid gap-3 sm:grid-cols-3">
           <div v-for="fact in facts" :key="fact.label" class="rounded-xl bg-raised p-4">
             <dt class="text-sm text-muted">{{ fact.label }}</dt>

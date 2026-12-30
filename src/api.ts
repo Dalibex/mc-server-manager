@@ -41,6 +41,8 @@ export type ServerState = Status & {
   /** How the app can stop it. */
   control: "console" | "rcon" | "docker" | "none";
   players: { online: number; max: number; names: readonly string[] } | null;
+  /** Only without Docker. The start is in seconds since 1970. */
+  usage: { memoryMb: number; started: number } | null;
   /** What Docker said when the last action failed. */
   error: string | null;
   /** The backup or the restore in progress. */
@@ -170,6 +172,10 @@ export const consoleLines = (server: Server, id: number, number: number) =>
 /** Sends a command of the game. The answer arrives in the console. */
 export const sendCommand = (server: Server, command: string) =>
   invoke<void>("send_command", { server, command });
+
+/** What a container uses. Docker needs one or two seconds to measure it. */
+export const dockerUsage = (server: Server) =>
+  invoke<{ memoryMb: number | null; started: string }>("docker_usage", { server });
 
 export const listBackups = (server: Server) => invoke<Backup[]>("list_backups", { server });
 

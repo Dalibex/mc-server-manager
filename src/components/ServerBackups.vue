@@ -167,7 +167,7 @@ watch(isBusy, (busy) => {
       <p v-if="backups && !backups.length" class="text-muted">{{ t("backups.empty") }}</p>
       <template v-else-if="backups">
         <p class="text-sm text-muted">
-          {{ t("backups.total", { count: backups.length, size: size(total) }) }}
+          {{ t("backups.total", { size: size(total) }, backups.length) }}
         </p>
         <ul class="grid gap-2">
           <li

@@ -15,13 +15,13 @@ use crate::{
     Runtime, Server,
     backup::{self, Backup, Progress, Stage},
     console::{self, ConsoleLines, DockerLog, Log, LogFile, SharedLog},
-    docker::Docker,
+    docker::{Docker, DockerUsage},
     launch::{self, LaunchOptions},
     ping::{self, Players},
     process::hide_window,
     properties,
     rcon::Rcon,
-    status::{Checked, Monitor, Reason, Status},
+    status::{Checked, Monitor, Reason, Status, Usage},
     talk::{Talk, WorkError},
 };
 
@@ -171,6 +171,8 @@ pub struct ServerState {
     pub port: Option<u16>,
     pub control: Control,
     pub players: Option<Players>,
+    /// Only without Docker.
+    pub usage: Option<Usage>,
     /// What Docker said when the last action failed.
     pub error: Option<String>,
     pub work: Option<WorkState>,
@@ -494,6 +496,17 @@ impl Manager {
             }),
             _ => None,
         }
+    }
+
+    /// What the container of an open server uses.
+    pub fn docker_usage(&self, server: &Server) -> io::Result<DockerUsage> {
+        let container = {
+            let known = lock(&self.servers);
+            let open = known.open.get(&server.path);
+            open.and_then(|open| open.container.clone())
+        };
+        let container = container.ok_or(io::ErrorKind::NotFound)?;
+        self.docker.usage(&container).map_err(io::Error::other)
     }
 
     /// The backups in the folder of a server, with the newest one first.
@@ -883,6 +896,7 @@ impl Servers {
             port,
             control,
             players: found.players,
+            usage: found.usage,
             error: self.errors.get(path).cloned(),
             work: self.work.get(path).map(Work::state),
             result: self.results.get(path).cloned(),
@@ -1267,6 +1281,9 @@ mod tests {
         let state = world.first(&manager);
         assert_eq!(state.status, Status::Starting);
         assert_eq!(state.control, Control::Console);
+        let usage = state.usage.unwrap();
+        assert!(usage.memory_mb > 0);
+        assert!(seconds_since_1970().abs_diff(usage.started) < 60);
         assert!(manager.needs_app().is_some());
 
         let answers = Answers::on(&world.listener);
@@ -1448,6 +1465,7 @@ mod tests {
             port: None,
             control: Control::None,
             players: None,
+            usage: None,
             error: None,
             work: None,
             result: None,
@@ -1511,6 +1529,7 @@ mod tests {
             port: process.map(|_| world.port),
             container: None,
             players: None,
+            usage: None,
         };
         let mut known = Servers::default();
         let describe = |known: &mut Servers, status, process| {
@@ -1559,6 +1578,7 @@ mod tests {
                 port: None,
                 container: None,
                 players: None,
+                usage: None,
             };
             let consoles = HashMap::from([(25575, open)]);
             known.describe(&world.servers[0], found, &consoles).control

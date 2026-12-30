@@ -111,6 +111,7 @@ onMounted(() =>
         :waiting-for="waiting?.server.path === selected.path ? nameOf(waiting.other) : null"
         @start="starting.start(selected)"
         @stop="starting.stop(selected)"
+        @restart="starting.restart(selected)"
         @kill="starting.kill(selected)"
         @cancel="starting.cancel"
         @changed="refreshStates"

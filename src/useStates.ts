@@ -20,6 +20,7 @@ export function useStates(servers: Readonly<Ref<Server[]>>) {
         port: null,
         control: "none",
         players: null,
+        usage: null,
         error: null,
         work: null,
         result: null,

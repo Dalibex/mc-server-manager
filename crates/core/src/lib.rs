@@ -20,6 +20,7 @@ mod version;
 pub use backup::{Backup, Stage};
 pub use console::ConsoleLines;
 pub use detect::{Loader, Runtime, Server, scan};
+pub use docker::DockerUsage;
 pub use java::Java;
 pub use launch::{
     BackupSettings, LaunchOptions, LaunchSettings, Memory, MemorySource, accept_eula, options,
@@ -30,5 +31,5 @@ pub use manager::{
     WorkResult, WorkState,
 };
 pub use ping::Players;
-pub use status::{Reason, Status};
+pub use status::{Reason, Status, Usage};
 pub use talk::WorkError;

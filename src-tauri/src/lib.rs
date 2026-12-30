@@ -5,7 +5,7 @@ use std::path::PathBuf;
 
 use background::Background;
 use mcsm_core::{
-    Backup, ConsoleLines, LaunchOptions, LaunchSettings, Manager, Server, ServerState,
+    Backup, ConsoleLines, DockerUsage, LaunchOptions, LaunchSettings, Manager, Server, ServerState,
     StartProblem, StartRequest, WorkError, json_file,
 };
 use settings::Settings;
@@ -86,6 +86,11 @@ fn console_lines(
 }
 
 #[tauri::command(async)]
+fn docker_usage(manager: State<'_, Manager>, server: Server) -> Result<DockerUsage, String> {
+    manager.docker_usage(&server).map_err(|e| e.to_string())
+}
+
+#[tauri::command(async)]
 fn list_backups(manager: State<'_, Manager>, server: Server) -> Result<Vec<Backup>, String> {
     manager.backups(&server).map_err(|e| e.to_string())
 }
@@ -163,6 +168,7 @@ pub fn run() {
             kill_server,
             console_lines,
             send_command,
+            docker_usage,
             list_backups,
             back_up,
             restore_backup,
@@ -197,7 +203,7 @@ pub fn run() {
 
 #[cfg(test)]
 mod tests {
-    use mcsm_core::{Control, Players, Reason, ServerState, StartProblem, Status};
+    use mcsm_core::{Control, Players, Reason, ServerState, StartProblem, Status, Usage};
     use serde_json::json;
 
     /// `src/api.ts` repeats these shapes by hand.
@@ -229,6 +235,10 @@ mod tests {
                 max: 5,
                 names: vec!["Ana".into()],
             }),
+            usage: Some(Usage {
+                memory_mb: 900,
+                started: 5,
+            }),
             error: None,
             work: None,
             result: None,
@@ -240,6 +250,7 @@ mod tests {
                 "port": 25566,
                 "control": "console",
                 "players": { "online": 1, "max": 5, "names": ["Ana"] },
+                "usage": { "memoryMb": 900, "started": 5 },
                 "error": null,
                 "work": null,
                 "result": null
