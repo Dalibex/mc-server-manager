@@ -3,9 +3,11 @@ import { computed, shallowRef, useId } from "vue";
 import { useI18n } from "vue-i18n";
 import type { Server, ServerState } from "../api";
 import LaunchSettings from "./LaunchSettings.vue";
+import ServerBackups from "./ServerBackups.vue";
 import ServerConsole from "./ServerConsole.vue";
 import ServerControls from "./ServerControls.vue";
 import ServerStatus from "./ServerStatus.vue";
+import ServerWork from "./ServerWork.vue";
 import TabList from "./TabList.vue";
 
 const { server, state, busy } = defineProps<{
@@ -18,14 +20,26 @@ const { server, state, busy } = defineProps<{
   /** The server that must close before this one starts. */
   waitingFor: string | null;
 }>();
-const emit = defineEmits<{ start: []; stop: []; kill: []; cancel: [] }>();
+const emit = defineEmits<{
+  start: [];
+  stop: [];
+  kill: [];
+  cancel: [];
+  /** Something changed, and the state must arrive now. */
+  changed: [];
+  dismiss: [];
+}>();
 const { t } = useI18n();
 
 const id = useId();
-const TABS = ["summary", "console"] as const;
+const TABS = ["summary", "console", "backups"] as const;
 /** It stays when the user chooses another server. */
 const tab = shallowRef<(typeof TABS)[number]>("summary");
-const tabTexts = computed(() => ({ summary: t("tabs.summary"), console: t("tabs.console") }));
+const tabTexts = computed(() => ({
+  summary: t("tabs.summary"),
+  console: t("tabs.console"),
+  backups: t("tabs.backups"),
+}));
 
 const facts = computed(() => [
   { label: t("type"), value: t(`loader.${server.loader}`) },
@@ -81,6 +95,7 @@ const reasonText = computed(() => {
         >{{ lastLines }}</pre
       >
     </header>
+    <ServerWork v-if="state" :state="state" @dismiss="emit('dismiss')" />
     <TabList :id="id" v-model="tab" :names="TABS" :texts="tabTexts" :label="t('tabs.label')" />
     <div
       :id="`${id}-panel`"
@@ -89,6 +104,12 @@ const reasonText = computed(() => {
       class="flex flex-1 flex-col gap-5"
     >
       <ServerConsole v-if="tab === 'console'" :server="server" :state="state" />
+      <ServerBackups
+        v-else-if="tab === 'backups'"
+        :server="server"
+        :state="state"
+        @changed="emit('changed')"
+      />
       <template v-else>
         <p v-if="server.problem" class="rounded-xl border border-warn p-4 text-warn">
           {{ t("problem") }}: {{ server.problem }}

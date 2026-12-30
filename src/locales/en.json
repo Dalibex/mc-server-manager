@@ -77,7 +77,8 @@
     "stopOther": "Save and stop the other",
     "otherPort": "Use port {port}",
     "lowMemory": "The server can use up to {needed} of memory, and {free} are free now. The computer can become very slow.",
-    "anyway": "Start anyway"
+    "anyway": "Start anyway",
+    "busy": "A backup or a restore is in progress. Wait until it ends."
   },
   "launch": {
     "title": "Start options",
@@ -98,20 +99,28 @@
     "extraArgs": "More options for Java"
   },
   "leave": {
-    "title": "A server is running",
-    "text": "If you leave it running, the app stays next to the clock until the server stops.",
-    "keep": "Leave it running",
+    "title": {
+      "servers": "A server is running",
+      "backups": "Automatic backups are on"
+    },
+    "text": {
+      "servers": "If you leave it running, the app stays next to the clock until the server stops.",
+      "backups": "Your server continues without the app, but its automatic backups only work while the app is open. It can stay next to the clock."
+    },
+    "keep": "Keep in the background",
     "stop": "Save and stop",
     "stopping": "Saving and stopping",
     "stoppingText": "The app closes by itself when it finishes.",
     "seeServers": "See the servers",
     "tooltip": "MC Server Manager: a server is running",
-    "open": "Open"
+    "open": "Open",
+    "close": "Close the app"
   },
   "tabs": {
     "label": "Sections of the server",
     "summary": "Summary",
-    "console": "Console"
+    "console": "Console",
+    "backups": "Backups"
   },
   "console": {
     "label": "Console of {name}",
@@ -124,5 +133,58 @@
     "toEnd": "Go to the end",
     "error": "The console could not be read",
     "sendError": "The command could not be sent"
+  },
+  "backups": {
+    "create": "Back up now",
+    "automatic": "Automatic backups",
+    "period": "Frequency",
+    "never": "Off",
+    "minutes": "Every {minutes} minutes of play",
+    "keep": "Backups to keep",
+    "automaticText": "Only the time with players counts, while the app is open or next to the clock. The app never deletes manual backups by itself.",
+    "empty": "This server has no backups yet.",
+    "total": "{count} backups, {size} in total",
+    "restore": "Restore",
+    "restoreOne": "Restore the backup of {date}",
+    "restoreTitle": "Restore this backup?",
+    "restoreText": "The world goes back to how it was on {date}. Before that, the app saves the current world in another backup.",
+    "delete": "Delete",
+    "deleteOne": "Delete the backup of {date}",
+    "deleteTitle": "Delete this backup?",
+    "deleteText": "The backup of {date} is deleted forever.",
+    "stopToRestore": "Stop the server to restore a backup.",
+    "notNow": "Wait until the server is fully running or stopped.",
+    "noCommands": "The app cannot ask it to save, because it was opened outside and has no RCON. Stop it to back it up.",
+    "unreachable": "The world of this server is in a Docker volume, and the app cannot read it.",
+    "kind": {
+      "manual": "Manual",
+      "automatic": "Automatic",
+      "beforeRestore": "Before a restore",
+      "other": "From another program"
+    },
+    "error": {
+      "cannotSave": "The server could not save its world, so there is no backup",
+      "savingIsOff": "Attention: the server no longer saves by itself. Write save-on in its console",
+      "diskFull": "The disk is full.",
+      "other": "It failed"
+    }
+  },
+  "work": {
+    "backup": "Backing up",
+    "automaticBackup": "Backing up automatically",
+    "restore": "Restoring a backup",
+    "copying": "copying",
+    "checking": "checking",
+    "dismiss": "OK",
+    "done": {
+      "backup": "The backup is ready and checked.",
+      "automaticBackup": "The last automatic backup is ready and checked.",
+      "restore": "The world is restored."
+    },
+    "failed": {
+      "backup": "There is no backup ({time}).",
+      "automaticBackup": "There is no automatic backup ({time}).",
+      "restore": "The backup was not restored ({time})."
+    }
   }
 }

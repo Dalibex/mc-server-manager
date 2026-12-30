@@ -8,6 +8,8 @@ pub struct MinecraftService {
     pub kind: Option<String>,
     pub version: Option<String>,
     pub port: Option<u16>,
+    /// The folder of this computer with the world, as the file writes it.
+    pub data: Option<String>,
 }
 
 const SERVER_PORT: &str = "25565";
@@ -32,6 +34,7 @@ pub fn minecraft_service(text: &str) -> Result<Option<MinecraftService>, String>
             kind: environment(service, "TYPE"),
             version: environment(service, "VERSION"),
             port: host_port(service),
+            data: data_folder(service),
         }))
 }
 
@@ -53,6 +56,26 @@ fn scalar(value: &Yaml) -> Option<String> {
         Yaml::Integer(number) => Some(number.to_string()),
         _ => None,
     }
+}
+
+/// Reads the folder of this computer that the container sees as `/data`. A volume of Docker has
+/// a name and not a path, and then the app cannot reach the world.
+fn data_folder(service: &Yaml) -> Option<String> {
+    let is_path = |text: &str| {
+        !text.contains('$') && (text.starts_with(['.', '/']) || text.get(1..2) == Some(":"))
+    };
+    service["volumes"].as_vec()?.iter().find_map(|volume| {
+        let folder = match volume.as_str() {
+            Some(text) => [":rw", ":z", ":Z"]
+                .iter()
+                .find_map(|mode| text.strip_suffix(mode))
+                .unwrap_or(text)
+                .strip_suffix(":/data")?,
+            None if volume["target"].as_str() == Some("/data") => volume["source"].as_str()?,
+            None => return None,
+        };
+        is_path(folder).then(|| folder.to_owned())
+    })
 }
 
 /// Reads the short form of `ports`: `"host:container"` or `"ip:host:container"`.
@@ -106,5 +129,27 @@ services:
         assert_eq!(minecraft_service(other), Ok(None));
         assert_eq!(minecraft_service(""), Ok(None));
         assert!(minecraft_service("services: [unclosed").is_err());
+    }
+
+    #[test]
+    fn finds_the_folder_of_the_world() {
+        let folder = |volumes: &str| {
+            let text = format!(
+                "services: {{ mc: {{ image: itzg/minecraft-server, volumes: {volumes} }} }}"
+            );
+            minecraft_service(&text).unwrap().unwrap().data
+        };
+        assert_eq!(
+            folder("['./mods:/data/mods', './data:/data']").as_deref(),
+            Some("./data")
+        );
+        assert_eq!(folder("['C:\\mc:/data:rw']").as_deref(), Some("C:\\mc"));
+        assert_eq!(
+            folder("[{ type: bind, source: /srv/mc, target: /data }]").as_deref(),
+            Some("/srv/mc")
+        );
+        for unreachable in ["['world:/data']", "['${DATA}:/data']", "['./data:/backup']"] {
+            assert_eq!(folder(unreachable), None, "{unreachable}");
+        }
     }
 }

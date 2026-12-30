@@ -47,6 +47,8 @@ pub struct Server {
     pub container: Option<String>,
     /// The name of the server in its Compose file.
     pub service: Option<String>,
+    /// The folder with `server.properties` and the world, if the app can reach it.
+    pub data: Option<PathBuf>,
     /// Why the folder could not be read completely. The server is still listed.
     pub problem: Option<String>,
 }
@@ -99,6 +101,8 @@ fn detect_docker(path: &Path, file: &Path) -> Option<Server> {
         port: service.port,
         container: service.container,
         service: service.service,
+        // An absolute path replaces the folder of the server
+        data: service.data.map(|folder| path.join(folder)),
         problem,
     })
 }
@@ -118,6 +122,7 @@ fn detect_native(path: &Path) -> Option<Server> {
         port: Some(properties::port(&text)),
         container: None,
         service: None,
+        data: Some(path.to_owned()),
         problem: None,
     })
 }

@@ -25,6 +25,11 @@ const selected = computed(
     servers.value[0],
 );
 
+async function dismiss(server: api.Server) {
+  await api.forgetResult(server);
+  refreshStates();
+}
+
 const nameOf = (path: string) =>
   servers.value.find((server) => server.path === path)?.name ?? path;
 
@@ -108,6 +113,8 @@ onMounted(() =>
         @stop="starting.stop(selected)"
         @kill="starting.kill(selected)"
         @cancel="starting.cancel"
+        @changed="refreshStates"
+        @dismiss="dismiss(selected)"
       />
       <section
         v-else-if="!error || !folder"

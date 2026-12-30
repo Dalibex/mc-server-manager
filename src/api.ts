@@ -11,6 +11,8 @@ export interface Server {
   port: number | null;
   container: string | null;
   service: string | null;
+  /** The folder with the world, if the app can reach it. */
+  data: string | null;
   problem: string | null;
 }
 
@@ -38,9 +40,39 @@ export type ServerState = Status & {
   port: number | null;
   /** How the app can stop it. */
   control: "console" | "rcon" | "docker" | "none";
+  players: { online: number; max: number; names: readonly string[] } | null;
   /** What Docker said when the last action failed. */
   error: string | null;
+  /** The backup or the restore in progress. */
+  work: { kind: WorkKind; stage: "copying" | "checking" | null; percent: number } | null;
+  /** How the last one ended, until the user dismisses it. The time is in seconds. */
+  result: { kind: WorkKind; error: WorkError | null; time: number } | null;
 };
+
+export type WorkKind = "backup" | "automaticBackup" | "restore";
+
+export type WorkError =
+  | { code: "diskFull" }
+  | { code: "cannotSave" | "savingIsOff" | "other"; detail: string };
+
+export const isWorkError = (value: unknown): value is WorkError =>
+  typeof value === "object" && value !== null && "code" in value;
+
+export interface Backup {
+  path: string;
+  fileName: string;
+  /** In bytes. */
+  size: number;
+  /** In seconds since 1970. */
+  modified: number;
+}
+
+export interface BackupSettings {
+  /** Minutes with players between two automatic backups. */
+  everyMinutes: number | null;
+  /** How many automatic backups the app keeps. */
+  keep: number;
+}
 
 /** Whether the server has no process that the app can see. */
 export const looksClosed = (state: ServerState) =>
@@ -58,6 +90,7 @@ export interface LaunchSettings {
   java: number | null;
   memoryMb: number | null;
   extraArgs: string;
+  backups: BackupSettings;
 }
 
 export interface Memory {
@@ -84,7 +117,7 @@ export interface StartRequest {
 
 /** What the user has to solve before the server can start. */
 export type StartProblem =
-  | { kind: "alreadyRunning" | "maybeRunning" | "noProgram" | "noDocker" | "needsEula" }
+  | { kind: "alreadyRunning" | "busy" | "maybeRunning" | "noProgram" | "noDocker" | "needsEula" }
   | { kind: "noJava"; needed: number | null }
   | {
       kind: "portInUse";
@@ -138,6 +171,20 @@ export const consoleLines = (server: Server, id: number, number: number) =>
 export const sendCommand = (server: Server, command: string) =>
   invoke<void>("send_command", { server, command });
 
+export const listBackups = (server: Server) => invoke<Backup[]>("list_backups", { server });
+
+/** Starts a backup. The state of the server tells how it continues. */
+export const backUp = (server: Server) => invoke<void>("back_up", { server });
+
+/** Starts to replace the world with the one of a backup. */
+export const restoreBackup = (server: Server, fileName: string) =>
+  invoke<void>("restore_backup", { server, fileName });
+
+export const deleteBackup = (server: Server, fileName: string) =>
+  invoke<void>("delete_backup", { server, fileName });
+
+export const forgetResult = (server: Server) => invoke<void>("forget_result", { server });
+
 /** Ends the process without saving the world. */
 export const killServer = (server: Server) => invoke<void>("kill_server", { server });
 
@@ -147,6 +194,10 @@ export const stopAndExit = () => invoke<void>("stop_and_exit");
 export const keepInBackground = (texts: { tooltip: string; open: string; quit: string }) =>
   invoke<void>("keep_in_background", { texts });
 
-export const onAskBeforeClosing = (ask: () => void) => listen("ask-before-closing", ask);
+/** What ends when the app closes: servers, or only the automatic backups of others. */
+export type NeedsApp = "servers" | "backups";
+
+export const onAskBeforeClosing = (ask: (reason: NeedsApp) => void) =>
+  listen<NeedsApp>("ask-before-closing", (event) => ask(event.payload));
 
 export const askFolder = () => open({ directory: true });

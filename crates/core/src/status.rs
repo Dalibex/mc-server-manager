@@ -13,7 +13,8 @@ use sysinfo::{ProcessRefreshKind, ProcessStatus, ProcessesToUpdate, System, Upda
 use crate::{
     Runtime, Server,
     docker::{self, Docker},
-    ping, properties,
+    ping::{self, Players},
+    properties,
 };
 
 /// What a server is doing now.
@@ -59,6 +60,7 @@ pub struct Checked {
     pub port: Option<u16>,
     /// The name of the container, if it exists.
     pub container: Option<String>,
+    pub players: Option<Players>,
 }
 
 /// Finds out what each server is doing. It remembers which ones were running, because a server
@@ -91,6 +93,7 @@ enum Found {
         id: u32,
         door: Option<Door>,
         ready: Ready,
+        players: Option<Players>,
     },
     Settled(Status),
 }
@@ -143,10 +146,13 @@ impl Monitor {
         let processes: Vec<_> = found
             .iter()
             .map(|(_, found)| match found {
-                Found::Process { id, door, .. } => {
-                    (Some(*id), door.map(|door| door.address.port()))
+                Found::Process {
+                    id, door, players, ..
+                } => {
+                    let port = door.map(|door| door.address.port());
+                    (Some(*id), port, players.clone())
                 }
-                Found::Settled(_) => (None, None),
+                Found::Settled(_) => (None, None, None),
             })
             .collect();
         let container = |server: &Server| {
@@ -157,7 +163,9 @@ impl Monitor {
             .into_iter()
             .zip(processes)
             .zip(servers)
-            .map(|((status, (process, port)), server)| Checked {
+            .map(|((status, (process, port, players)), server)| Checked {
+                // The answer of a shared port can belong to another server
+                players: players.filter(|_| status == Status::Running),
                 status,
                 process,
                 port,
@@ -189,7 +197,9 @@ impl Monitor {
         servers_by_port: &HashMap<u16, u32>,
     ) -> Status {
         let (id, door, ready) = match found {
-            Found::Process { id, door, ready } => (id, door, ready),
+            Found::Process {
+                id, door, ready, ..
+            } => (id, door, ready),
             Found::Settled(status) => {
                 // After an error, the server can still be the one that was running
                 if !matches!(status, Status::Unknown(_)) {
@@ -308,10 +318,12 @@ fn find_java(
             .filter(|seen| seen.process == *id)
             .and_then(|seen| seen.door)
             .unwrap_or_else(|| Door::of(server, port));
+        let (ready, players) = door.ask();
         return Found::Process {
             id: *id,
             door: Some(door),
-            ready: door.ask(),
+            ready,
+            players,
         };
     }
     Found::Settled(if java.iter().any(|(_, folder)| folder.is_none()) {
@@ -335,16 +347,22 @@ fn find_container(server: &Server, containers: &[docker::Container]) -> Found {
                 address: (Ipv4Addr::LOCALHOST, port).into(),
                 hides_status: false,
             });
+            let (answer, players) = door.map_or((Ready::No, None), Door::ask);
+            // The image checks its health every 30 seconds, so the answer can arrive before
             let ready = if container.status.contains("(healthy)") {
                 Ready::Healthy
             } else {
-                // The image checks its health every 30 seconds, so ask the server too
-                door.map_or(Ready::No, Door::ask)
+                answer
             };
             if ready == Ready::No && container.status.contains("(health: starting)") {
                 return Found::Settled(Status::Starting);
             }
-            Found::Process { id: 0, door, ready }
+            Found::Process {
+                id: 0,
+                door,
+                ready,
+                players,
+            }
         }
         "restarting" => Found::Settled(Status::Starting),
         "paused" => Found::Settled(Status::Unknown(Reason::Paused)),
@@ -366,13 +384,15 @@ impl Door {
         }
     }
 
-    fn ask(self) -> Ready {
-        let answers = if self.hides_status {
-            ping::port_is_open(self.address)
-        } else {
-            ping::answers(self.address)
-        };
-        if answers { Ready::Answered } else { Ready::No }
+    fn ask(self) -> (Ready, Option<Players>) {
+        if self.hides_status {
+            let is_open = ping::port_is_open(self.address);
+            return (if is_open { Ready::Answered } else { Ready::No }, None);
+        }
+        match ping::ask(self.address) {
+            Ok(players) => (Ready::Answered, Some(players)),
+            Err(_) => (Ready::No, None),
+        }
     }
 }
 
@@ -401,7 +421,12 @@ pub(crate) mod tests {
             if line == "stop" {
                 break;
             }
-            println!("command {line}");
+            println!("]: command {line}");
+            if line == "save-all flush" {
+                println!("]: <Bob> Saved the game");
+                thread::sleep(Duration::from_millis(200));
+                println!("[Server thread/INFO]: Saved the game");
+            }
         }
         thread::sleep(Duration::from_millis(300));
         println!("saved");
@@ -459,7 +484,10 @@ pub(crate) mod tests {
         let mut request = [0; 2];
         stream.read_exact(&mut request)?;
         assert_eq!(request, [1, 0]);
-        stream.write_all(b"\x04\x00\x02{}")
+        let text = br#"{"players":{"online":1,"max":5}}"#;
+        let length = text.len() as u8;
+        stream.write_all(&[length + 2, 0, length])?;
+        stream.write_all(text)
     }
 
     impl Answers {
@@ -557,6 +585,17 @@ pub(crate) mod tests {
 
         drop(java);
         assert_eq!(check(), [Status::Stopped(None), Status::Stopped(None)]);
+    }
+
+    /// Waits for a program that sends enough to fill `message`. Other tests can connect only to
+    /// see whether the port is free.
+    pub(crate) fn accept(listener: &TcpListener, message: &mut [u8]) -> TcpStream {
+        loop {
+            let (mut stream, _) = listener.accept().unwrap();
+            if stream.read_exact(message).is_ok() {
+                return stream;
+            }
+        }
     }
 
     /// Waits for a program that needs time on a busy computer.
@@ -659,7 +698,12 @@ pub(crate) mod tests {
             address: (Ipv4Addr::LOCALHOST, 25565).into(),
             hides_status: false,
         });
-        let process = |ready| Found::Process { id: 1, door, ready };
+        let process = |ready| Found::Process {
+            id: 1,
+            door,
+            ready,
+            players: None,
+        };
         let found = vec![
             (Path::new("docker"), process(Ready::Healthy)),
             (Path::new("native"), process(Ready::Answered)),

@@ -32,7 +32,7 @@ function kill() {
       v-if="isOff"
       type="button"
       class="btn btn-brand"
-      :disabled="busy"
+      :disabled="busy || state.work !== null"
       @click="emit('start')"
     >
       {{ t("turnOn") }}
@@ -44,7 +44,7 @@ function kill() {
       v-else-if="isKnown || state.control !== 'none'"
       type="button"
       class="btn"
-      :disabled="busy || state.state === 'stopping'"
+      :disabled="busy || state.work !== null || state.state === 'stopping'"
       @click="emit('stop')"
     >
       {{ t("turnOff") }}

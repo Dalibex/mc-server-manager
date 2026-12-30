@@ -6,9 +6,12 @@ export function pickLocale(language: string): "es" | "en" {
   return language.toLowerCase().startsWith("es") ? "es" : "en";
 }
 
+const dates = { long: { dateStyle: "medium", timeStyle: "short" } } as const;
+
 export const i18n = createI18n({
   legacy: false,
   locale: pickLocale(navigator.language),
   fallbackLocale: "en",
   messages: { en, es },
+  datetimeFormats: { en: dates, es: dates },
 });
