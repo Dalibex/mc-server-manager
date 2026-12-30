@@ -120,7 +120,9 @@
     "label": "Sections of the server",
     "summary": "Summary",
     "console": "Console",
-    "backups": "Backups"
+    "players": "Players",
+    "backups": "Backups",
+    "settings": "Settings"
   },
   "console": {
     "label": "Console of {name}",
@@ -197,5 +199,59 @@
     "time": "Running for",
     "hours": "{hours} h {minutes} min",
     "minutes": "{minutes} min"
+  },
+  "game": {
+    "title": "Game options",
+    "docker": "With Docker, change these options in the Compose file of the server.",
+    "stopFirst": "Stop the server to change them.",
+    "error": "The options could not be read or saved",
+    "empty": "The server creates its options the first time that it starts.",
+    "save": "Save changes",
+    "saved": "Saved. They apply when the server starts.",
+    "motd": "Message in the server list",
+    "server-port": "Port",
+    "max-players": "Maximum number of players",
+    "view-distance": "View distance, in chunks",
+    "simulation-distance": "Simulation distance, in chunks",
+    "difficulty": "Difficulty",
+    "difficultyNames": {
+      "peaceful": "Peaceful",
+      "easy": "Easy",
+      "normal": "Normal",
+      "hard": "Hard"
+    },
+    "gamemode": "First game mode",
+    "gamemodeNames": {
+      "survival": "Survival",
+      "creative": "Creative",
+      "adventure": "Adventure",
+      "spectator": "Spectator"
+    },
+    "pvp": "Combat between players",
+    "pvp-text": "Players can hurt each other.",
+    "online-mode": "Check Minecraft accounts",
+    "online-mode-text": "Without this, anyone can join with the name of another player.",
+    "allow-flight": "Allow flight",
+    "allow-flight-text": "The server does not kick players who fly with a mod.",
+    "enable-command-block": "Command blocks",
+    "enable-command-block-text": "The command blocks of the world work."
+  },
+  "players": {
+    "error": "It failed",
+    "startFirst": "Start the server from the app, or with RCON, to change these lists.",
+    "whitelist": "Whitelist",
+    "whitelistText": "The players who can join when it is on.",
+    "whitelistOn": "Turn whitelist on",
+    "whitelistOff": "Turn whitelist off",
+    "whitelistIsOff": "It is off: anyone can join.",
+    "operators": "Operators",
+    "operatorsText": "They can use all the commands of the game.",
+    "banned": "Banned",
+    "bannedText": "They cannot join.",
+    "empty": "There is nobody.",
+    "name": "Name of the player",
+    "nameHelp": "Up to 16 letters, numbers or underscores.",
+    "add": "Add",
+    "remove": "Remove {name}"
   }
 }

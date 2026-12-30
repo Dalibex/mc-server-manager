@@ -1,12 +1,12 @@
 mod background;
 mod settings;
 
-use std::path::PathBuf;
+use std::{collections::BTreeMap, path::PathBuf};
 
 use background::Background;
 use mcsm_core::{
-    Backup, ConsoleLines, DockerUsage, LaunchOptions, LaunchSettings, Manager, Server, ServerState,
-    StartProblem, StartRequest, WorkError, json_file,
+    Backup, ConsoleLines, DockerUsage, LaunchOptions, LaunchSettings, Manager, PlayerLists, Server,
+    ServerState, StartProblem, StartRequest, WorkError, json_file,
 };
 use settings::Settings;
 use tauri::{AppHandle, Manager as _, RunEvent, State, WindowEvent};
@@ -45,7 +45,7 @@ fn server_states(manager: State<'_, Manager>, servers: Vec<Server>) -> Vec<Serve
 
 #[tauri::command(async)]
 fn launch_options(server: Server) -> Result<LaunchOptions, String> {
-    mcsm_core::options(&server).map_err(|e| e.to_string())
+    mcsm_core::launch_options(&server).map_err(|e| e.to_string())
 }
 
 #[tauri::command(async)]
@@ -83,6 +83,30 @@ fn console_lines(
     manager
         .console(&server, id, number)
         .map_err(|e| e.to_string())
+}
+
+#[tauri::command(async)]
+fn game_options(
+    manager: State<'_, Manager>,
+    server: Server,
+) -> Result<BTreeMap<String, String>, String> {
+    manager.game_options(&server).map_err(|e| e.to_string())
+}
+
+#[tauri::command(async)]
+fn change_game_options(
+    manager: State<'_, Manager>,
+    server: Server,
+    changes: BTreeMap<String, String>,
+) -> Result<(), String> {
+    manager
+        .change_game_options(&server, &changes)
+        .map_err(|e| e.to_string())
+}
+
+#[tauri::command(async)]
+fn player_lists(manager: State<'_, Manager>, server: Server) -> Result<PlayerLists, String> {
+    manager.player_lists(&server).map_err(|e| e.to_string())
 }
 
 #[tauri::command(async)]
@@ -168,6 +192,9 @@ pub fn run() {
             kill_server,
             console_lines,
             send_command,
+            game_options,
+            change_game_options,
+            player_lists,
             docker_usage,
             list_backups,
             back_up,

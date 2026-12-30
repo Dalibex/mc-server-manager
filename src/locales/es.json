@@ -120,7 +120,9 @@
     "label": "Secciones del server",
     "summary": "Resumen",
     "console": "Consola",
-    "backups": "Copias"
+    "players": "Jugadores",
+    "backups": "Copias",
+    "settings": "Ajustes"
   },
   "console": {
     "label": "Consola de {name}",
@@ -197,5 +199,59 @@
     "time": "Tiempo encendido",
     "hours": "{hours} h {minutes} min",
     "minutes": "{minutes} min"
+  },
+  "game": {
+    "title": "Opciones del juego",
+    "docker": "Con Docker, estas opciones se cambian en el archivo Compose del server.",
+    "stopFirst": "Apaga el server para cambiarlas.",
+    "error": "No se han podido leer o guardar las opciones",
+    "empty": "El server crea sus opciones la primera vez que se enciende.",
+    "save": "Guardar cambios",
+    "saved": "Guardado. Se aplica al encender el server.",
+    "motd": "Mensaje en la lista de servers",
+    "server-port": "Puerto",
+    "max-players": "Máximo de jugadores",
+    "view-distance": "Distancia de visión, en chunks",
+    "simulation-distance": "Distancia de simulación, en chunks",
+    "difficulty": "Dificultad",
+    "difficultyNames": {
+      "peaceful": "Pacífico",
+      "easy": "Fácil",
+      "normal": "Normal",
+      "hard": "Difícil"
+    },
+    "gamemode": "Modo de juego inicial",
+    "gamemodeNames": {
+      "survival": "Supervivencia",
+      "creative": "Creativo",
+      "adventure": "Aventura",
+      "spectator": "Espectador"
+    },
+    "pvp": "Combate entre jugadores",
+    "pvp-text": "Los jugadores pueden hacerse daño entre ellos.",
+    "online-mode": "Comprobar las cuentas de Minecraft",
+    "online-mode-text": "Sin esto, cualquiera puede entrar con el nombre de otro jugador.",
+    "allow-flight": "Permitir volar",
+    "allow-flight-text": "El server no expulsa a quien vuela con un mod.",
+    "enable-command-block": "Bloques de comandos",
+    "enable-command-block-text": "Los bloques de comandos del mundo funcionan."
+  },
+  "players": {
+    "error": "Ha fallado",
+    "startFirst": "Enciende el server desde la app, o con RCON, para cambiar estas listas.",
+    "whitelist": "Whitelist",
+    "whitelistText": "Los jugadores que pueden entrar cuando está activada.",
+    "whitelistOn": "Activar whitelist",
+    "whitelistOff": "Desactivar whitelist",
+    "whitelistIsOff": "Está desactivada: puede entrar cualquiera.",
+    "operators": "Operadores",
+    "operatorsText": "Pueden usar todos los comandos del juego.",
+    "banned": "Bloqueados",
+    "bannedText": "No pueden entrar.",
+    "empty": "No hay nadie.",
+    "name": "Nombre del jugador",
+    "nameHelp": "Hasta 16 letras, números o guiones bajos.",
+    "add": "Añadir",
+    "remove": "Quitar a {name}"
   }
 }

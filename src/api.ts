@@ -173,6 +173,22 @@ export const consoleLines = (server: Server, id: number, number: number) =>
 export const sendCommand = (server: Server, command: string) =>
   invoke<void>("send_command", { server, command });
 
+/** The options of `server.properties`. Each version of the game has its own ones. */
+export type GameOptions = Partial<Record<string, string>>;
+
+export const gameOptions = (server: Server) => invoke<GameOptions>("game_options", { server });
+
+export const changeGameOptions = (server: Server, changes: GameOptions) =>
+  invoke<void>("change_game_options", { server, changes });
+
+export interface PlayerLists {
+  whitelist: string[];
+  operators: string[];
+  banned: string[];
+}
+
+export const playerLists = (server: Server) => invoke<PlayerLists>("player_lists", { server });
+
 /** What a container uses. Docker needs one or two seconds to measure it. */
 export const dockerUsage = (server: Server) =>
   invoke<{ memoryMb: number | null; started: string }>("docker_usage", { server });
