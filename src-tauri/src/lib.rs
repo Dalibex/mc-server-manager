@@ -12,8 +12,8 @@ use std::{
 use background::Background;
 use mcsm_core::{
     Backup, ConsoleLines, DockerUsage, KnownPlayer, LaunchOptions, LaunchSettings, Manager,
-    PlayerLists, Release, Server, ServerState, Skins, StartProblem, StartRequest, WorkError,
-    json_file,
+    PlayerLists, Release, Server, ServerState, Skins, StartProblem, StartRequest, UsageHistory,
+    WorkError, json_file,
 };
 use serde::Serialize;
 use settings::Settings;
@@ -328,6 +328,17 @@ fn docker_usage(
     manager.docker_usage(&server).map_err(explain)
 }
 
+/// What a server used in the last minutes, also before the app opened.
+#[tauri::command(async)]
+fn usage_history(
+    manager: State<'_, Manager>,
+    known: State<'_, Known>,
+    server: PathBuf,
+    minutes: u64,
+) -> Result<UsageHistory, String> {
+    Ok(manager.usage_history(&known.get(&server)?, minutes))
+}
+
 #[tauri::command(async)]
 fn list_backups(
     manager: State<'_, Manager>,
@@ -452,6 +463,7 @@ pub fn run() {
             server_icon,
             open_game_options,
             docker_usage,
+            usage_history,
             list_backups,
             back_up,
             restore_backup,
@@ -463,8 +475,11 @@ pub fn run() {
         .setup(|app| {
             let folder = app.path().app_local_data_dir()?;
             app.state::<Manager>().set_java_folder(folder.join("java"));
+            app.state::<Manager>()
+                .set_usage_file(folder.join("usage.json"));
             app.manage(Skins::new(folder.join("skins")));
             background::watch_backups(app.handle().clone());
+            background::watch_usage(app.handle().clone());
             Ok(())
         })
         .on_window_event(|window, event| {
@@ -475,15 +490,15 @@ pub fn run() {
         })
         .build(tauri::generate_context!())
         .expect("error while building the application")
-        .run(|app, event| {
+        .run(|app, event| match event {
             // Without a code, the reason is that the last window has closed
-            if let RunEvent::ExitRequested {
+            RunEvent::ExitRequested {
                 api, code: None, ..
-            } = event
-                && app.state::<Background>().is_active()
-            {
-                api.prevent_exit();
+            } if app.state::<Background>().is_active() => api.prevent_exit(),
+            RunEvent::Exit => {
+                let _ = app.state::<Manager>().save_usage();
             }
+            _ => {}
         });
 }
 

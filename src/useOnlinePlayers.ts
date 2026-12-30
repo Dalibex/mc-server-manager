@@ -4,7 +4,8 @@ import { withoutHidden, type OnlinePlayer } from "./players";
 import { startPolling } from "./polling";
 import { isWindowVisible } from "./windowVisible";
 
-/** Each question leaves two lines in the log of the server. */
+/** The shortest time between two questions, because each one leaves two lines in the log of the
+ * server. */
 const PAUSE = 30_000;
 
 /**
@@ -14,29 +15,36 @@ const PAUSE = 30_000;
 export function useOnlinePlayers(server: () => Server, state: () => ServerState | undefined) {
   const told = computed(() => withoutHidden(state()?.players?.names ?? []));
   const toldCount = computed(() => state()?.players?.online ?? null);
-  /** It changes when somebody joins or leaves, and is null when there is nothing to ask. */
+  /** It changes when somebody joins or leaves, and is null when there is nothing to ask. The game
+   * changes the order of the names all the time. */
   const question = computed(() => {
     const now = state();
     if (now?.state !== "running" || now.control === "none") return null;
     const isComplete = toldCount.value !== null && toldCount.value <= told.value.length;
-    return isComplete ? null : [server().path, toldCount.value, ...told.value].join();
+    return isComplete ? null : [server().path, toldCount.value, ...[...told.value].sort()].join();
   });
 
-  const answer = shallowRef<{ path: string; players: readonly OnlinePlayer[] } | null>(null);
+  /** The last answer of each server, because the user can come back before the next question. */
+  const answers = shallowRef<ReadonlyMap<string, readonly OnlinePlayer[] | null>>(new Map());
+
+  const lastTimes = new Map<string, number>();
+  const isTooSoon = () => Date.now() - (lastTimes.get(server().path) ?? -PAUSE) < PAUSE;
 
   async function ask() {
     const asked = server();
-    if (question.value === null) return;
+    lastTimes.set(asked.path, Date.now());
     // Without an answer, the page says that some names are missing
     const players = await onlinePlayers(asked).catch(() => null);
-    if (asked.path === server().path) answer.value = players && { path: asked.path, players };
+    answers.value = new Map(answers.value).set(asked.path, players);
   }
-  const polling = startPolling({ task: ask, pause: PAUSE, isVisible: isWindowVisible });
+  // It looks often, so that somebody who joins does not wait for a whole pause more
+  const isNeeded = async () => question.value !== null && !isTooSoon() && isWindowVisible();
+  const polling = startPolling({ task: ask, pause: 2000, isVisible: isNeeded });
   watch(question, polling.now);
   onScopeDispose(polling.stop);
 
   const asked = computed(() =>
-    question.value !== null && answer.value?.path === server().path ? answer.value.players : null,
+    question.value === null ? null : (answers.value.get(server().path) ?? null),
   );
   const online = computed<readonly OnlinePlayer[]>(
     () => asked.value ?? told.value.map((name) => ({ name, uuid: null })),

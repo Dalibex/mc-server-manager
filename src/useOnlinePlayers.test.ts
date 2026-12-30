@@ -41,6 +41,18 @@ test("asks only when a player hides the name, and again when somebody joins", as
   expect(ask).toHaveBeenCalledTimes(1);
   expect([names(), count.value]).toEqual([["Ana", "Leo"], 2]);
 
+  // The game changes the order of the names, and one ping gets lost
+  const orders = [["Anonymous Player", "Ana"], ["Ana", "Anonymous Player"]];
+  for (let round = 0; round < 12; round++) {
+    state.value = { ...state.value, players: { online: 2, max: 9, names: orders[round % 2] } };
+    await vi.advanceTimersByTimeAsync(2500);
+    state.value = { ...state.value, players: null };
+    await vi.advanceTimersByTimeAsync(2500);
+  }
+  expect(ask.mock.calls.length).toBeLessThanOrEqual(3);
+  state.value = { ...state.value, players: { online: 2, max: 9, names: orders[0] } };
+  expect(names()).toEqual(["Ana", "Leo"]);
+
   // The one who hides the name leaves
   state.value = { ...state.value, players: { online: 1, max: 9, names: ["Ana"] } };
   expect(names()).toEqual(["Ana"]);
@@ -57,6 +69,23 @@ test("counts the players of a server that does not tell them", async () => {
   // The answer is not the one of another server
   server.value = { path: "two" } as api.Server;
   expect([names(), count.value]).toEqual([[], null]);
+  close();
+});
+
+test("keeps the answer of each server while the user looks at another one", async () => {
+  vi.spyOn(api, "onlinePlayers").mockImplementation(async ({ path }) => {
+    await new Promise((resolve) => setTimeout(resolve, 100));
+    return path === "one" ? [player("Ana"), player("Leo")] : [player("Bob")];
+  });
+  const { server, names, close } = open({ online: 2, max: 9, names: ["Ana", "Anonymous Player"] });
+  await vi.advanceTimersByTimeAsync(50);
+  // The answer of the first one arrives when nobody looks at it
+  server.value = { path: "two" } as api.Server;
+  await vi.advanceTimersByTimeAsync(3000);
+  expect(names()).toEqual(["Bob"]);
+  server.value = { path: "one" } as api.Server;
+  await nextTick();
+  expect(names()).toEqual(["Ana", "Leo"]);
   close();
 });
 

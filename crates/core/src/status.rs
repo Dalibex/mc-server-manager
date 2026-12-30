@@ -72,6 +72,8 @@ pub struct Monitor {
     running: HashMap<PathBuf, Seen>,
     /// The Java processes that did not show their folder.
     hidden: HashSet<u32>,
+    /// The same, for `usages`. It has its own, so that a check still tries again.
+    hidden_from_usages: HashSet<u32>,
     /// How much processor each Java process had used the last time.
     processor: HashMap<u32, Measured>,
 }
@@ -192,6 +194,25 @@ impl Monitor {
                     usage,
                 },
             )
+            .collect()
+    }
+
+    /// What the open servers without Docker use now. It asks nothing to the servers, and the next
+    /// check does not notice it.
+    pub fn usages(&mut self, servers: &[Server]) -> Vec<(PathBuf, Usage)> {
+        let java = java_processes(&mut self.hidden_from_usages).unwrap_or_default();
+        let java = self.measure(java);
+        let native = servers
+            .iter()
+            .filter(|server| server.runtime == Runtime::Native);
+        native
+            .filter_map(|server| {
+                let is_here = |folder: &PathBuf| same_folder(folder, &server.path);
+                let java = java
+                    .iter()
+                    .find(|java| java.folder.as_ref().is_some_and(is_here))?;
+                Some((server.path.clone(), java.usage))
+            })
             .collect()
     }
 

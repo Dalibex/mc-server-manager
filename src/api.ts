@@ -258,6 +258,33 @@ export const dockerUsage = (server: Server) =>
     started: string;
   }>("docker_usage", { server: server.path });
 
+export interface UsagePoint {
+  /** In seconds since 1970. */
+  time: number;
+  memoryMb: number | null;
+  /** Thousandths of the whole processor. */
+  cpuPermille: number | null;
+}
+
+export interface UsageSummary {
+  average: number;
+  highest: number;
+}
+
+export interface UsageHistory {
+  /** The end of the chart, in seconds since 1970. */
+  now: number;
+  /** The seconds between two points. After a much longer time, nobody was measuring. */
+  step: number;
+  points: UsagePoint[];
+  memory: UsageSummary | null;
+  cpu: UsageSummary | null;
+}
+
+/** What a server used in the last minutes, also before the app opened. */
+export const usageHistory = (server: Server, minutes: number) =>
+  invoke<UsageHistory>("usage_history", { server: server.path, minutes });
+
 export const listBackups = (server: Server) => invoke<Backup[]>("list_backups", { server: server.path });
 
 /** Starts a backup. The state of the server tells how it continues. */

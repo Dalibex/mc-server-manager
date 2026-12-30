@@ -229,8 +229,13 @@
     "limit": "limit: {memory}",
     "now": "now",
     "measuring": "Measuring",
-    "summary": "{title}, last {minutes} min: now {now}, average {average}, highest {highest}",
-    "minutesAgo": "{minutes} min ago"
+    "summary": "{title}, last {time}: now {now}, average {average}, highest {highest}",
+    "title": "Use of the computer",
+    "range": "Time to show",
+    "average": "Average",
+    "highest": "Highest",
+    "ago": "{time} ago",
+    "pastSummary": "{title}, last {time}: average {average}, highest {highest}"
   },
   "game": {
     "title": "Game options",

@@ -15,9 +15,11 @@ use crate::{
     Runtime, Server,
     backup::{self, Backup, Progress, Stage},
     console::{self, ConsoleLines, DockerLog, Log, LogFile, SharedLog},
-    docker::{Container, Docker, DockerUsage},
+    docker::{self, Container, Docker, DockerUsage},
+    history::{History, UsageHistory, UsagePoint},
     java,
     java_download::{self, Release},
+    json_file,
     launch::{self, LaunchOptions},
     options::{self, PlayerLists},
     ping::{self, Players},
@@ -29,6 +31,9 @@ use crate::{
     talk::{SLOW_COMMAND, Talk, WorkError},
 };
 
+/// The pause between two measures while nobody looks at the server.
+const MEASURE_SECONDS: u64 = 4;
+const DOCKER_MEASURE_SECONDS: u64 = 60;
 /// The lines that explain why a server closed.
 const LAST_LINES: usize = 15;
 /// A large modpack needs time to save, so the app waits before it offers to end the process.
@@ -57,6 +62,11 @@ pub struct Manager {
     /// it, so that two starts cannot happen at once. Take it before `servers`, never after.
     monitor: Mutex<Monitor>,
     servers: Mutex<Servers>,
+    /// Keep the lock only for a moment, and take no other one with it.
+    history: Mutex<History>,
+    /// Where the history stays while the app is closed. Only one writes it at a time.
+    usage_file: OnceLock<PathBuf>,
+    saving_usage: Mutex<()>,
 }
 
 /// What the app knows about the servers. Keep the lock only for a moment.
@@ -325,7 +335,87 @@ impl Manager {
                 .collect()
         };
         let found = monitor.check(servers, &ports, &self.docker);
-        lock(&self.servers).describe_all(servers, found)
+        let states = lock(&self.servers).describe_all(servers, found);
+        for (server, state) in servers.iter().zip(&states) {
+            if let Some(usage) = state.usage {
+                self.record(&server.path, Some(usage.memory_mb), usage.cpu_permille);
+            }
+        }
+        states
+    }
+
+    fn record(&self, server: &Path, memory_mb: Option<u32>, cpu_permille: Option<u32>) {
+        let point = UsagePoint {
+            time: seconds_since_1970(),
+            memory_mb,
+            cpu_permille,
+        };
+        lock(&self.history).add(server, point);
+    }
+
+    /// Reads the history of the last time that the app was open.
+    pub fn set_usage_file(&self, file: PathBuf) {
+        *lock(&self.history) = History::load(&file, seconds_since_1970());
+        let _ = self.usage_file.set(file);
+    }
+
+    pub fn save_usage(&self) -> io::Result<()> {
+        let Some(file) = self.usage_file.get() else {
+            return Ok(());
+        };
+        let _saving = lock(&self.saving_usage);
+        // A slow disk must not stop who records a measure
+        let bytes = lock(&self.history).to_bytes()?;
+        json_file::replace(file, bytes)
+    }
+
+    /// What a server used in the last minutes.
+    pub fn usage_history(&self, server: &Server, minutes: u64) -> UsageHistory {
+        lock(&self.history).view(&server.path, seconds_since_1970(), minutes)
+    }
+
+    /// Measures the open servers that nobody has measured for a moment, such as with the window
+    /// minimized or closed. The app calls it every few seconds.
+    pub fn measure(&self) {
+        let servers = lock(&self.servers).list.clone();
+        let now = seconds_since_1970();
+        let is_due = |server: &Server, pause: u64| {
+            let last = lock(&self.history).last_time(&server.path);
+            last.is_none_or(|last| now.abs_diff(last) >= pause)
+        };
+        let is_native = |server: &&Server| server.runtime == Runtime::Native;
+        if servers
+            .iter()
+            .filter(is_native)
+            .any(|server| is_due(server, MEASURE_SECONDS))
+        {
+            let usages = lock(&self.monitor).usages(&servers);
+            for (server, usage) in usages {
+                self.record(&server, Some(usage.memory_mb), usage.cpu_permille);
+            }
+        }
+        // Docker needs a second or two for each container
+        let due: Vec<_> = servers
+            .iter()
+            .filter(|server| {
+                server.runtime == Runtime::Docker && is_due(server, DOCKER_MEASURE_SECONDS)
+            })
+            .collect();
+        if due.is_empty() || !lock(&self.history).is_docker_due(now) {
+            return;
+        }
+        let Ok(containers) = self.docker.containers() else {
+            return;
+        };
+        for server in due {
+            let container = docker::find(&containers, server);
+            let Some(container) = container.filter(|found| found.state == "running") else {
+                continue;
+            };
+            if let Ok(usage) = self.docker.usage(&container.name) {
+                self.record(&server.path, usage.memory_mb, usage.cpu_permille);
+            }
+        }
     }
 
     /// Starts a server, or says what the user has to solve first.
@@ -657,7 +747,9 @@ impl Manager {
             open.and_then(|open| Some(open.container.as_ref()?.name.clone()))
         };
         let container = container.ok_or(io::ErrorKind::NotFound)?;
-        self.docker.usage(&container).map_err(io::Error::other)
+        let usage = self.docker.usage(&container).map_err(io::Error::other)?;
+        self.record(&server.path, usage.memory_mb, usage.cpu_permille);
+        Ok(usage)
     }
 
     /// The backups in the folder of a server, with the newest one first.
@@ -1625,6 +1717,38 @@ mod tests {
     }
 
     #[test]
+    fn measures_a_server_that_nobody_looks_at() {
+        let world = World::new();
+        let server = &world.servers[0];
+        let folder = tempfile::tempdir().unwrap();
+        let file = folder.path().join("usage.json");
+        let manager = Manager::default();
+        manager.set_usage_file(file.clone());
+        // The app has not looked for the servers yet
+        manager.measure();
+        world.spawn(&manager, world.port);
+        lock(&manager.servers).list = world.servers.clone();
+        manager.measure();
+        let history = manager.usage_history(server, 10);
+        assert_eq!(history.points.len(), 1);
+        assert!(history.memory.unwrap().highest > 0);
+        // It was measured a moment ago
+        manager.measure();
+        assert_eq!(manager.usage_history(server, 10).points.len(), 1);
+        assert!(
+            manager
+                .usage_history(&world.servers[1], 10)
+                .points
+                .is_empty()
+        );
+
+        manager.save_usage().unwrap();
+        let next = Manager::default();
+        next.set_usage_file(file);
+        assert_eq!(next.usage_history(server, 60).memory, history.memory);
+    }
+
+    #[test]
     fn says_why_a_server_closed_by_itself() {
         let world = World::new();
         let manager = Manager::default();
@@ -2323,9 +2447,9 @@ mod tests {
             let docker = Self(folder, server.to_owned());
             docker.answer("");
             #[cfg(windows)]
-            let script = "@echo off\r\nif \"%1\"==\"ps\" (type \"%~dp0ps.txt\" & exit /b 0)\r\n>>\"%~dp0calls.txt\" echo %*\r\nif \"%1\"==\"inspect\" (type \"%~dp0started.txt\" & exit /b 0)\r\nif \"%1\"==\"logs\" echo from docker\r\nif \"%2\"==\"config\" (echo {\"name\":\"mc\"} & exit /b 0)\r\nif \"%3\"==\"rcon-cli\" echo Saved the game\r\nif exist \"%~dp0error.txt\" (type \"%~dp0error.txt\" 1>&2 & exit /b 1)\r\n";
+            let script = "@echo off\r\nif \"%1\"==\"ps\" (type \"%~dp0ps.txt\" & exit /b 0)\r\n>>\"%~dp0calls.txt\" echo %*\r\nif \"%1\"==\"inspect\" (type \"%~dp0started.txt\" & exit /b 0)\r\nif \"%1\"==\"stats\" (type \"%~dp0stats.txt\" & exit /b 0)\r\nif \"%1\"==\"logs\" echo from docker\r\nif \"%2\"==\"config\" (echo {\"name\":\"mc\"} & exit /b 0)\r\nif \"%3\"==\"rcon-cli\" echo Saved the game\r\nif exist \"%~dp0error.txt\" (type \"%~dp0error.txt\" 1>&2 & exit /b 1)\r\n";
             #[cfg(not(windows))]
-            let script = "#!/bin/sh\nhere=$(dirname \"$0\")\nif [ \"$1\" = ps ]; then cat \"$here/ps.txt\"; exit 0; fi\necho \"$*\" >> \"$here/calls.txt\"\nif [ \"$1\" = inspect ]; then cat \"$here/started.txt\"; exit 0; fi\nif [ \"$1\" = logs ]; then echo from docker; fi\nif [ \"$2\" = config ]; then echo '{\"name\":\"mc\"}'; exit 0; fi\nif [ \"$3\" = rcon-cli ]; then echo Saved the game; fi\nif [ -f \"$here/error.txt\" ]; then cat \"$here/error.txt\" >&2; exit 1; fi\n";
+            let script = "#!/bin/sh\nhere=$(dirname \"$0\")\nif [ \"$1\" = ps ]; then cat \"$here/ps.txt\"; exit 0; fi\necho \"$*\" >> \"$here/calls.txt\"\nif [ \"$1\" = inspect ]; then cat \"$here/started.txt\"; exit 0; fi\nif [ \"$1\" = stats ]; then cat \"$here/stats.txt\"; exit 0; fi\nif [ \"$1\" = logs ]; then echo from docker; fi\nif [ \"$2\" = config ]; then echo '{\"name\":\"mc\"}'; exit 0; fi\nif [ \"$3\" = rcon-cli ]; then echo Saved the game; fi\nif [ -f \"$here/error.txt\" ]; then cat \"$here/error.txt\" >&2; exit 1; fi\n";
             fs::write(docker.program(), script).unwrap();
             #[cfg(unix)]
             {
@@ -2436,6 +2560,15 @@ mod tests {
         assert_eq!(start().unwrap(), Some(StartProblem::AlreadyRunning));
         // Docker keeps it open without the app
         assert!(!manager.needs_app().is_some());
+
+        // The window is closed, and the app measures the container once a minute
+        fs::write(docker.0.path().join("stats.txt"), "50.00%\t1.5GiB / 4GiB\n").unwrap();
+        manager.measure();
+        manager.measure();
+        let history = manager.usage_history(server, 10);
+        assert_eq!(history.points.len(), 1);
+        assert_eq!(history.memory.unwrap().average, 1536);
+        assert_eq!(docker.calls().matches("stats ").count(), 1);
 
         until(|| lock(&manager.servers).jobs.is_empty());
         let console = |id, number| manager.console(server, id, number).unwrap();

@@ -48,7 +48,12 @@ A server without Docker that has `enable-status=false` never answers, so the app
 
 ## Use of the computer
 
-The app draws the CPU and the memory of a server in the last 10 minutes. The history lives in the window: it starts again when the server or the app does, and it has a gap for the time that the window was minimized.
+The app draws the CPU and the memory of a server in the last 10 minutes, the last hour or the last day, with the average and the highest value.
+
+- **The core measures while the app is open**, also with the window minimized or closed. A server without Docker is measured every 5 seconds, which takes about 12 ms of one processor, and a container every minute. A server on the screen is measured more often.
+- **The app keeps one line for each minute of the last day** in `usage.json`, in its own folder. It writes the file every 5 minutes and when it closes. A damaged file only loses the history.
+- **Nothing measures while the app is closed.** That time is a gap in the chart. A separate service only for this would not be worth it.
+- **Every minute counts the same in the average**, although the app measures more often while somebody looks.
 
 - **The CPU is a part of the whole computer**, as in the Task Manager of Windows. The system only tells the time that a process has used since it started, so the app compares two checks.
 - **The memory is the one that the system gives to Java.** Java rarely returns it, so a flat line near the limit is normal. The app knows the limit only of the servers that it started and of the containers.
@@ -99,7 +104,7 @@ The log hides the two lines that the game writes for each RCON connection from t
 ## Players
 
 - **The names come from the server.** The connected ones are in the answer to the status request, and the others are in `usercache.json`, which forgets a player after one month. The time of the last visit is the date of the file of the player in the world.
-- **A player can hide from the server lists** with an option of the game. The answer to the status request then says `Anonymous Player`. Only in that case the app runs `list uuids`, at most every 30 seconds, through RCON or Docker. A server that the app started without RCON would write the answer in its console, so the app does not ask it.
+- **A player can hide from the server lists** with an option of the game. The answer to the status request then says `Anonymous Player`. It also leaves out names when there are more than 12 players, or when its option is off. When names are missing, the app runs `list uuids` through RCON or Docker, at most every 30 seconds. A server that the app started without RCON would write the answer in its console, so the app does not ask it.
 - **The skins come from Mojang.** The core asks for them, because the interface cannot reach the internet. We do not use other web services for them, because they would receive the names of the players.
 - **A server without account check invents the identifiers**, so the app looks for the skin by name. It can be the skin of another person with that name, and the app says so.
 

@@ -37,7 +37,6 @@ async function press() {
     class="btn flex items-center justify-center gap-2"
     :class="{ 'text-brand': state === 'done' }"
     :disabled="disabled && state !== 'busy'"
-    :aria-busy="state === 'busy'"
     @click="press"
   >
     <svg viewBox="0 0 16 16" class="size-4 shrink-0" aria-hidden="true">
@@ -62,6 +61,8 @@ async function press() {
         />
       </g>
     </svg>
-    <span role="status">{{ text }}</span>
+    <span>{{ text }}</span>
   </button>
+  <!-- A text inside a button is not read when it changes -->
+  <p role="status" class="sr-only">{{ state === "idle" ? "" : text }}</p>
 </template>
