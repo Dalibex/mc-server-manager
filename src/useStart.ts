@@ -53,6 +53,15 @@ export function useStart({ servers, states, refresh }: Options) {
   const stop = (server: Server) => run(server, () => stopServer(server));
   const kill = (server: Server) => run(server, () => killServer(server));
 
+  /** Stops a server and starts it again when it has closed. */
+  const restart = (server: Server) =>
+    run(server, async () => {
+      const port = states.value.get(server.path)?.port ?? undefined;
+      await stopServer(server);
+      const request = { port: port === server.port ? undefined : port, allowLowMemory: true };
+      waiting.value = { server, request, other: server.path };
+    });
+
   /** Continues with the start that was blocked. */
   function retry(changes: StartRequest = {}) {
     if (blocked.value) void start(blocked.value.server, { ...blocked.value.request, ...changes });
@@ -94,6 +103,7 @@ export function useStart({ servers, states, refresh }: Options) {
     failure: readonly(failure),
     start,
     stop,
+    restart,
     kill,
     retry,
     acceptEulaAndStart,

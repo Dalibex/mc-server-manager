@@ -143,7 +143,7 @@
     "keep": "Backups to keep",
     "automaticText": "Only the time with players counts, while the app is open or next to the clock. The app never deletes manual backups by itself.",
     "empty": "This server has no backups yet.",
-    "total": "{count} backups, {size} in total",
+    "total": "{n} backup, {size} | {n} backups, {size} in total",
     "restore": "Restore",
     "restoreOne": "Restore the backup of {date}",
     "restoreTitle": "Restore this backup?",
@@ -186,5 +186,16 @@
       "automaticBackup": "There is no automatic backup ({time}).",
       "restore": "The backup was not restored ({time})."
     }
+  },
+  "restart": "Restart",
+  "restarting": "It starts again when it has saved and stopped.",
+  "playersInside": "{n} player is inside | {n} players are inside",
+  "playersInsideText": "They will be disconnected. The world is saved first.",
+  "usage": {
+    "players": "Players",
+    "memory": "Memory in use",
+    "time": "Running for",
+    "hours": "{hours} h {minutes} min",
+    "minutes": "{minutes} min"
   }
 }

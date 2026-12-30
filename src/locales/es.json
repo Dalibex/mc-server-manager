@@ -143,7 +143,7 @@
     "keep": "Copias que se conservan",
     "automaticText": "Solo cuenta el tiempo con jugadores dentro y la app abierta, también junto al reloj. Las copias manuales no se borran solas.",
     "empty": "Todavía no hay copias de este server.",
-    "total": "{count} copias, {size} en total",
+    "total": "{n} copia, {size} | {n} copias, {size} en total",
     "restore": "Restaurar",
     "restoreOne": "Restaurar la copia del {date}",
     "restoreTitle": "¿Restaurar esta copia?",
@@ -186,5 +186,16 @@
       "automaticBackup": "La copia automática no se ha hecho ({time}).",
       "restore": "No se ha restaurado la copia ({time})."
     }
+  },
+  "restart": "Reiniciar",
+  "restarting": "Se volverá a encender cuando termine de guardar y se apague.",
+  "playersInside": "Hay {n} jugador dentro | Hay {n} jugadores dentro",
+  "playersInsideText": "Se desconectarán. El mundo se guarda antes.",
+  "usage": {
+    "players": "Jugadores",
+    "memory": "Memoria en uso",
+    "time": "Tiempo encendido",
+    "hours": "{hours} h {minutes} min",
+    "minutes": "{minutes} min"
   }
 }

@@ -61,6 +61,8 @@ pub struct Checked {
     /// The name of the container, if it exists.
     pub container: Option<String>,
     pub players: Option<Players>,
+    /// Without Docker. `Manager::docker_usage` is slower.
+    pub usage: Option<Usage>,
 }
 
 /// Finds out what each server is doing. It remembers which ones were running, because a server
@@ -94,6 +96,7 @@ enum Found {
         door: Option<Door>,
         ready: Ready,
         players: Option<Players>,
+        usage: Option<Usage>,
     },
     Settled(Status),
 }
@@ -147,12 +150,16 @@ impl Monitor {
             .iter()
             .map(|(_, found)| match found {
                 Found::Process {
-                    id, door, players, ..
+                    id,
+                    door,
+                    players,
+                    usage,
+                    ..
                 } => {
                     let port = door.map(|door| door.address.port());
-                    (Some(*id), port, players.clone())
+                    (Some(*id), port, players.clone(), *usage)
                 }
-                Found::Settled(_) => (None, None, None),
+                Found::Settled(_) => (None, None, None, None),
             })
             .collect();
         let container = |server: &Server| {
@@ -163,14 +170,17 @@ impl Monitor {
             .into_iter()
             .zip(processes)
             .zip(servers)
-            .map(|((status, (process, port, players)), server)| Checked {
-                // The answer of a shared port can belong to another server
-                players: players.filter(|_| status == Status::Running),
-                status,
-                process,
-                port,
-                container: container(server),
-            })
+            .map(
+                |((status, (process, port, players, usage)), server)| Checked {
+                    // The answer of a shared port can belong to another server
+                    players: players.filter(|_| status == Status::Running),
+                    status,
+                    process,
+                    port,
+                    container: container(server),
+                    usage,
+                },
+            )
             .collect()
     }
 
@@ -243,9 +253,25 @@ impl Monitor {
     }
 }
 
-/// The number of each Java process and its working folder, if the app can read it.
+#[derive(Debug, Clone, PartialEq, Eq)]
+struct JavaProcess {
+    id: u32,
+    /// The working folder, if the app can read it.
+    folder: Option<PathBuf>,
+    usage: Usage,
+}
+
+/// What a server uses of the computer.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Usage {
+    pub memory_mb: u32,
+    /// In seconds since 1970.
+    pub started: u64,
+}
+
 /// `hidden` has the processes that did not show it in the last check.
-fn java_processes(hidden: &mut HashSet<u32>) -> Result<Vec<(u32, Option<PathBuf>)>, Status> {
+fn java_processes(hidden: &mut HashSet<u32>) -> Result<Vec<JavaProcess>, Status> {
     let mut system =
         System::new().map_err(|error| Status::Unknown(Reason::Other(error.to_string())))?;
     let names = ProcessRefreshKind::nothing().without_tasks();
@@ -260,7 +286,7 @@ fn java_processes(hidden: &mut HashSet<u32>) -> Result<Vec<(u32, Option<PathBuf>
     let mut attempts = 0;
     loop {
         // Only for Java, because the folder needs access to the memory of the process on Windows
-        let folders = names.with_cwd(UpdateKind::Always);
+        let folders = names.with_cwd(UpdateKind::Always).with_memory();
         system.refresh_processes_specifics(ProcessesToUpdate::Some(&java), true, folders);
         let found: Vec<_> = java
             .iter()
@@ -269,16 +295,23 @@ fn java_processes(hidden: &mut HashSet<u32>) -> Result<Vec<(u32, Option<PathBuf>
                 let process = system.process(*id)?;
                 // On Linux, it stays there without a folder until its parent notices the end
                 let ended = [ProcessStatus::Zombie, ProcessStatus::Dead];
-                let folder = process.cwd().map(Path::to_owned);
-                (!ended.contains(&process.status())).then(|| (id.as_u32(), folder))
+                let memory_mb = u32::try_from(process.memory() >> 20).unwrap_or(u32::MAX);
+                (!ended.contains(&process.status())).then(|| JavaProcess {
+                    id: id.as_u32(),
+                    folder: process.cwd().map(Path::to_owned),
+                    usage: Usage {
+                        memory_mb,
+                        started: process.start_time(),
+                    },
+                })
             })
-            .filter(|(id, folder)| folder.is_some() || !is_in_container(*id))
+            .filter(|java| java.folder.is_some() || !is_in_container(java.id))
             .collect();
-        let without_folder = || found.iter().filter(|(_, folder)| folder.is_none());
+        let without_folder = || found.iter().filter(|java| java.folder.is_none());
         // A process has no folder for a moment while it starts or ends
         attempts += 1;
-        if attempts == 5 || without_folder().all(|(id, _)| hidden.contains(id)) {
-            *hidden = without_folder().map(|(id, _)| *id).collect();
+        if attempts == 5 || without_folder().all(|java| hidden.contains(&java.id)) {
+            *hidden = without_folder().map(|java| java.id).collect();
             return Ok(found);
         }
         thread::sleep(Duration::from_millis(100));
@@ -304,29 +337,30 @@ pub(crate) fn same_folder(one: &Path, other: &Path) -> bool {
 
 fn find_java(
     server: &Server,
-    java: &[(u32, Option<PathBuf>)],
+    java: &[JavaProcess],
     seen: Option<&Seen>,
     port: Option<u16>,
 ) -> Found {
     let is_here = |folder: &PathBuf| same_folder(folder, &server.path);
-    if let Some((id, _)) = java
+    if let Some(java) = java
         .iter()
-        .find(|(_, folder)| folder.as_ref().is_some_and(is_here))
+        .find(|java| java.folder.as_ref().is_some_and(is_here))
     {
         // A running server keeps its port, even if the user changes the file
         let door = seen
-            .filter(|seen| seen.process == *id)
+            .filter(|seen| seen.process == java.id)
             .and_then(|seen| seen.door)
             .unwrap_or_else(|| Door::of(server, port));
         let (ready, players) = door.ask();
         return Found::Process {
-            id: *id,
+            id: java.id,
             door: Some(door),
             ready,
             players,
+            usage: Some(java.usage),
         };
     }
-    Found::Settled(if java.iter().any(|(_, folder)| folder.is_none()) {
+    Found::Settled(if java.iter().any(|java| java.folder.is_none()) {
         Status::Unknown(Reason::HiddenJava)
     } else {
         Status::Stopped(None)
@@ -362,6 +396,7 @@ fn find_container(server: &Server, containers: &[docker::Container]) -> Found {
                 door,
                 ready,
                 players,
+                usage: None,
             }
         }
         "restarting" => Found::Settled(Status::Starting),
@@ -615,13 +650,21 @@ pub(crate) mod tests {
         fs::create_dir(root.path().join("mc")).unwrap();
         fs::write(root.path().join("mc/server.jar"), "").unwrap();
         let server = &scan(root.path()).unwrap()[0];
-        let judge = |java: &[(u32, Option<PathBuf>)]| {
+        let judge = |java: &[JavaProcess]| {
             Monitor::default().settle(vec![(&server.path, find_java(server, java, None, None))])
         };
-        let elsewhere = Some(root.path().to_owned());
-        assert_eq!(judge(&[(7, elsewhere.clone())]), [Status::Stopped(None)]);
+        let java = |id, folder| JavaProcess {
+            id,
+            folder,
+            usage: Usage::default(),
+        };
+        let elsewhere = java(7, Some(root.path().to_owned()));
         assert_eq!(
-            judge(&[(7, elsewhere), (8, None)]),
+            judge(std::slice::from_ref(&elsewhere)),
+            [Status::Stopped(None)]
+        );
+        assert_eq!(
+            judge(&[elsewhere, java(8, None)]),
             [Status::Unknown(Reason::HiddenJava)]
         );
     }
@@ -703,6 +746,7 @@ pub(crate) mod tests {
             door,
             ready,
             players: None,
+            usage: None,
         };
         let found = vec![
             (Path::new("docker"), process(Ready::Healthy)),

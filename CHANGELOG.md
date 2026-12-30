@@ -11,6 +11,7 @@ This file lists the changes that a user of the app can notice. It follows [Keep 
 - Status of each server, updated every 2 seconds: running, starting, stopped or unknown, with the reason.
 - Start and stop of servers, with Docker and without Docker. The app saves the world before a server closes, and shows the last lines of a server that closes by itself.
 - Backups of the world, by hand and automatic, that the app checks in full. A restore saves the current world first.
+- Restart of a server, and its players, memory and running time.
 - Live console of each server, with commands.
 - Choice of the memory, the Java version and more options for Java, for each server.
 - Servers can stay open after the window closes. The app waits next to the clock.

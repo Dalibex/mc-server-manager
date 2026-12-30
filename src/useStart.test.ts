@@ -19,7 +19,7 @@ const server = (name: string): api.Server => ({
 });
 const one = server("one");
 const two = server("two");
-const quiet = { players: null, error: null, work: null, result: null };
+const quiet = { players: null, usage: null, error: null, work: null, result: null };
 const running: api.ServerState = {
   state: "running",
   port: 25565,
@@ -110,4 +110,18 @@ test("shows why it could not stop the other server, and does not wait", async ()
   expect(starting.failure.value).toEqual({ path: two.path, text: "permission denied" });
   expect(starting.waiting.value).toBeNull();
   expect(starting.busy.value).toBe(false);
+});
+
+test("starts a server again after it closes, in the same port", async () => {
+  const { starting, setState } = setUp();
+  await setState({ ...running, port: 25570 });
+  await starting.restart(one);
+  expect(stop).toHaveBeenCalledWith(one);
+  await setState({ ...stopping, port: 25570 });
+  expect(start).not.toHaveBeenCalled();
+  await setState(stopped);
+  expect(start).toHaveBeenCalledExactlyOnceWith(one, [one, two], {
+    port: 25570,
+    allowLowMemory: true,
+  });
 });

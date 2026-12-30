@@ -6,6 +6,8 @@ use std::{
     time::Duration,
 };
 
+use serde::Serialize;
+
 use crate::{
     Server,
     process::output_within,
@@ -83,6 +85,22 @@ impl Docker {
         self.run(None, ["exec", container, "rcon-cli", text], limit)
     }
 
+    /// Docker needs one or two seconds to measure a container.
+    pub fn usage(&self, container: &str) -> Result<DockerUsage, String> {
+        let started = ["inspect", "--format", "{{.State.StartedAt}}", container];
+        let memory = [
+            "stats",
+            "--no-stream",
+            "--format",
+            "{{.MemUsage}}",
+            container,
+        ];
+        Ok(DockerUsage {
+            started: self.run(None, started, SHORT)?,
+            memory_mb: megabytes(&self.run(None, memory, SHORT + SHORT)?),
+        })
+    }
+
     /// The command that writes the console of a container until it stops.
     pub fn logs(&self, container: &str) -> Command {
         let mut command = Command::new(&self.0);
@@ -121,6 +139,30 @@ impl Docker {
             Err(text(&output.stderr))
         }
     }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct DockerUsage {
+    pub memory_mb: Option<u32>,
+    /// A date in the format of Docker, such as 2026-12-30T10:00:00.5Z.
+    pub started: String,
+}
+
+/// Reads the first amount of a text such as `1.5GiB / 7.6GiB`.
+fn megabytes(text: &str) -> Option<u32> {
+    let amount = text.split_whitespace().next()?;
+    let unit = amount.trim_start_matches(|letter: char| letter.is_ascii_digit() || letter == '.');
+    let number: f64 = amount.strip_suffix(unit)?.parse().ok()?;
+    let factor = match unit {
+        "KiB" => 1.0 / 1024.0,
+        "MiB" => 1.0,
+        "GiB" => 1024.0,
+        "TiB" => 1024.0 * 1024.0,
+        _ => return None,
+    };
+    // A number that is too large becomes the largest one
+    Some((number * factor).round() as u32)
 }
 
 /// Finds the container of a server, by its Compose file or by its name.
@@ -222,6 +264,14 @@ mod tests {
         let renamed = ["survival\trunning\tUp 2 hours (healthy)\told-name\tHERE"];
         assert_eq!(find(&renamed, original), up);
         assert_eq!(find(&renamed, copy), None);
+    }
+
+    #[test]
+    fn reads_the_memory_of_a_container() {
+        assert_eq!(megabytes("1.5GiB / 7.6GiB\n"), Some(1536));
+        assert_eq!(megabytes("812.4MiB / 7.6GiB"), Some(812));
+        assert_eq!(megabytes("0B / 0B"), None);
+        assert_eq!(megabytes(""), None);
     }
 
     #[test]
