@@ -1,7 +1,7 @@
 import { expect, test, vi } from "vitest";
 import { effectScope, shallowRef } from "vue";
 import * as api from "./api";
-import { kindOf, useConsole } from "./useConsole";
+import { isNoise, kindOf, toLines, useConsole } from "./useConsole";
 
 vi.mock("@tauri-apps/api/core", () => ({ invoke: vi.fn() }));
 vi.mock("./windowVisible", () => ({ isWindowVisible: async () => true }));
@@ -11,6 +11,32 @@ test("finds the level of a line, not of its text", () => {
   expect(kindOf("[12:00:00] [Worker-1/WARN]: slow")).toBe("warning");
   expect(kindOf("[30dic2026 12:00:00.000] [main/ERROR] [mixin/]: failed")).toBe("error");
   expect(kindOf("> say ERROR")).toBe("command");
+});
+
+test("an error of Java keeps its level in all its lines", () => {
+  const kinds = (texts: string[], before?: "error") =>
+    toLines(texts, 1, 0, before).map(({ kind }) => kind);
+  const error = [
+    "[12:00:00] [main/ERROR]: Failed",
+    "java.lang.IllegalStateException: wrong",
+    "\tat net.minecraft.Recipe.load(Recipe.java:12)",
+    "\t... 12 more",
+    "Caused by: java.io.IOException",
+    "[12:00:01] [main/INFO]: Ready",
+    "java.lang.Error in the chat",
+  ];
+  expect(kinds(error)).toEqual(["error", "error", "error", "error", "error", "normal", "normal"]);
+  // The rest of an error arrives later
+  expect(kinds(["\tat a.b(C.java:1)"], "error")).toEqual(["error"]);
+});
+
+test("the log skips the lines about the RCON of the app", () => {
+  const about = "[12:00:00] [RCON Listener #1/INFO]: Thread RCON Client /127.0.0.1 started";
+  expect(isNoise(about)).toBe(true);
+  expect(isNoise("[12:00:00] [Server thread/INFO]: <Ana> Thread RCON Client /127.0.0.1 started")).toBe(
+    false,
+  );
+  expect(isNoise(about.replace("127.0.0.1", "10.0.0.7"))).toBe(false);
 });
 
 test("adds the new lines, and replaces them when the server or its console changes", async () => {

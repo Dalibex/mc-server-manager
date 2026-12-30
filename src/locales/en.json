@@ -141,7 +141,23 @@
     "readOnly": "Read only: this server was opened outside the app and has no RCON.",
     "toEnd": "Go to the end",
     "error": "The console could not be read",
-    "sendError": "The command could not be sent"
+    "sendError": "The command could not be sent",
+    "log": "Server log",
+    "commands": "Your commands",
+    "levels": "What to show",
+    "level": {
+      "all": "All",
+      "warning": "Warnings and errors",
+      "error": "Only errors"
+    },
+    "search": "Search",
+    "noMatch": "No line matches.",
+    "clear": "Clear",
+    "noCommands": "Your commands appear here with their answers.",
+    "waiting": "Waiting for the answer",
+    "noAnswer": "Sent. The server did not answer anything.",
+    "guess": "Taken from the log. With RCON on, each answer arrives on its own.",
+    "lookInLog": "The answer is in the server log."
   },
   "backups": {
     "create": "Back up now",
@@ -288,7 +304,8 @@
     "notFound": "It was not found.",
     "timeout": "The server did not answer in time.",
     "closed": "The server has closed.",
-    "sameProject": "Another folder has the same Docker project name, and Docker would stop its server to start this one. Write another value in `name` in the Compose file of this server."
+    "sameProject": "Another folder has the same Docker project name, and Docker would stop its server to start this one. Write another value in `name` in the Compose file of this server.",
+    "noAnswer": "The command was sent, but the server did not say how it went. Look at the log before you repeat it."
   },
   "stopToChangeFolder": "Stop the servers of the app to change the folder.",
   "javaOptions": {

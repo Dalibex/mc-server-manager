@@ -35,6 +35,14 @@ pub fn get<'a>(text: &'a str, key: &str) -> Option<&'a str> {
         })
 }
 
+/// The folder of the world, inside the folder of the server.
+pub fn world_name(data: &Path) -> String {
+    get(&read(data), "level-name")
+        .map(unescape)
+        .filter(|name| !name.is_empty())
+        .unwrap_or_else(|| "world".to_owned())
+}
+
 /// Decodes a value. The file has codes such as `\u00f1`.
 pub fn unescape(value: &str) -> String {
     let mut units: Vec<u16> = Vec::new();

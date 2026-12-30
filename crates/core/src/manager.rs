@@ -25,7 +25,7 @@ use crate::{
     properties,
     rcon::Rcon,
     status::{Checked, Monitor, Reason, Status, Usage, same_folder},
-    talk::{Talk, WorkError},
+    talk::{SLOW_COMMAND, Talk, WorkError},
 };
 
 /// The lines that explain why a server closed.
@@ -95,6 +95,9 @@ struct Running {
     readers: Vec<JoinHandle<()>>,
     port: u16,
     was_ready: bool,
+    /// Its remote console, if nobody else used the port when it started. The user can edit the
+    /// file later, but the server only reads it once.
+    rcon: Option<Rcon>,
     memory_mb: u32,
 }
 
@@ -102,6 +105,7 @@ struct Running {
 struct Launch {
     command: Command,
     port: u16,
+    rcon: Option<Rcon>,
     memory_mb: u32,
 }
 
@@ -147,6 +151,8 @@ struct Open {
     process: Option<u32>,
     container: Option<Container>,
     control: Control,
+    /// It has a remote console that no other open server shares.
+    has_rcon: bool,
 }
 
 struct Stopping {
@@ -362,6 +368,7 @@ impl Manager {
         let launch = Launch {
             command,
             port: wanted_port(server, request),
+            rcon: free_rcon(server),
             memory_mb: options.memory.mb,
         };
         let mut known = lock(&self.servers);
@@ -511,29 +518,36 @@ impl Manager {
         Ok(file.log.since(id, number))
     }
 
-    /// Sends a command of the user. The answer arrives in the console.
-    pub fn send(&self, server: &Server, command: &str) -> io::Result<()> {
+    /// Sends a command of the user and returns its answer, or nothing if the answer arrives in the
+    /// console, together with the rest of the text.
+    pub fn send(&self, server: &Server, command: &str) -> io::Result<Option<String>> {
         let command = command.trim().trim_start_matches('/');
         if command.is_empty() || command.contains(['\n', '\r']) || command.starts_with('-') {
             return Err(io::ErrorKind::InvalidInput.into());
         }
         if command == "stop" {
-            return self.stop(server);
+            return self.stop(server).map(|()| None);
+        }
+        if let Some(rcon) = self.rcon_of_child(server)
+            && let Some(answer) = rcon.try_run(command, SLOW_COMMAND)?
+        {
+            return Ok(Some(plain(&answer)));
         }
         // The server can need seconds to answer
         let talk = self.talk(server).ok_or(io::ErrorKind::Unsupported)?;
         let answer = talk.run(command)?;
-        if matches!(talk, Talk::Console { .. }) {
-            return Ok(());
-        }
-        let mut known = lock(&self.servers);
-        if let Some(file) = known.log_files.get_mut(&server.path) {
-            file.log.push_command(command, &answer);
-        }
-        if let Some(open) = known.docker_logs.get(&server.path) {
-            console::lock(&open.log).push_command(command, &answer);
-        }
-        Ok(())
+        Ok((!matches!(talk, Talk::Console { .. })).then(|| plain(&answer)))
+    }
+
+    /// The app writes in the console of the servers that it started, but only the remote console
+    /// gives each answer on its own. A copy of the server, outside the list, can have the same port
+    /// and password, so the server itself must say that it opened the port.
+    fn rcon_of_child(&self, server: &Server) -> Option<Rcon> {
+        let known = lock(&self.servers);
+        let child = known.children.get(&server.path)?;
+        let is_alone = known.open.get(&server.path)?.has_rcon;
+        let is_open = console::lock(&child.log).has_opened_rcon;
+        (is_open && is_alone).then(|| child.rcon.clone())?
     }
 
     /// How to send commands to a server, if it is open and the app can.
@@ -739,7 +753,7 @@ impl Manager {
         let minutes = Minutes::of(server);
         self.run_work(server, kind, move |progress| {
             remove_unfinished(&folder);
-            let world = world_name(&data);
+            let world = properties::world_name(&data);
             let mut created = None;
             let mut create = || {
                 let name = backup_name(&folder, prefix);
@@ -781,7 +795,7 @@ impl Manager {
         let folder = backups_folder(server);
         self.run_work(server, WorkKind::Restore, move |progress| {
             backup::recover(&data)?;
-            let world = world_name(&data);
+            let world = properties::world_name(&data);
             // Without a world there is nothing to lose
             if data.join(&world).join("level.dat").is_file() {
                 let name = backup_name(&folder, BEFORE_RESTORE);
@@ -978,11 +992,12 @@ impl Servers {
         consoles: &HashMap<u16, u32>,
     ) -> ServerState {
         let path = &server.path;
-        let has_own_console =
-            || Rcon::of(server).is_some_and(|rcon| consoles.get(&rcon.port()) == Some(&1));
+        let has_rcon = server.runtime == Runtime::Native
+            && found.process.is_some()
+            && Rcon::of(server).is_some_and(|rcon| consoles.get(&rcon.port()) == Some(&1));
         let control = match server.runtime {
             Runtime::Native if self.children.contains_key(path) => Control::Console,
-            Runtime::Native if found.process.is_some() && has_own_console() => Control::Rcon,
+            Runtime::Native if has_rcon => Control::Rcon,
             Runtime::Docker if found.container.is_some() && is_open(&found.status) => {
                 Control::Docker
             }
@@ -999,6 +1014,7 @@ impl Servers {
                 process: found.process,
                 container: found.container.clone(),
                 control,
+                has_rcon,
             };
             self.open.insert(path.clone(), open);
         } else if looks_closed(&found.status) {
@@ -1147,6 +1163,7 @@ impl Servers {
             readers,
             port: launch.port,
             was_ready: false,
+            rcon: launch.rcon,
             memory_mb: launch.memory_mb,
         };
         self.children.insert(folder.to_owned(), running);
@@ -1349,14 +1366,6 @@ fn backups_folder(server: &Server) -> PathBuf {
     server.path.join("backups")
 }
 
-fn world_name(data: &Path) -> String {
-    let text = properties::read(data);
-    properties::get(&text, "level-name")
-        .map(properties::unescape)
-        .filter(|name| !name.is_empty())
-        .unwrap_or_else(|| "world".to_owned())
-}
-
 fn seconds_since_1970() -> u64 {
     let now = SystemTime::now().duration_since(UNIX_EPOCH);
     now.unwrap_or_default().as_secs()
@@ -1399,8 +1408,24 @@ fn date_in_name(seconds: u64) -> String {
 fn world_is_locked(folder: &Path) -> bool {
     const LOCK_VIOLATION: i32 = 33;
     cfg!(windows)
-        && fs::read(folder.join(world_name(folder)).join("session.lock"))
-            .is_err_and(|error| error.raw_os_error() == Some(LOCK_VIOLATION))
+        && fs::read(
+            folder
+                .join(properties::world_name(folder))
+                .join("session.lock"),
+        )
+        .is_err_and(|error| error.raw_os_error() == Some(LOCK_VIOLATION))
+}
+
+/// A server that finds its port in use goes on without a remote console, and the commands for it
+/// would reach the other program. That one can be a copy of the server, with the same password.
+fn free_rcon(server: &Server) -> Option<Rcon> {
+    Rcon::of(server).filter(|rcon| !is_in_use(rcon.port()))
+}
+
+/// The answer of a command, without the codes of the colors.
+fn plain(answer: &str) -> String {
+    let lines: Vec<_> = answer.lines().map(console::without_colors).collect();
+    lines.join("\n")
 }
 
 fn is_in_use(port: u16) -> bool {
@@ -1455,10 +1480,19 @@ mod tests {
             let launch = Launch {
                 command: fake_java(self.programs.path()),
                 port,
+                rcon: free_rcon(&self.servers[0]),
                 memory_mb: 1024,
             };
             let mut known = lock(&manager.servers);
             known.spawn(&self.servers[0].path, launch).unwrap();
+        }
+
+        fn allow_rcon(&self, port: u16) {
+            let text = format!(
+                "server-port={}\nenable-rcon=true\nrcon.port={port}\nrcon.password=secret\n",
+                self.port
+            );
+            fs::write(self.servers[0].path.join("server.properties"), text).unwrap();
         }
 
         fn first(&self, manager: &Manager) -> ServerState {
@@ -1664,6 +1698,74 @@ mod tests {
     }
 
     #[test]
+    fn gives_the_answer_of_a_command_on_its_own_when_the_server_has_rcon() {
+        let world = World::new();
+        let server = &world.servers[0];
+        let address = TcpListener::bind("127.0.0.1:0")
+            .and_then(|listener| listener.local_addr())
+            .unwrap();
+        world.allow_rcon(address.port());
+        let manager = Manager::default();
+        world.spawn(&manager, world.port);
+        let listener = TcpListener::bind(address).unwrap();
+        let lines = || manager.console(server, 0, 0).unwrap().lines;
+        until(|| lines().contains(&"ready".to_owned()));
+        // The remote console opens at the end, so the first command goes the other way
+        assert_eq!(manager.send(server, "early").unwrap(), None);
+        until(|| lines().contains(&"]: command early".to_owned()));
+
+        assert_eq!(manager.send(server, "open rcon").unwrap(), None);
+        until(|| lines().contains(&"[Server thread/INFO]: RCON running on 1".to_owned()));
+        world.first(&manager);
+        let game = thread::spawn(move || {
+            let mut stream = accept(&listener, &mut [0; 4 + 10 + 6]);
+            stream
+                .write_all(b"\x0a\0\0\0\x01\0\0\0\x02\0\0\0\0\0")
+                .unwrap();
+            let mut command = [0; 4 + 10 + 4];
+            stream.read_exact(&mut command).unwrap();
+            assert_eq!(command, *b"\x0e\0\0\0\x01\0\0\0\x02\0\0\0list\0\0");
+            stream
+                .write_all(b"\x17\0\0\0\x01\0\0\0\0\0\0\0\xc2\xa7anobody\x1b[0m\0\0")
+                .unwrap();
+        });
+        let answer = manager.send(server, "list").unwrap();
+        assert_eq!(answer.as_deref(), Some("nobody"));
+        game.join().unwrap();
+        assert!(!lines().iter().any(|line| line.contains("list")));
+
+        // Now nobody listens there, and the command still arrives, only once
+        assert_eq!(manager.send(server, "late").unwrap(), None);
+        until(|| lines().contains(&"]: command late".to_owned()));
+        let late = lines().into_iter().filter(|line| line.contains("late"));
+        assert_eq!(late.count(), 2);
+    }
+
+    #[test]
+    fn a_command_never_reaches_the_program_that_had_the_port_of_rcon() {
+        let world = World::new();
+        let server = &world.servers[0];
+        let address = TcpListener::bind("127.0.0.1:0")
+            .and_then(|listener| listener.local_addr())
+            .unwrap();
+        world.allow_rcon(address.port());
+        let manager = Manager::default();
+        world.spawn(&manager, world.port);
+        // A copy of the server, outside the folder that the user chose, was also starting
+        let copy = TcpListener::bind(address).unwrap();
+        copy.set_nonblocking(true).unwrap();
+        let _answers = Answers::on(&world.listener);
+        until(|| world.first(&manager).status == Status::Running);
+        assert_eq!(manager.send(server, "op Bob").unwrap(), None);
+        let lines = || manager.console(server, 0, 0).unwrap().lines;
+        until(|| lines().contains(&"]: command op Bob".to_owned()));
+        assert!(copy.accept().is_err());
+
+        // Or it had the port before
+        assert!(free_rcon(server).is_none());
+    }
+
+    #[test]
     fn asks_before_a_start_when_a_hidden_process_can_be_the_server() {
         let world = World::new();
         let server = &world.servers[0];
@@ -1828,7 +1930,7 @@ mod tests {
         until(|| text(old.id, old.next).lines.contains(&"ready".to_owned()));
         let before = text(0, 0);
         assert_ne!(before.id, old.id);
-        manager.send(server, "/say hola ñ").unwrap();
+        assert_eq!(manager.send(server, "/say hola ñ").unwrap(), None);
         until(|| {
             let lines = text(before.id, before.next).lines;
             lines == ["> say hola ñ", "]: command say hola ñ"]
@@ -2235,11 +2337,7 @@ mod tests {
         until(|| lock(&manager.servers).jobs.is_empty());
         let console = |id, number| manager.console(server, id, number).unwrap();
         until(|| console(0, 0).lines == ["from docker"]);
-        let first = console(0, 0);
-        manager.send(server, "list all").unwrap();
-        let answer = console(first.id, first.next);
-        // This Docker ends at once, so the app opens the console again
-        assert!(answer.lines.contains(&"> list all".to_owned()) || answer.id != first.id);
+        assert!(manager.send(server, "list all").unwrap().is_some());
 
         manager.stop(server).unwrap();
         manager.close_children();

@@ -20,7 +20,7 @@ use crate::{
 };
 
 /// Some commands of large mods need time.
-const SLOW_COMMAND: Duration = Duration::from_secs(60);
+pub const SLOW_COMMAND: Duration = Duration::from_secs(60);
 /// To write a large world to the disk.
 const SLOW_SAVE: Duration = Duration::from_secs(5 * 60);
 
@@ -74,7 +74,7 @@ impl Talk {
     fn run_within(&self, command: &str, limit: Duration) -> io::Result<String> {
         match self {
             Self::Console { input, log } => {
-                console::lock(log).push_command(command, "");
+                console::lock(log).push(&format!("> {command}"));
                 let mut input = input.lock().unwrap_or_else(PoisonError::into_inner);
                 input.write_all(format!("{command}\n").as_bytes())?;
                 input.flush()?;

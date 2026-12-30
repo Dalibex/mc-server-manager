@@ -76,11 +76,17 @@ With Docker, the app runs `docker compose up --detach` and `docker compose stop`
 
 | Server | Where the text comes from | How a command arrives |
 | --- | --- | --- |
-| Started by the app | Its output | Its input |
+| Started by the app | Its output | RCON if it is on, or its input |
 | Started by another program | `logs/latest.log` | RCON, if it is on |
 | With Docker | `docker logs` | `rcon-cli` inside the container |
 
 The app keeps the last 2000 lines of each console. While the window is minimized it does not ask for them, and it shows them when the window opens again.
+
+The commands of the user and their answers have their own panel. RCON and Docker give each answer on its own. The input of a server does not: its answer arrives in the log, between other lines. The app then takes what the main thread of the game writes in the next 1.5 seconds, and says that it is a guess. If RCON does not let the app in, the command goes through the input, and never through both.
+
+A copy of a server can use the same port and password for its RCON. The app uses the RCON of a server that it started only if the port was free at that moment, and only after the server says in its log that it opened it. A command for one of them does not reach the other.
+
+The log hides the two lines that the game writes for each RCON connection from this computer. A search finds them.
 
 ## Options of the game
 
