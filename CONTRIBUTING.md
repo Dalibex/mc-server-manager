@@ -50,6 +50,20 @@ Worlds and backups belong to the user, so test what happens when something fails
 - The user presses the button twice, or closes the app in the middle.
 - A file is locked, damaged or missing, or its path has spaces or accents.
 
+## Publish a release
+
+Only the maintainer does this.
+
+1. In a pull request, write the new version in `package.json`, `src-tauri/tauri.conf.json` and both `Cargo.toml` files that have one. Move the notes of `CHANGELOG.md` from `[Unreleased]` to that version.
+2. After the merge, push the tag:
+
+   ```sh
+   git tag v0.2.0
+   git push origin v0.2.0
+   ```
+
+3. GitHub builds the installers for Windows and Linux and creates a draft release. Try them and publish the draft.
+
 ## License
 
 You keep the copyright of your contribution, and you agree to publish it under [GPL-3.0](LICENSE).
