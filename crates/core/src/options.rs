@@ -2,9 +2,7 @@
 
 use std::{
     collections::BTreeMap,
-    env,
-    fs::{self, File},
-    io::{self, Read},
+    env, fs, io,
     ops::RangeInclusive,
     path::Path,
     process::{Command, Stdio},
@@ -15,10 +13,6 @@ use serde::Serialize;
 use serde_json::Value;
 
 use crate::properties;
-
-/// The picture of the server in the list of the game.
-const ICON_FILE: &str = "server-icon.png";
-const LARGEST_ICON: u64 = 256 * 1024;
 
 /// What the app checks before it writes an option. With a wrong value, the game goes back to its
 /// own default or does not start.
@@ -193,18 +187,6 @@ pub fn open_file(data: &Path) -> io::Result<()> {
     // On Linux, a program that has ended stays in the list until somebody waits for it
     thread::spawn(move || editor.wait());
     Ok(())
-}
-
-/// The picture of a server, if it has one that the game can show.
-pub fn server_icon(data: &Path) -> io::Result<Option<Vec<u8>>> {
-    let file = match File::open(data.join(ICON_FILE)) {
-        Err(error) if error.kind() == io::ErrorKind::NotFound => return Ok(None),
-        file => file?,
-    };
-    let mut bytes = Vec::new();
-    file.take(LARGEST_ICON + 1).read_to_end(&mut bytes)?;
-    let is_image = bytes.starts_with(b"\x89PNG\r\n\x1a\n") && bytes.len() as u64 <= LARGEST_ICON;
-    Ok(is_image.then_some(bytes))
 }
 
 /// The names in the lists of players. A missing file is an empty list.
@@ -430,18 +412,6 @@ mod tests {
         assert!(is_valid("level-seed", "true", "other") && is_valid("motd", "false", "Hello"));
         assert!(!is_valid("pvp", "true", "other"));
         assert!(is_valid("option-of-a-mod", "", "any text"));
-    }
-
-    #[test]
-    fn reads_only_an_icon_that_the_game_can_show() {
-        let data = tempfile::tempdir().unwrap();
-        let file = data.path().join(ICON_FILE);
-        assert_eq!(server_icon(data.path()).unwrap(), None);
-        fs::write(&file, "text").unwrap();
-        assert_eq!(server_icon(data.path()).unwrap(), None);
-        let icon = b"\x89PNG\r\n\x1a\nrest";
-        fs::write(&file, icon).unwrap();
-        assert_eq!(server_icon(data.path()).unwrap().unwrap(), icon);
     }
 
     #[test]

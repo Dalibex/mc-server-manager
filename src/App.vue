@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, onMounted, ref, watchEffect } from "vue";
+import { computed, onMounted, ref, watch, watchEffect } from "vue";
 import { useI18n } from "vue-i18n";
 import * as api from "./api";
 import { useErrorText } from "./errors";
@@ -8,9 +8,10 @@ import ServerDetails from "./components/ServerDetails.vue";
 import ServerStatus from "./components/ServerStatus.vue";
 import LeaveDialog from "./components/LeaveDialog.vue";
 import AppSettings from "./components/AppSettings.vue";
-import LoaderIcon from "./components/LoaderIcon.vue";
+import ServerIcon from "./components/ServerIcon.vue";
 import RefreshButton from "./components/RefreshButton.vue";
 import StartDialog from "./components/StartDialog.vue";
+import { loadIcons } from "./serverIcons";
 import { useStart } from "./useStart";
 import { useStates } from "./useStates";
 
@@ -21,6 +22,7 @@ const folder = ref<string | null>(null);
 const servers = ref<api.Server[]>([]);
 /** The second half of a restart happens also while the window is minimized. */
 const isWaiting = ref(false);
+watch(servers, loadIcons);
 const { states, refreshStates } = useStates(servers, isWaiting);
 const starting = useStart({ servers, states, refresh: refreshStates });
 const { blocked, busy, waiting, failure } = starting;
@@ -108,7 +110,7 @@ onMounted(() =>
           :aria-current="server === selected ? 'true' : undefined"
           @click="selectedPath = server.path"
         >
-          <LoaderIcon :loader="server.loader" class="size-8" />
+          <ServerIcon :server="server" class="size-8" />
           <span class="min-w-0">
             <span class="block truncate">{{ server.name }}</span>
             <span class="block truncate text-xs text-muted">

@@ -457,7 +457,8 @@
     "timeout": "The server did not answer in time.",
     "closed": "The server has closed.",
     "sameProject": "Another folder has the same Docker project name, and Docker would stop its server to start this one. Write another value in `name` in the Compose file of this server.",
-    "noAnswer": "The command was sent, but the server did not say how it went. Look at the log before you repeat it."
+    "noAnswer": "The command was sent, but the server did not say how it went. Look at the log before you repeat it.",
+    "noFolder": "This server has no folder for its data yet. Start it once first."
   },
   "stopToChangeFolder": "Stop the servers of the app to change the folder.",
   "javaOptions": {
@@ -546,5 +547,20 @@
     "stayInTrayText": "The app goes on measuring the servers and making the automatic backups, and your servers stay open. To close it, use the menu of its icon.",
     "error": "The change could not be saved",
     "close": "Close"
+  },
+  "icon": {
+    "change": "Change the icon",
+    "title": "Icon of {name}",
+    "text": "The same icon appears in this app and in the server list of the game.",
+    "choose": "Choose an image",
+    "remove": "Remove the icon",
+    "ours": "Or one of these:",
+    "gray": "Gray cube",
+    "restart": "The app shows it at once. The game shows it after you restart the server.",
+    "wrongImage": "That file could not be opened as an image. Try a PNG, JPG or WebP file.",
+    "save": "Save",
+    "docker": "With Docker, the ICON option of the Compose file can put another icon when the server starts.",
+    "chosen": "Chosen: {name}",
+    "none": "Without an icon of its own"
   }
 }

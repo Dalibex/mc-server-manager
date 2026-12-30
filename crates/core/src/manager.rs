@@ -1,7 +1,7 @@
 use std::{
     collections::{BTreeMap, HashMap, HashSet},
     fs, io,
-    net::{Ipv4Addr, SocketAddr, TcpListener},
+    net::{IpAddr, Ipv4Addr, Ipv6Addr, TcpListener},
     path::{Path, PathBuf},
     process::{Child, ChildStdin, Command, Stdio},
     sync::{Arc, Mutex, MutexGuard, OnceLock, PoisonError},
@@ -22,7 +22,7 @@ use crate::{
     json_file,
     launch::{self, LaunchOptions},
     options::{self, PlayerLists},
-    ping::{self, Players},
+    ping::Players,
     players::{self, KnownPlayer},
     process::hide_window,
     properties,
@@ -1599,10 +1599,24 @@ fn plain(answer: &str) -> String {
     lines.join("\n")
 }
 
+/// Whether a program of this computer listens in a port. It tries to open the port in each way that
+/// a server can use, because Windows lets two programs share a port with different addresses. To
+/// connect to a free port takes much longer.
 fn is_in_use(port: u16) -> bool {
-    // On Windows, a program can open a port that another one uses only for this computer
-    ping::port_is_open(SocketAddr::from((Ipv4Addr::LOCALHOST, port)))
-        || TcpListener::bind((Ipv4Addr::UNSPECIFIED, port)).is_err()
+    let addresses = [
+        IpAddr::from(Ipv4Addr::LOCALHOST),
+        Ipv4Addr::UNSPECIFIED.into(),
+        Ipv6Addr::UNSPECIFIED.into(),
+    ];
+    addresses.into_iter().any(|address| {
+        TcpListener::bind((address, port))
+            // Another error, such as a computer without IPv6, says nothing about the port. Windows
+            // denies the permission when the other program wants the port only for itself.
+            .is_err_and(|error| {
+                let taken = [io::ErrorKind::AddrInUse, io::ErrorKind::PermissionDenied];
+                taken.contains(&error.kind())
+            })
+    })
 }
 
 #[cfg(test)]
@@ -1727,6 +1741,9 @@ mod tests {
         // The app has not looked for the servers yet
         manager.measure();
         world.spawn(&manager, world.port);
+        // Before that, it has almost no memory yet
+        let lines = || manager.console(server, 0, 0).unwrap().lines;
+        until(|| lines().contains(&"ready".to_owned()));
         lock(&manager.servers).list = world.servers.clone();
         manager.measure();
         let history = manager.usage_history(server, 10);
@@ -1745,7 +1762,8 @@ mod tests {
         manager.save_usage().unwrap();
         let next = Manager::default();
         next.set_usage_file(file);
-        assert_eq!(next.usage_history(server, 60).memory, history.memory);
+        let last = manager.usage_history(server, 60).memory;
+        assert_eq!(next.usage_history(server, 60).memory, last);
     }
 
     #[test]
@@ -2427,6 +2445,21 @@ mod tests {
             percent(Stage::Copying, 100, 100),
         ];
         assert_eq!(seen, [0, 22, 45, 52, 60, 61, 70, 100]);
+    }
+
+    #[test]
+    fn notices_a_port_in_use_at_once() {
+        for address in ["127.0.0.1:0", "0.0.0.0:0", "[::]:0"] {
+            let Ok(listener) = TcpListener::bind(address) else {
+                continue;
+            };
+            let port = listener.local_addr().unwrap().port();
+            assert!(is_in_use(port), "{address}");
+            drop(listener);
+            let start = Instant::now();
+            assert!(!is_in_use(port), "{address}");
+            assert!(start.elapsed() < Duration::from_millis(200));
+        }
     }
 
     #[test]

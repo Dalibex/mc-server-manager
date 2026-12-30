@@ -251,9 +251,17 @@ export const onlinePlayers = (server: Server) =>
 export const playerSkin = (name: string, uuid: string | null) =>
   invoke<ArrayBuffer>("player_skin", { name, uuid });
 
-/** The PNG file of the picture of a server, which is empty if it has none. */
-export const serverIcon = (server: Server) =>
-  invoke<ArrayBuffer>("server_icon", { server: server.path });
+/** The PNG file of the picture of a server, which is empty if it has none. The game shows the one of
+ * the world when the server has none. */
+export const serverIcon = (server: Server, place: "server" | "world") =>
+  invoke<ArrayBuffer>("server_icon", { server: server.path, place });
+
+/** The PNG file must have 64 by 64 pixels. */
+export const saveServerIcon = (server: Server, icon: Uint8Array) =>
+  invoke<void>("save_server_icon", { server: server.path, icon: Array.from(icon) });
+
+export const removeServerIcon = (server: Server) =>
+  invoke<void>("remove_server_icon", { server: server.path });
 
 /** Opens `server.properties` in the text editor of the system. */
 export const openGameOptions = (server: Server) =>

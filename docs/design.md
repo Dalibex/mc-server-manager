@@ -101,6 +101,14 @@ The log hides the two lines that the game writes for each RCON connection from t
 - **The app changes only those lines** and keeps the rest of the file as it is.
 - **The lists of players change through commands** of the running server, because the server finds the identifier of each player.
 
+## Icon of a server
+
+`server-icon.png` is the picture of the server in the list of the game, and the app shows the same one. Without it, both show `icon.png` of the world, which the worlds of a single player have, and then the app shows the type of the server.
+
+- **The interface makes the picture** from the image of the user: it cuts the largest square in the middle and writes a PNG file of 64 by 64, the only size that the game accepts. The core checks the size again before it writes the file.
+- **The app never loses a picture that it did not make**, because the user may have no other copy. It signs its own files with the standard `Software` note of PNG, and copies any other one to `server-icon.old.png`, `server-icon.old-2.png` and so on before it changes the file.
+- **The game reads the file when the server starts**, so the app says that a running server needs a restart.
+
 ## Players
 
 - **The names come from the server.** The connected ones are in the answer to the status request, and the others are in `usercache.json`, which forgets a player after one month. The time of the last visit is the date of the file of the player in the world.

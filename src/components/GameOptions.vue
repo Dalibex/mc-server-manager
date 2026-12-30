@@ -1,9 +1,9 @@
 <script setup lang="ts">
-import { computed, onMounted, ref, shallowRef, useId, watch } from "vue";
+import { computed, ref, shallowRef, useId, watch } from "vue";
 import { useI18n } from "vue-i18n";
-import { serverIcon, type Server, type ServerState } from "../api";
-import { imageOf } from "../faces";
+import type { Server, ServerState } from "../api";
 import { fieldsOf, GROUPS, type Field, type Group } from "../gameFields";
+import { iconOf } from "../serverIcons";
 import { useGameOptions } from "../useGameOptions";
 import GameFile from "./GameFile.vue";
 import GameOptionField from "./GameOptionField.vue";
@@ -38,14 +38,7 @@ watch(
   },
 );
 
-const icon = shallowRef<string | null>(null);
-onMounted(() => {
-  // A server without an icon, or with one that cannot be read, has the neutral picture
-  serverIcon(server).then(
-    (bytes) => (icon.value = imageOf(bytes)),
-    () => undefined,
-  );
-});
+const icon = computed(() => iconOf(server));
 
 const search = shallowRef("");
 const isSearching = computed(() => search.value.trim() !== "");

@@ -457,7 +457,8 @@
     "timeout": "El server no ha contestado a tiempo.",
     "closed": "El server se ha cerrado.",
     "sameProject": "Otra carpeta usa el mismo nombre de proyecto de Docker, y Docker apagaría su server para encender este. Pon otro valor en `name` dentro del archivo Compose de este server.",
-    "noAnswer": "El comando se ha enviado, pero el server no ha dicho cómo ha ido. Mira el registro antes de repetirlo."
+    "noAnswer": "El comando se ha enviado, pero el server no ha dicho cómo ha ido. Mira el registro antes de repetirlo.",
+    "noFolder": "Este server todavía no tiene su carpeta de datos. Enciéndelo una vez primero."
   },
   "stopToChangeFolder": "Apaga los servers de la app para cambiar de carpeta.",
   "javaOptions": {
@@ -546,5 +547,20 @@
     "stayInTrayText": "La app sigue midiendo los servers y haciendo las copias automáticas, y tus servers siguen encendidos. Para cerrarla del todo, usa el menú de su icono.",
     "error": "No se ha podido guardar el cambio",
     "close": "Cerrar"
+  },
+  "icon": {
+    "change": "Cambiar el icono",
+    "title": "Icono de {name}",
+    "text": "El mismo icono sale en esta app y en la lista de servers del juego.",
+    "choose": "Elegir una imagen",
+    "remove": "Quitar el icono",
+    "ours": "O uno de estos:",
+    "gray": "Cubo gris",
+    "restart": "La app lo enseña enseguida. En el juego sale cuando reinicies el server.",
+    "wrongImage": "No se ha podido abrir ese archivo como imagen. Prueba con un PNG, JPG o WebP.",
+    "save": "Guardar",
+    "docker": "Con Docker, la opción ICON del archivo Compose puede poner otro icono cuando el server arranca.",
+    "chosen": "Elegido: {name}",
+    "none": "Sin icono propio"
   }
 }

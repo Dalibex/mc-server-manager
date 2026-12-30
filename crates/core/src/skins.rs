@@ -15,6 +15,8 @@ use std::{
 use serde::Deserialize;
 use ureq::Agent;
 
+use crate::png;
+
 const NAMES: &str = "https://api.minecraftservices.com";
 const PROFILES: &str = "https://sessionserver.mojang.com";
 const TEXTURES: &str = "https://textures.minecraft.net";
@@ -29,8 +31,6 @@ const OFFLINE_PAUSE: Duration = Duration::from_secs(30);
 const FRESH: Duration = Duration::from_secs(24 * 60 * 60);
 const MAX_JSON: u64 = 64 * 1024;
 const MAX_IMAGE: u64 = 64 * 1024;
-/// The signature of a PNG file, and the length and name of the header that comes first.
-const PNG_START: &[u8] = b"\x89PNG\r\n\x1a\n\0\0\0\x0dIHDR";
 
 /// The skins of the players, kept in a folder of this computer.
 pub struct Skins {
@@ -344,10 +344,7 @@ fn texture_name(url: &str) -> Option<&str> {
 
 /// A small PNG of 64x64, or of 64x32 like the old skins.
 fn is_skin(image: &[u8]) -> bool {
-    image.len() as u64 <= MAX_IMAGE
-        && image
-            .strip_prefix(PNG_START)
-            .is_some_and(|header| matches!(header.get(..8), Some([0, 0, 0, 64, 0, 0, 0, 64 | 32])))
+    image.len() as u64 <= MAX_IMAGE && matches!(png::size(image), Some((64, 64 | 32)))
 }
 
 fn too_many_requests() -> io::Error {
@@ -451,7 +448,7 @@ mod tests {
     }
 
     fn png(width: u32, height: u32) -> Vec<u8> {
-        let mut image = PNG_START.to_vec();
+        let mut image = png::START.to_vec();
         image.extend(width.to_be_bytes());
         image.extend(height.to_be_bytes());
         image.extend([8, 6, 0, 0, 0]);
