@@ -10,6 +10,7 @@ const colors = {
   checking: "bg-line",
   running: "bg-brand",
   starting: "bg-warn",
+  stopping: "bg-warn",
   stopped: "bg-danger",
   unknown: "bg-muted",
 };

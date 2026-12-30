@@ -44,17 +44,30 @@ The app never shows a server as stopped when it cannot be sure. A Java process t
 
 A server without Docker that has `enable-status=false` never answers, so the app shows it as running when its port opens. That can happen before the world loads.
 
+## Start and stop
+
+These rules apply to servers without Docker.
+
+- **The app runs Java itself.** It does not use the scripts in the folder, because a script can wait for a key. It takes the file to start from Forge or NeoForge, or a `.jar` file.
+- **The oldest Java that is enough.** Old mods fail with a newer Java. The user can choose another installed version.
+- **The memory of the modpack counts.** The app reads `-Xmx` from `user_jvm_args.txt`, or from a script. The choice of the user wins, and the app does not change those files.
+- **Nothing changes without a request.** The app writes its own `gestor.json` file in a server folder only when the user changes an option there.
+- **One port for each server.** If another server uses the port, the user can stop that one or use another port for this start.
+- **A stop waits for the server to save.** After three minutes, the app offers to end the process, and asks first.
+- **A server from outside the app** can only be stopped through RCON.
+
+The servers are children of the app. When the user closes the window, the app asks what to do with the ones that it started: stop them, or leave them open. In the second case only the window closes, and an icon stays next to the clock. If the app fails, the servers continue, but the app can no longer write in their console.
+
+A version for the terminal, without a window, would need a separate process that keeps the servers. That is not decided.
+
 ## Decisions for the next stages
 
 These points are agreed but not built.
 
-- **A server survives the app.** A small separate process starts each server without Docker, keeps its console and makes its backups. If the app closes or fails, the server continues. When the app opens again, it finds the process.
 - **The app opens no network port.**
-- **Nothing changes without a request.** The app writes its own `gestor.json` file in a server folder only when the user changes something there.
 - **One backup method for all servers.** Backups are `.zip` files that the app reads again in full before it reports success. It does not use the system `tar` command: on Windows, `tar.exe` 3.8.9 crashed on files that some mods create.
 - **A failed backup is visible.** Automatic backups that fail must show a notice, not only a line in a log.
 - **A restore first saves the current world.**
-- **A stop waits for the server to save.** The app does not end a server process by force without asking.
 
 ## Lessons from earlier scripts
 

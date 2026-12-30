@@ -1,0 +1,100 @@
+import { beforeEach, expect, test, vi } from "vitest";
+import { nextTick, shallowRef } from "vue";
+import * as api from "./api";
+import { useStart } from "./useStart";
+
+vi.mock("@tauri-apps/api/core", () => ({ invoke: vi.fn() }));
+
+const server = (name: string): api.Server => ({
+  name,
+  path: `/servers/${name}`,
+  runtime: "native",
+  loader: "vanilla",
+  minecraftVersion: "1.20.1",
+  port: 25565,
+  container: null,
+  service: null,
+  problem: null,
+});
+const one = server("one");
+const two = server("two");
+const running: api.ServerState = { state: "running", port: 25565, control: "console" };
+const stopping: api.ServerState = { ...running, state: "stopping", reason: null };
+const stopped: api.ServerState = { state: "stopped", reason: null, port: null, control: "none" };
+const portInUse: api.StartProblem = {
+  kind: "portInUse",
+  port: 25565,
+  server: one.path,
+  control: "console",
+  freePort: 25566,
+};
+
+const start = vi.spyOn(api, "startServer");
+const stop = vi.spyOn(api, "stopServer");
+
+function setUp() {
+  const states = shallowRef(new Map([[one.path, running]]));
+  const servers = shallowRef([one, two]);
+  const starting = useStart({ servers, states, refresh: () => {} });
+  const setState = async (state: api.ServerState) => {
+    states.value = new Map([[one.path, state]]);
+    await nextTick();
+  };
+  return { starting, setState };
+}
+
+beforeEach(() => {
+  start.mockReset().mockResolvedValue(null);
+  stop.mockReset().mockResolvedValue();
+});
+
+test("waits until the other server closes, and starts once", async () => {
+  const { starting, setState } = setUp();
+  start.mockResolvedValueOnce(portInUse);
+  await starting.start(two);
+  expect(starting.blocked.value?.problem).toEqual(portInUse);
+
+  await starting.stopOtherAndStart();
+  expect(stop).toHaveBeenCalledWith(one);
+  await setState(stopping);
+  expect(start).toHaveBeenCalledTimes(1);
+
+  await setState(stopped);
+  await setState({ ...stopped });
+  expect(start).toHaveBeenCalledTimes(2);
+  expect(start).toHaveBeenLastCalledWith(two, [one, two], {});
+  expect(starting.waiting.value).toBeNull();
+});
+
+test("a cancelled start does not happen when the other server closes", async () => {
+  const { starting, setState } = setUp();
+  start.mockResolvedValueOnce(portInUse);
+  await starting.start(two);
+  await starting.stopOtherAndStart();
+  starting.cancel();
+  await setState(stopped);
+  expect(start).toHaveBeenCalledTimes(1);
+});
+
+test("keeps the earlier choices when it tries again", async () => {
+  const { starting } = setUp();
+  start.mockResolvedValueOnce(portInUse);
+  start.mockResolvedValueOnce({ kind: "lowMemory", neededMb: 2, freeMb: 1 });
+  await starting.start(two);
+  starting.retry({ port: 25566 });
+  await vi.waitFor(() => expect(starting.blocked.value?.problem.kind).toBe("lowMemory"));
+  starting.retry({ allowLowMemory: true });
+  await vi.waitFor(() => expect(start).toHaveBeenCalledTimes(3));
+  expect(start.mock.lastCall?.[2]).toEqual({ port: 25566, allowLowMemory: true });
+});
+
+test("shows why it could not stop the other server, and does not wait", async () => {
+  const { starting } = setUp();
+  start.mockResolvedValueOnce(portInUse);
+  stop.mockRejectedValueOnce("permission denied");
+  await starting.start(two);
+  await starting.stopOtherAndStart();
+  expect(starting.failure.value).toEqual({ path: two.path, text: "permission denied" });
+  expect(starting.waiting.value).toBeNull();
+  expect(starting.busy.value).toBe(false);
+});

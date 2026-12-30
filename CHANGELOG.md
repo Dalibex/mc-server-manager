@@ -9,4 +9,7 @@ This file lists the changes that a user of the app can notice. It follows [Keep 
 - List of the Minecraft servers in a folder, with their type, version and port.
 - Detection of servers with Docker and without Docker.
 - Status of each server, updated every 2 seconds: running, starting, stopped or unknown, with the reason.
+- Start and stop of servers without Docker. The app saves the world before a server closes, and shows the last lines of a server that closes by itself.
+- Choice of the memory, the Java version and more options for Java, for each server.
+- Servers can stay open after the window closes. The app waits next to the clock.
 - Interface in English and Spanish.

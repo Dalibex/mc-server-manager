@@ -4,12 +4,17 @@ import { useI18n } from "vue-i18n";
 import * as api from "./api";
 import ServerDetails from "./components/ServerDetails.vue";
 import ServerStatus from "./components/ServerStatus.vue";
-import { useStatuses } from "./useStatuses";
+import LeaveDialog from "./components/LeaveDialog.vue";
+import StartDialog from "./components/StartDialog.vue";
+import { useStart } from "./useStart";
+import { useStates } from "./useStates";
 
 const { t } = useI18n();
 const folder = ref<string | null>(null);
 const servers = ref<api.Server[]>([]);
-const statuses = useStatuses(servers);
+const { states, refreshStates } = useStates(servers);
+const starting = useStart({ servers, states, refresh: refreshStates });
+const { blocked, busy, waiting, failure } = starting;
 const selectedPath = ref<string | null>(null);
 const loading = ref(true);
 const error = ref<string | null>(null);
@@ -19,6 +24,9 @@ const selected = computed(
     servers.value.find((server) => server.path === selectedPath.value) ??
     servers.value[0],
 );
+
+const nameOf = (path: string) =>
+  servers.value.find((server) => server.path === path)?.name ?? path;
 
 async function run(action: () => Promise<void>) {
   loading.value = true;
@@ -69,7 +77,7 @@ onMounted(() =>
         >
           <span class="block truncate">{{ server.name }}</span>
           <span class="block truncate text-xs text-muted">
-            <ServerStatus class="text-text" :status="statuses.get(server.path)" />
+            <ServerStatus class="text-text" :status="states.get(server.path)" />
             · {{ t(`loader.${server.loader}`) }} {{ server.minecraftVersion }}
           </span>
         </button>
@@ -92,7 +100,14 @@ onMounted(() =>
       <ServerDetails
         v-else-if="selected"
         :server="selected"
-        :status="statuses.get(selected.path)"
+        :state="states.get(selected.path)"
+        :busy="busy"
+        :failure="failure?.path === selected.path ? failure.text : null"
+        :waiting-for="waiting?.server.path === selected.path ? nameOf(waiting.other) : null"
+        @start="starting.start(selected)"
+        @stop="starting.stop(selected)"
+        @kill="starting.kill(selected)"
+        @cancel="starting.cancel"
       />
       <section
         v-else-if="!error || !folder"
@@ -107,5 +122,17 @@ onMounted(() =>
         </button>
       </section>
     </main>
+
+    <StartDialog
+      v-if="blocked"
+      :server="blocked.server"
+      :servers="servers"
+      :problem="blocked.problem"
+      @close="starting.cancel"
+      @retry="starting.retry"
+      @accept-eula="starting.acceptEulaAndStart"
+      @stop-other="starting.stopOtherAndStart"
+    />
+    <LeaveDialog />
   </div>
 </template>

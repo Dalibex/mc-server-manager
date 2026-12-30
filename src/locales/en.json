@@ -19,11 +19,14 @@
     "checking": "Checking",
     "running": "Running",
     "starting": "Starting",
+    "stopping": "Stopping",
     "stopped": "Stopped",
     "unknown": "Unknown"
   },
   "reason": {
     "notResponding": "The server does not respond. It may be stopping, or it may be frozen.",
+    "slowStop": "It has been saving and stopping for more than 3 minutes.",
+    "closed": "The server closed by itself. These are its last lines:",
     "paused": "The container is paused in Docker.",
     "hiddenJava": "A Java program of another user, or one opened as an administrator, may be this server.",
     "brokenFile": "Its Docker Compose file cannot be read.",
@@ -31,7 +34,11 @@
     "dockerStopped": "Docker is not running.",
     "dockerSilent": "Docker does not respond."
   },
-  "runtime": { "label": "Runs", "docker": "With Docker", "native": "Without Docker" },
+  "runtime": {
+    "label": "Runs",
+    "docker": "With Docker",
+    "native": "Without Docker"
+  },
   "loader": {
     "vanilla": "Vanilla",
     "fabric": "Fabric",
@@ -39,5 +46,63 @@
     "neoforge": "NeoForge",
     "paper": "Paper",
     "unknown": "Unknown type"
+  },
+  "cancel": "Cancel",
+  "turnOn": "Start",
+  "turnOff": "Save and stop",
+  "openedOutside": "It was opened outside the app and has no RCON. Stop it from its own window.",
+  "waitingFor": "It starts when {name} has saved and stopped.",
+  "actionFailed": "That did not work",
+  "kill": {
+    "action": "Force it to close",
+    "title": "Force it to close?",
+    "text": "You lose what the server has not saved yet, and the world can be damaged.",
+    "wait": "Keep waiting"
+  },
+  "start": {
+    "title": "Start {name}",
+    "alreadyRunning": "This server is already running.",
+    "maybeRunning": "There is a Java program that the app cannot identify, opened as an administrator or by another user. If it is this server, a second start can damage the world.",
+    "noProgram": "The app cannot find the file that starts the server in its folder.",
+    "noJava": "This server needs Java {version} or newer, and it is not installed.",
+    "noJavaAtAll": "Java is not installed.",
+    "needsEula": "Before you start it, read and accept the license agreement of Minecraft:",
+    "acceptEula": "Accept and start",
+    "portInUse": "{name} already uses port {port}.",
+    "portInUseByProgram": "Another program already uses port {port}.",
+    "cannotStopOther": "The app cannot stop it. Stop it yourself and try again.",
+    "stopOther": "Save and stop the other",
+    "otherPort": "Use port {port}",
+    "lowMemory": "The server can use up to {needed} of memory, and {free} are free now. The computer can become very slow.",
+    "anyway": "Start anyway"
+  },
+  "launch": {
+    "title": "Start options",
+    "nextTime": "The changes apply the next time you start it.",
+    "error": "The options could not be read or saved",
+    "memory": "Maximum memory",
+    "memoryFromFile": "from {file}",
+    "memoryFrom": {
+      "user": "chosen by you",
+      "app": "proposed by the app"
+    },
+    "resetMemory": "Go back to {memory}",
+    "java": "Java",
+    "automatic": "Automatic",
+    "automaticVersion": "Automatic ({version})",
+    "neededJava": "This version of Minecraft needs Java {version} or newer.",
+    "advanced": "Advanced options",
+    "extraArgs": "More options for Java"
+  },
+  "leave": {
+    "title": "A server is running",
+    "text": "If you leave it running, the app stays next to the clock until the server stops.",
+    "keep": "Leave it running",
+    "stop": "Save and stop",
+    "stopping": "Saving and stopping",
+    "stoppingText": "The app closes by itself when it finishes.",
+    "seeServers": "See the servers",
+    "tooltip": "MC Server Manager: a server is running",
+    "open": "Open"
   }
 }

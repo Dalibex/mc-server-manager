@@ -1,10 +1,25 @@
+mod background;
 mod settings;
 
-use std::{path::PathBuf, sync::Mutex};
+use std::{
+    path::PathBuf,
+    sync::{Mutex, MutexGuard, PoisonError},
+};
 
-use mcsm_core::{Monitor, Server, Status};
+use background::Background;
+use mcsm_core::{
+    LaunchOptions, LaunchSettings, Manager, Server, ServerState, StartProblem, StartRequest,
+    json_file,
+};
 use settings::Settings;
-use tauri::{AppHandle, Manager, State};
+use tauri::{AppHandle, Manager as _, RunEvent, State, WindowEvent};
+
+type Shared = Mutex<Manager>;
+
+/// After a failure in another thread, the servers are still there.
+fn lock(manager: &Shared) -> MutexGuard<'_, Manager> {
+    manager.lock().unwrap_or_else(PoisonError::into_inner)
+}
 
 fn settings_file(app: &AppHandle) -> Result<PathBuf, String> {
     let folder = app.path().app_config_dir().map_err(|e| e.to_string())?;
@@ -13,7 +28,7 @@ fn settings_file(app: &AppHandle) -> Result<PathBuf, String> {
 
 #[tauri::command(async)]
 fn load_settings(app: AppHandle) -> Result<Settings, String> {
-    settings::load(&settings_file(&app)?).map_err(|e| e.to_string())
+    json_file::load(&settings_file(&app)?).map_err(|e| e.to_string())
 }
 
 /// Saves the folder only when it can be read, and returns its servers.
@@ -21,9 +36,9 @@ fn load_settings(app: AppHandle) -> Result<Settings, String> {
 fn set_servers_folder(app: AppHandle, folder: PathBuf) -> Result<Vec<Server>, String> {
     let servers = mcsm_core::scan(&folder).map_err(|e| e.to_string())?;
     let file = settings_file(&app)?;
-    let mut settings = settings::load(&file).map_err(|e| e.to_string())?;
+    let mut settings: Settings = json_file::load(&file).map_err(|e| e.to_string())?;
     settings.servers_folder = Some(folder);
-    settings::save(&file, &settings).map_err(|e| e.to_string())?;
+    json_file::save(&file, &settings).map_err(|e| e.to_string())?;
     Ok(servers)
 }
 
@@ -32,34 +47,98 @@ fn list_servers(folder: PathBuf) -> Result<Vec<Server>, String> {
     mcsm_core::scan(&folder).map_err(|e| e.to_string())
 }
 
-/// Returns one status for each server, in the same order.
+/// Returns one state for each server, in the same order.
 #[tauri::command(async)]
-fn server_statuses(
-    monitor: State<'_, Mutex<Monitor>>,
+fn server_states(manager: State<'_, Shared>, servers: Vec<Server>) -> Vec<ServerState> {
+    lock(&manager).check(&servers)
+}
+
+#[tauri::command(async)]
+fn launch_options(server: Server) -> Result<LaunchOptions, String> {
+    mcsm_core::options(&server).map_err(|e| e.to_string())
+}
+
+#[tauri::command(async)]
+fn save_launch_settings(server: Server, settings: LaunchSettings) -> Result<LaunchOptions, String> {
+    mcsm_core::save_settings(&server.path, &settings).map_err(|e| e.to_string())?;
+    launch_options(server)
+}
+
+#[tauri::command(async)]
+fn accept_eula(server: Server) -> Result<(), String> {
+    mcsm_core::accept_eula(&server.path).map_err(|e| e.to_string())
+}
+
+/// Returns what the user has to solve first, or nothing if the server starts.
+#[tauri::command(async)]
+fn start_server(
+    manager: State<'_, Shared>,
+    server: Server,
     servers: Vec<Server>,
-) -> Result<Vec<Status>, String> {
-    let mut monitor = monitor.lock().map_err(|e| e.to_string())?;
-    Ok(monitor.check(&servers))
+    request: StartRequest,
+) -> Result<Option<StartProblem>, String> {
+    lock(&manager)
+        .start(&server, &servers, &request)
+        .map_err(|e| e.to_string())
+}
+
+#[tauri::command(async)]
+fn stop_server(manager: State<'_, Shared>, server: Server) -> Result<(), String> {
+    lock(&manager).stop(&server).map_err(|e| e.to_string())
+}
+
+#[tauri::command(async)]
+fn kill_server(manager: State<'_, Shared>, server: Server) -> Result<(), String> {
+    lock(&manager).kill(&server).map_err(|e| e.to_string())
 }
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     tauri::Builder::default()
+        // It must be the first plugin
+        .plugin(tauri_plugin_single_instance::init(|app, _, _| {
+            background::open_window(app);
+        }))
         .plugin(tauri_plugin_dialog::init())
-        .manage(Mutex::new(Monitor::default()))
+        .manage(Shared::default())
+        .manage(Background::default())
         .invoke_handler(tauri::generate_handler![
             load_settings,
             set_servers_folder,
             list_servers,
-            server_statuses
+            server_states,
+            launch_options,
+            save_launch_settings,
+            accept_eula,
+            start_server,
+            stop_server,
+            kill_server,
+            background::stop_and_exit,
+            background::keep_in_background
         ])
-        .run(tauri::generate_context!())
-        .expect("error while running tauri application");
+        .on_window_event(|window, event| {
+            if let WindowEvent::CloseRequested { api, .. } = event {
+                api.prevent_close();
+                background::ask_before_closing(window.clone());
+            }
+        })
+        .build(tauri::generate_context!())
+        .expect("error while building the application")
+        .run(|app, event| {
+            // Without a code, the reason is that the last window has closed
+            if let RunEvent::ExitRequested {
+                api, code: None, ..
+            } = event
+                && app.state::<Background>().is_active()
+            {
+                api.prevent_exit();
+            }
+        });
 }
 
 #[cfg(test)]
 mod tests {
-    use mcsm_core::{Reason, Status};
+    use mcsm_core::{Control, Reason, ServerState, StartProblem, Status};
     use serde_json::json;
 
     /// `src/api.ts` repeats these shapes by hand.
@@ -82,5 +161,22 @@ mod tests {
         ] {
             assert_eq!(serde_json::to_value(status).unwrap(), shape);
         }
+        let state = ServerState {
+            status: Status::Running,
+            port: Some(25566),
+            control: Control::Console,
+        };
+        assert_eq!(
+            serde_json::to_value(state).unwrap(),
+            json!({ "state": "running", "port": 25566, "control": "console" })
+        );
+        let problem = StartProblem::LowMemory {
+            needed_mb: 2,
+            free_mb: 1,
+        };
+        assert_eq!(
+            serde_json::to_value(problem).unwrap(),
+            json!({ "kind": "lowMemory", "neededMb": 2, "freeMb": 1 })
+        );
     }
 }
