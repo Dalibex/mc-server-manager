@@ -51,6 +51,8 @@
   "turnOn": "Encender",
   "turnOff": "Guardar y apagar",
   "openedOutside": "Se abrió fuera de la app y no tiene RCON. Apágalo desde su ventana.",
+  "wait": "Se está preparando.",
+  "dockerError": "Docker ha dado este error:",
   "waitingFor": "Se encenderá cuando {name} termine de guardar y se apague.",
   "actionFailed": "No se ha podido hacer",
   "kill": {
@@ -64,6 +66,7 @@
     "alreadyRunning": "Este server ya está encendido.",
     "maybeRunning": "Hay un programa Java que la app no puede identificar, abierto como administrador o por otro usuario. Si es este server, encenderlo otra vez puede dañar el mundo.",
     "noProgram": "La app no encuentra en la carpeta el archivo que inicia el server.",
+    "noDocker": "Docker no está en marcha o no está instalado. Ábrelo y vuelve a intentarlo.",
     "noJava": "Este server necesita Java {version} o superior, y no está instalado.",
     "noJavaAtAll": "No hay ningún Java instalado.",
     "needsEula": "Para encenderlo tienes que leer y aceptar el acuerdo de licencia de Minecraft:",

@@ -12,8 +12,13 @@ const asksToKill = shallowRef(false);
 
 const isOff = computed(() => looksClosed(state));
 const canKill = computed(
-  () => state.state === "stopping" && state.reason !== null && state.control === "console",
+  () =>
+    state.state === "stopping" &&
+    state.reason !== null &&
+    (state.control === "console" || state.control === "docker"),
 );
+/** Without a process, there is nothing to stop. The reason of the state explains it. */
+const isKnown = computed(() => state.state !== "unknown" || state.port !== null);
 
 function kill() {
   asksToKill.value = false;
@@ -32,9 +37,11 @@ function kill() {
     >
       {{ t("turnOn") }}
     </button>
-    <p v-else-if="state.control === 'none'" class="text-sm text-muted">{{ t("openedOutside") }}</p>
+    <p v-else-if="state.control === 'none' && isKnown" class="text-sm text-muted">
+      {{ t(state.state === "starting" ? "wait" : "openedOutside") }}
+    </p>
     <button
-      v-else
+      v-else-if="isKnown || state.control !== 'none'"
       type="button"
       class="btn"
       :disabled="busy || state.state === 'stopping'"

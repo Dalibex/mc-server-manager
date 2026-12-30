@@ -35,6 +35,8 @@ const text = computed(() => {
       return t("start.maybeRunning");
     case "noProgram":
       return t("start.noProgram");
+    case "noDocker":
+      return t("start.noDocker");
     case "noJava":
       return problem.needed
         ? t("start.noJava", { version: problem.needed })

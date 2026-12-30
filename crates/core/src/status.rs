@@ -8,7 +8,11 @@ use std::{
 use serde::Serialize;
 use sysinfo::{ProcessRefreshKind, ProcessStatus, ProcessesToUpdate, System, UpdateKind};
 
-use crate::{Runtime, Server, docker, ping, properties};
+use crate::{
+    Runtime, Server,
+    docker::{self, Docker},
+    ping, properties,
+};
 
 /// What a server is doing now.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
@@ -51,6 +55,8 @@ pub struct Checked {
     /// Its number tells one start from the next.
     pub process: Option<u32>,
     pub port: Option<u16>,
+    /// The name of the container, if it exists.
+    pub container: Option<String>,
 }
 
 /// Finds out what each server is doing. It remembers which ones were running, because a server
@@ -97,7 +103,12 @@ enum Ready {
 impl Monitor {
     /// Looks at each server, and returns the results in the same order.
     /// `ports` has the servers that do not use the port in their files.
-    pub fn check(&mut self, servers: &[Server], ports: &HashMap<PathBuf, u16>) -> Vec<Checked> {
+    pub fn check(
+        &mut self,
+        servers: &[Server],
+        ports: &HashMap<PathBuf, u16>,
+        docker: &Docker,
+    ) -> Vec<Checked> {
         let uses = |runtime| servers.iter().any(|server| server.runtime == runtime);
         let java = if uses(Runtime::Native) {
             java_processes()
@@ -105,7 +116,7 @@ impl Monitor {
             Ok(Vec::new())
         };
         let containers = if uses(Runtime::Docker) {
-            docker::containers()
+            docker.containers()
         } else {
             Ok(Vec::new())
         };
@@ -134,13 +145,19 @@ impl Monitor {
                 Found::Settled(_) => (None, None),
             })
             .collect();
+        let container = |server: &Server| {
+            let container = docker::find(containers.as_ref().ok()?, server)?;
+            Some(container.name.clone())
+        };
         self.settle(found)
             .into_iter()
             .zip(processes)
-            .map(|(status, (process, port))| Checked {
+            .zip(servers)
+            .map(|((status, (process, port)), server)| Checked {
                 status,
                 process,
                 port,
+                container: container(server),
             })
             .collect()
     }
@@ -346,8 +363,8 @@ impl Door {
 pub(crate) mod tests {
     use std::{
         fs,
-        io::{Read, Write},
-        net::TcpListener,
+        io::{self, Read, Write},
+        net::{TcpListener, TcpStream},
         path::Path,
         process::{Child, Command, Stdio},
         sync::mpsc,
@@ -415,6 +432,19 @@ pub(crate) mod tests {
     /// Answers like a Minecraft server until it is dropped.
     pub(crate) struct Answers(Option<thread::JoinHandle<()>>, mpsc::Sender<()>);
 
+    fn answer(mut stream: TcpStream) -> io::Result<()> {
+        stream.set_nonblocking(false)?;
+        let mut length = [0];
+        stream.read_exact(&mut length)?;
+        let mut handshake = vec![0; length[0].into()];
+        stream.read_exact(&mut handshake)?;
+        assert_eq!(handshake.last(), Some(&1), "asks for the status");
+        let mut request = [0; 2];
+        stream.read_exact(&mut request)?;
+        assert_eq!(request, [1, 0]);
+        stream.write_all(b"\x04\x00\x02{}")
+    }
+
     impl Answers {
         pub(crate) fn on(listener: &TcpListener) -> Self {
             let listener = listener.try_clone().unwrap();
@@ -422,17 +452,9 @@ pub(crate) mod tests {
             let (stop, stopped) = mpsc::channel();
             let thread = thread::spawn(move || {
                 while stopped.try_recv().is_err() {
-                    if let Ok((mut stream, _)) = listener.accept() {
-                        stream.set_nonblocking(false).unwrap();
-                        let mut length = [0];
-                        stream.read_exact(&mut length).unwrap();
-                        let mut handshake = vec![0; length[0].into()];
-                        stream.read_exact(&mut handshake).unwrap();
-                        assert_eq!(handshake.last(), Some(&1), "asks for the status");
-                        let mut request = [0; 2];
-                        stream.read_exact(&mut request).unwrap();
-                        assert_eq!(request, [1, 0]);
-                        stream.write_all(b"\x04\x00\x02{}").unwrap();
+                    if let Ok((stream, _)) = listener.accept() {
+                        // Another test can look whether this port is free
+                        let _ = answer(stream);
                     }
                     thread::sleep(Duration::from_millis(5));
                 }
@@ -467,7 +489,7 @@ pub(crate) mod tests {
         let servers = scan(root.path()).unwrap();
         let mut monitor = Monitor::default();
         let mut check = || {
-            let found = monitor.check(&servers, &HashMap::new());
+            let found = monitor.check(&servers, &HashMap::new(), &Docker::default());
             <[Status; 2]>::try_from(Vec::from_iter(found.into_iter().map(|found| found.status)))
                 .unwrap()
         };

@@ -28,7 +28,9 @@ const facts = computed(() => [
 const port = computed(() => state?.port ?? server.port);
 const isOn = computed(() => state !== undefined && state.state !== "stopped");
 const reason = computed(() => (state && "reason" in state ? state.reason : null));
-const lastLines = computed(() => (reason.value?.code === "closed" ? reason.value.detail : ""));
+const lastLines = computed(() =>
+  reason.value?.code === "closed" ? reason.value.detail : (state?.error ?? ""),
+);
 const reasonText = computed(() => {
   if (!reason.value) return null;
   return reason.value.code === "other" ? reason.value.detail : t(`reason.${reason.value.code}`);
@@ -47,7 +49,7 @@ const reasonText = computed(() => {
           </p>
         </div>
         <ServerControls
-          v-if="state && server.runtime === 'native' && !waitingFor"
+          v-if="state && !waitingFor"
           :state="state"
           :busy="busy"
           @start="emit('start')"
@@ -62,6 +64,7 @@ const reasonText = computed(() => {
       <p v-if="failure" role="alert" class="break-words text-warn select-text">
         {{ t("actionFailed") }}: {{ failure }}
       </p>
+      <p v-if="state?.error" role="alert" class="text-warn">{{ t("dockerError") }}</p>
       <p v-if="reasonText" class="break-words text-muted select-text">{{ reasonText }}</p>
       <pre
         v-if="lastLines"

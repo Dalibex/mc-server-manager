@@ -1,10 +1,7 @@
 mod background;
 mod settings;
 
-use std::{
-    path::PathBuf,
-    sync::{Mutex, MutexGuard, PoisonError},
-};
+use std::path::PathBuf;
 
 use background::Background;
 use mcsm_core::{
@@ -13,13 +10,6 @@ use mcsm_core::{
 };
 use settings::Settings;
 use tauri::{AppHandle, Manager as _, RunEvent, State, WindowEvent};
-
-type Shared = Mutex<Manager>;
-
-/// After a failure in another thread, the servers are still there.
-fn lock(manager: &Shared) -> MutexGuard<'_, Manager> {
-    manager.lock().unwrap_or_else(PoisonError::into_inner)
-}
 
 fn settings_file(app: &AppHandle) -> Result<PathBuf, String> {
     let folder = app.path().app_config_dir().map_err(|e| e.to_string())?;
@@ -49,8 +39,8 @@ fn list_servers(folder: PathBuf) -> Result<Vec<Server>, String> {
 
 /// Returns one state for each server, in the same order.
 #[tauri::command(async)]
-fn server_states(manager: State<'_, Shared>, servers: Vec<Server>) -> Vec<ServerState> {
-    lock(&manager).check(&servers)
+fn server_states(manager: State<'_, Manager>, servers: Vec<Server>) -> Vec<ServerState> {
+    manager.check(&servers)
 }
 
 #[tauri::command(async)]
@@ -72,24 +62,24 @@ fn accept_eula(server: Server) -> Result<(), String> {
 /// Returns what the user has to solve first, or nothing if the server starts.
 #[tauri::command(async)]
 fn start_server(
-    manager: State<'_, Shared>,
+    manager: State<'_, Manager>,
     server: Server,
     servers: Vec<Server>,
     request: StartRequest,
 ) -> Result<Option<StartProblem>, String> {
-    lock(&manager)
+    manager
         .start(&server, &servers, &request)
         .map_err(|e| e.to_string())
 }
 
 #[tauri::command(async)]
-fn stop_server(manager: State<'_, Shared>, server: Server) -> Result<(), String> {
-    lock(&manager).stop(&server).map_err(|e| e.to_string())
+fn stop_server(manager: State<'_, Manager>, server: Server) -> Result<(), String> {
+    manager.stop(&server).map_err(|e| e.to_string())
 }
 
 #[tauri::command(async)]
-fn kill_server(manager: State<'_, Shared>, server: Server) -> Result<(), String> {
-    lock(&manager).kill(&server).map_err(|e| e.to_string())
+fn kill_server(manager: State<'_, Manager>, server: Server) -> Result<(), String> {
+    manager.kill(&server).map_err(|e| e.to_string())
 }
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
@@ -100,7 +90,7 @@ pub fn run() {
             background::open_window(app);
         }))
         .plugin(tauri_plugin_dialog::init())
-        .manage(Shared::default())
+        .manage(Manager::default())
         .manage(Background::default())
         .invoke_handler(tauri::generate_handler![
             load_settings,
@@ -165,10 +155,11 @@ mod tests {
             status: Status::Running,
             port: Some(25566),
             control: Control::Console,
+            error: None,
         };
         assert_eq!(
             serde_json::to_value(state).unwrap(),
-            json!({ "state": "running", "port": 25566, "control": "console" })
+            json!({ "state": "running", "port": 25566, "control": "console", "error": null })
         );
         let problem = StartProblem::LowMemory {
             needed_mb: 2,

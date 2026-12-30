@@ -19,6 +19,7 @@ export function useStates(servers: Readonly<Ref<Server[]>>) {
         reason: { code: "other", detail: String(error) },
         port: null,
         control: "none",
+        error: null,
       }));
     }
     // The list can change while the answer arrives

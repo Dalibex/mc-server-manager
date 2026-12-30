@@ -51,6 +51,8 @@
   "turnOn": "Start",
   "turnOff": "Save and stop",
   "openedOutside": "It was opened outside the app and has no RCON. Stop it from its own window.",
+  "wait": "It is getting ready.",
+  "dockerError": "Docker gave this error:",
   "waitingFor": "It starts when {name} has saved and stopped.",
   "actionFailed": "That did not work",
   "kill": {
@@ -64,6 +66,7 @@
     "alreadyRunning": "This server is already running.",
     "maybeRunning": "There is a Java program that the app cannot identify, opened as an administrator or by another user. If it is this server, a second start can damage the world.",
     "noProgram": "The app cannot find the file that starts the server in its folder.",
+    "noDocker": "Docker is not running or is not installed. Open it and try again.",
     "noJava": "This server needs Java {version} or newer, and it is not installed.",
     "noJavaAtAll": "Java is not installed.",
     "needsEula": "Before you start it, read and accept the license agreement of Minecraft:",

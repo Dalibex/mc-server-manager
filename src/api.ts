@@ -37,7 +37,9 @@ export type ServerState = Status & {
   /** Where the server answers now. */
   port: number | null;
   /** How the app can stop it. */
-  control: "console" | "rcon" | "none";
+  control: "console" | "rcon" | "docker" | "none";
+  /** What Docker said when the last action failed. */
+  error: string | null;
 };
 
 /** Whether the server has no process that the app can see. */
@@ -82,7 +84,7 @@ export interface StartRequest {
 
 /** What the user has to solve before the server can start. */
 export type StartProblem =
-  | { kind: "alreadyRunning" | "maybeRunning" | "noProgram" | "needsEula" }
+  | { kind: "alreadyRunning" | "maybeRunning" | "noProgram" | "noDocker" | "needsEula" }
   | { kind: "noJava"; needed: number | null }
   | {
       kind: "portInUse";
