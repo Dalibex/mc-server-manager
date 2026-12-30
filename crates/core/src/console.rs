@@ -20,6 +20,8 @@ use crate::process::hide_window;
 
 /// The lines that the app keeps for each server.
 const LINES: usize = 2000;
+/// The game writes it only if nobody else has the port.
+const RCON_IS_OPEN: &str = "RCON running on";
 /// The end of a large log file is enough.
 const FILE_BYTES: u64 = 256 * 1024;
 
@@ -32,6 +34,8 @@ pub struct Log {
     lines: VecDeque<String>,
     /// The number of the first line that is still here.
     first: u64,
+    /// The server said that its remote console is open. That line can be gone after a while.
+    pub has_opened_rcon: bool,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
@@ -56,6 +60,7 @@ impl Default for Log {
             id: NEXT.fetch_add(1, Ordering::Relaxed),
             lines: VecDeque::new(),
             first: 0,
+            has_opened_rcon: false,
         }
     }
 }
@@ -66,15 +71,9 @@ impl Log {
             self.lines.pop_front();
             self.first += 1;
         }
-        self.lines.push_back(without_colors(line));
-    }
-
-    /// Shows a command of the user, and its answer if it does not arrive as another line.
-    pub fn push_command(&mut self, command: &str, answer: &str) {
-        self.push(&format!("> {command}"));
-        for line in answer.lines().filter(|line| !line.trim().is_empty()) {
-            self.push(line);
-        }
+        let line = without_colors(line);
+        self.has_opened_rcon |= message(&line).is_some_and(|text| text.starts_with(RCON_IS_OPEN));
+        self.lines.push_back(line);
     }
 
     pub fn since(&self, id: u64, number: u64) -> ConsoleLines {
@@ -101,10 +100,14 @@ impl Log {
         let skipped = usize::try_from(number.saturating_sub(self.first)).unwrap_or(usize::MAX);
         let mut lines = self.lines.iter().skip(skipped);
         lines.any(|line| {
-            let message = line.split_once("]: ").map(|(_, message)| message);
-            message.is_some_and(|message| messages.iter().any(|one| message.starts_with(one)))
+            message(line).is_some_and(|text| messages.iter().any(|one| text.starts_with(one)))
         })
     }
+}
+
+/// What the server says in a line, without the brackets before it.
+fn message(line: &str) -> Option<&str> {
+    line.split_once("]: ").map(|(_, message)| message)
 }
 
 /// Reads a stream until it ends. A program stops when nobody reads its output.
@@ -225,7 +228,7 @@ impl LogFile {
 }
 
 /// Removes the color codes of a terminal and of the game, and the end of the line.
-fn without_colors(line: &str) -> String {
+pub fn without_colors(line: &str) -> String {
     let mut clean = String::with_capacity(line.len());
     let mut letters = line.trim_end().chars().peekable();
     while let Some(letter) = letters.next() {
@@ -266,7 +269,14 @@ mod tests {
         log.push("\u{1b}[33;1mtwo\u{1b}[m §6gold");
         let all = log.since(0, 0);
         assert_eq!(all.lines, ["one", "two gold"]);
-        log.push_command("list", "There are 0 players\n\n");
+        assert!(!log.has_opened_rcon);
+        log.push("[12:00:00] [Server thread/INFO]: <Ana> ]: RCON running on 0.0.0.0:25575");
+        assert!(!log.has_opened_rcon);
+        log.push("[12:00:00] [Server thread/INFO]: RCON running on 0.0.0.0:25575");
+        assert!(log.has_opened_rcon);
+        let all = log.since(0, 0);
+        log.push("> list");
+        log.push("There are 0 players");
         let new = log.since(all.id, all.next);
         assert_eq!(new.lines, ["> list", "There are 0 players"]);
         assert!(log.since(new.id, new.next).lines.is_empty());

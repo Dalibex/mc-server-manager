@@ -22,6 +22,29 @@ export function kindOf(text: string): ConsoleLine["kind"] {
   return "normal";
 }
 
+/** The game writes two lines for each command that arrives through RCON from this computer. */
+export const isNoise = (text: string) =>
+  /^\[[^\]]*\] \[RCON [^\]]*\].*: Thread RCON Client \/127\.0\.0\.1 (?:started|shutting down)$/.test(text);
+
+/** An error of Java continues in lines without a level: `java.lang...`, `Caused by:`, `at ...`. */
+const CONTINUES = /^(?:\s+at |\s*\.{3} \d+ more|Caused by: |\s+Suppressed: |[\w$.]+(?:Exception|Error)\b)/;
+
+/** `before` is the kind of the line before the first one. */
+export function toLines(
+  texts: readonly string[],
+  console: number | string,
+  first: number,
+  before: ConsoleLine["kind"] = "normal",
+): ConsoleLine[] {
+  let last = before;
+  return texts.map((text, index) => {
+    const isPart = (last === "error" || last === "warning") && CONTINUES.test(text);
+    const kind = isPart ? last : kindOf(text);
+    last = kind;
+    return { key: `${console}-${first + index}`, text, kind };
+  });
+}
+
 /** Follows the console of a server while somebody can see it. */
 export function useConsole(server: () => Server) {
   const lines = shallowRef<readonly ConsoleLine[]>([]);
@@ -41,11 +64,8 @@ export function useConsole(server: () => Server) {
       id = news.id;
       next = news.next;
       if (!isNew && !news.lines.length) return;
-      const added = news.lines.map((text, index) => ({
-        key: `${news.id}-${first + index}`,
-        text,
-        kind: kindOf(text),
-      }));
+      const last = isNew ? undefined : lines.value[lines.value.length - 1];
+      const added = toLines(news.lines, news.id, first, last?.kind);
       lines.value = (isNew ? added : [...lines.value, ...added]).slice(-LIMIT);
     } catch (reason) {
       if (asked.path === server().path) error.value = reason;

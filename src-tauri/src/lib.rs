@@ -295,15 +295,29 @@ fn forget_result(
     Ok(())
 }
 
-#[tauri::command(async)]
-fn send_command(
-    manager: State<'_, Manager>,
-    known: State<'_, Known>,
+/// For what can wait for a long time. The other commands share a few threads, one for each
+/// processor, and the window stops if all of them wait.
+async fn in_background<T: Send + 'static>(
+    task: impl FnOnce() -> Result<T, String> + Send + 'static,
+) -> Result<T, String> {
+    tauri::async_runtime::spawn_blocking(task)
+        .await
+        .map_err(|error| error.to_string())?
+}
+
+/// Returns the answer, or nothing if it arrives in the console.
+#[tauri::command]
+async fn send_command(
+    app: AppHandle,
     server: PathBuf,
     command: String,
-) -> Result<(), String> {
-    let server = known.get(&server)?;
-    manager.send(&server, &command).map_err(explain)
+) -> Result<Option<String>, String> {
+    in_background(move || {
+        let server = app.state::<Known>().get(&server)?;
+        let manager = app.state::<Manager>();
+        manager.send(&server, &command).map_err(explain)
+    })
+    .await
 }
 
 #[tauri::command(async)]

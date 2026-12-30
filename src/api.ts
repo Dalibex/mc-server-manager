@@ -198,9 +198,9 @@ export interface ConsoleLines {
 export const consoleLines = (server: Server, id: number, number: number) =>
   invoke<ConsoleLines>("console_lines", { server: server.path, id, number });
 
-/** Sends a command of the game. The answer arrives in the console. */
+/** Sends a command of the game. Returns its answer, or null if it arrives in the console. */
 export const sendCommand = (server: Server, command: string) =>
-  invoke<void>("send_command", { server: server.path, command });
+  invoke<string | null>("send_command", { server: server.path, command });
 
 /** The options of `server.properties`. Each version of the game has its own ones. */
 export type GameOptions = Partial<Record<string, string>>;
