@@ -12,7 +12,7 @@ use serde_json::Value;
 use crate::{
     Server,
     process::output_within,
-    status::{Reason, Status, same_folder},
+    status::{Reason, Status, processors, same_folder},
 };
 
 /// For a question that Docker answers at once.
@@ -124,16 +124,17 @@ impl Docker {
 
     /// Docker needs one or two seconds to measure a container.
     pub fn usage(&self, container: &str) -> Result<DockerUsage, String> {
-        let memory = [
-            "stats",
-            "--no-stream",
-            "--format",
-            "{{.MemUsage}}",
-            container,
-        ];
+        let format = "{{.CPUPerc}}\t{{.MemUsage}}";
+        let stats = ["stats", "--no-stream", "--format", format, container];
+        let started = self.started(container)?;
+        let stats = self.run(None, stats, SHORT + SHORT)?;
+        let (cpu, memory) = stats.split_once('\t').unwrap_or_default();
+        let (used, limit) = memory.split_once('/').unwrap_or_default();
         Ok(DockerUsage {
-            started: self.started(container)?,
-            memory_mb: megabytes(&self.run(None, memory, SHORT + SHORT)?),
+            started,
+            memory_mb: megabytes(used),
+            memory_limit_mb: megabytes(limit),
+            cpu_permille: permille(cpu, processors()),
         })
     }
 
@@ -181,13 +182,26 @@ impl Docker {
 #[serde(rename_all = "camelCase")]
 pub struct DockerUsage {
     pub memory_mb: Option<u32>,
+    /// What the container can use. Without a limit of its own, all the memory of Docker.
+    pub memory_limit_mb: Option<u32>,
+    /// Thousandths of the whole processor.
+    pub cpu_permille: Option<u32>,
     /// A date in the format of Docker, such as 2026-12-30T10:00:00.5Z.
     pub started: String,
 }
 
-/// Reads the first amount of a text such as `1.5GiB / 7.6GiB`.
+/// Reads a text such as `150.25%`, where 100 % is one of the processors.
+fn permille(text: &str, processors: f64) -> Option<u32> {
+    let percent: f64 = text.trim().strip_suffix('%')?.parse().ok()?;
+    let share = percent * 10.0 / processors;
+    share
+        .is_finite()
+        .then(|| share.round().clamp(0.0, 1000.0) as u32)
+}
+
+/// Reads a text such as `1.5GiB`.
 fn megabytes(text: &str) -> Option<u32> {
-    let amount = text.split_whitespace().next()?;
+    let amount = text.trim();
     let unit = amount.trim_start_matches(|letter: char| letter.is_ascii_digit() || letter == '.');
     let number: f64 = amount.strip_suffix(unit)?.parse().ok()?;
     let factor = match unit {
@@ -305,10 +319,19 @@ mod tests {
 
     #[test]
     fn reads_the_memory_of_a_container() {
-        assert_eq!(megabytes("1.5GiB / 7.6GiB\n"), Some(1536));
-        assert_eq!(megabytes("812.4MiB / 7.6GiB"), Some(812));
-        assert_eq!(megabytes("0B / 0B"), None);
+        assert_eq!(megabytes("1.5GiB "), Some(1536));
+        assert_eq!(megabytes(" 812.4MiB\n"), Some(812));
+        assert_eq!(megabytes("0B"), None);
         assert_eq!(megabytes(""), None);
+    }
+
+    #[test]
+    fn reads_the_processor_of_a_container() {
+        assert_eq!(permille("150.25%", 4.0), Some(376));
+        assert_eq!(permille("0.00%", 4.0), Some(0));
+        // Docker writes this when the container has just stopped
+        assert_eq!(permille("--", 4.0), None);
+        assert_eq!(permille("NaN%", 4.0), None);
     }
 
     #[test]

@@ -40,8 +40,14 @@ export type ServerState = Status & {
   /** How the app can stop it. */
   control: "console" | "rcon" | "docker" | "none";
   players: { online: number; max: number; names: readonly string[] } | null;
-  /** Only without Docker. The start is in seconds since 1970. */
-  usage: { memoryMb: number; started: number } | null;
+  /** Only without Docker. The start is in seconds since 1970, and the processor in thousandths of
+   * the whole one. The limit is only for the servers that the app started. */
+  usage: {
+    memoryMb: number;
+    cpuPermille: number | null;
+    limitMb: number | null;
+    started: number;
+  } | null;
   /** What Docker said when the last action failed. */
   error: string | null;
   /** The backup or the restore in progress. */
@@ -103,11 +109,15 @@ export interface LaunchOptions {
   settings: LaunchSettings;
   installed: Java[];
   java: Java | null;
+  /** The one that the app uses without the choice of the user. */
+  recommendedJava: Java | null;
   neededJava: number | null;
   memory: Memory;
   /** The memory without the choice of the user. */
   defaultMemory: Memory;
   totalMb: number;
+  /** The options for Java in the file of the modpack. */
+  fileArgs: string;
 }
 
 export interface StartRequest {
@@ -210,7 +220,12 @@ export const playerLists = (server: Server) => invoke<PlayerLists>("player_lists
 
 /** What a container uses. Docker needs one or two seconds to measure it. */
 export const dockerUsage = (server: Server) =>
-  invoke<{ memoryMb: number | null; started: string }>("docker_usage", { server: server.path });
+  invoke<{
+    memoryMb: number | null;
+    memoryLimitMb: number | null;
+    cpuPermille: number | null;
+    started: string;
+  }>("docker_usage", { server: server.path });
 
 export const listBackups = (server: Server) => invoke<Backup[]>("list_backups", { server: server.path });
 

@@ -1,60 +1,71 @@
 <script setup lang="ts">
 import { computed, onScopeDispose, shallowRef } from "vue";
 import { useI18n } from "vue-i18n";
-import { dockerUsage, type Server, type ServerState } from "../api";
+import type { ServerState } from "../api";
 import { useGigabytes } from "../gigabytes";
-import { startPolling } from "../polling";
-import { isWindowVisible } from "../windowVisible";
+import { durationText, pointsOf, topOf, type UsageHistory } from "../usage";
+import UsageChart from "./UsageChart.vue";
 
 /** Only for a server that is running. */
-const { server, state } = defineProps<{ server: Server; state: ServerState }>();
-const { t } = useI18n();
+const { state, history } = defineProps<{
+  state: ServerState;
+  history: UsageHistory | undefined;
+}>();
+const { t, n } = useI18n();
 const gigabytes = useGigabytes();
 
 const now = shallowRef(Date.now());
-const container = shallowRef<{ memoryMb: number | null; started: number } | null>(null);
+const timer = setInterval(() => {
+  if (!document.hidden) now.value = Date.now();
+}, 1000);
+onScopeDispose(() => clearInterval(timer));
 
-async function update() {
-  now.value = Date.now();
-  if (server.runtime !== "docker") return;
-  const usage = await dockerUsage(server);
-  container.value = { memoryMb: usage.memoryMb, started: Date.parse(usage.started) };
-}
-
-const polling = startPolling({ task: update, pause: 5000, isVisible: isWindowVisible });
-onScopeDispose(polling.stop);
-
-const memoryMb = computed(() => state.usage?.memoryMb ?? container.value?.memoryMb);
-const minutes = computed(() => {
-  const started = state.usage ? state.usage.started * 1000 : container.value?.started;
-  return started ? Math.max(0, Math.floor((now.value - started) / 60_000)) : null;
+const memory = computed(() => pointsOf(history?.samples ?? [], "memoryMb"));
+const processor = computed(() => pointsOf(history?.samples ?? [], "cpu"));
+const limitMb = computed(() => history?.limitMb ?? null);
+/** Java uses some more memory than its limit, which is only for the game. */
+const memoryTop = computed(() => {
+  const peak = Math.max(1, ...memory.value.map(({ value }) => value));
+  return Math.max(peak, limitMb.value ?? Math.ceil(peak / 1024) * 1024);
 });
-const uptime = computed(() => {
-  if (minutes.value === null) return null;
-  const hours = Math.floor(minutes.value / 60);
-  return hours
-    ? t("usage.hours", { hours, minutes: minutes.value % 60 })
-    : t("usage.minutes", { minutes: minutes.value });
-});
+
+const uptime = computed(() => (history ? durationText(now.value - history.started) : null));
 const names = computed(() => state.players?.names.join(", "));
+const percent = (value: number) => n(value / 100, "percent");
 </script>
 
 <template>
-  <dl class="grid gap-3 sm:grid-cols-3">
-    <div class="rounded-xl bg-raised p-4">
-      <dt class="text-sm text-muted">{{ t("usage.players") }}</dt>
-      <dd class="text-lg font-medium">
-        {{ state.players ? `${state.players.online} / ${state.players.max}` : "–" }}
-      </dd>
-      <dd v-if="names" class="text-sm break-words text-muted">{{ names }}</dd>
+  <div class="grid gap-3">
+    <dl class="grid gap-3 sm:grid-cols-2">
+      <div class="rounded-xl bg-raised p-4">
+        <dt class="text-sm text-muted">{{ t("usage.players") }}</dt>
+        <dd class="text-lg font-medium tabular-nums">
+          {{ state.players ? `${state.players.online} / ${state.players.max}` : "–" }}
+        </dd>
+        <dd v-if="names" class="text-sm break-words text-muted">{{ names }}</dd>
+      </div>
+      <div class="rounded-xl bg-raised p-4">
+        <dt class="text-sm text-muted">{{ t("usage.time") }}</dt>
+        <dd class="text-lg font-medium tabular-nums">{{ uptime ?? "–" }}</dd>
+      </div>
+    </dl>
+    <div class="grid gap-3 sm:grid-cols-2">
+      <UsageChart
+        class="text-chart-processor"
+        :title="t('usage.processor')"
+        :points="processor"
+        :max="topOf(processor)"
+        :note="t('usage.wholeComputer')"
+        :format="percent"
+      />
+      <UsageChart
+        class="text-chart-memory"
+        :title="t('usage.memory')"
+        :points="memory"
+        :max="memoryTop"
+        :note="limitMb ? t('usage.limit', { memory: gigabytes(limitMb) }) : undefined"
+        :format="gigabytes"
+      />
     </div>
-    <div class="rounded-xl bg-raised p-4">
-      <dt class="text-sm text-muted">{{ t("usage.memory") }}</dt>
-      <dd class="text-lg font-medium">{{ memoryMb ? gigabytes(memoryMb) : "–" }}</dd>
-    </div>
-    <div class="rounded-xl bg-raised p-4">
-      <dt class="text-sm text-muted">{{ t("usage.time") }}</dt>
-      <dd class="text-lg font-medium">{{ uptime ?? "–" }}</dd>
-    </div>
-  </dl>
+  </div>
 </template>

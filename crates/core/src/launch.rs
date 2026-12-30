@@ -52,12 +52,16 @@ pub struct LaunchOptions {
     pub settings: LaunchSettings,
     pub installed: Vec<Java>,
     pub java: Option<Java>,
+    /// The one that the app uses without the choice of the user.
+    pub recommended_java: Option<Java>,
     /// The oldest Java that this version of Minecraft accepts, if the app knows it.
     pub needed_java: Option<u32>,
     pub memory: Memory,
     /// The memory without the choice of the user.
     pub default_memory: Memory,
     pub total_mb: u32,
+    /// The options for Java in the file of the modpack. The app uses them too.
+    pub file_args: String,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
@@ -114,11 +118,12 @@ fn choose(
         .minecraft_version
         .as_deref()
         .and_then(java::needed_by);
+    let recommended_java = java::best(&installed, needed_java).cloned();
     let java = installed
         .iter()
         .find(|java| Some(java.major) == settings.java)
-        .or_else(|| java::best(&installed, needed_java))
-        .cloned();
+        .cloned()
+        .or_else(|| recommended_java.clone());
     let default_memory = default_memory(&server.path, total_mb);
     let memory = settings
         .memory_mb
@@ -130,10 +135,12 @@ fn choose(
         settings,
         installed,
         java,
+        recommended_java,
         needed_java,
         memory,
         default_memory,
         total_mb,
+        file_args: file_args(&server.path),
     }
 }
 
@@ -239,6 +246,18 @@ fn find_jar(folder: &Path) -> Option<String> {
             _ => None,
         })
         .cloned()
+}
+
+/// Only Forge and NeoForge read that file.
+fn file_args(folder: &Path) -> String {
+    if !matches!(find_program(folder), Some(Program::ArgsFile(_))) {
+        return String::new();
+    }
+    let bytes = fs::read(folder.join(JVM_ARGS_FILE)).unwrap_or_default();
+    let text = String::from_utf8_lossy(&bytes);
+    let lines = text.lines().map(str::trim);
+    let lines: Vec<_> = lines.filter(|line| !line.starts_with('#')).collect();
+    lines.join(" ").trim().to_owned()
 }
 
 fn default_memory(folder: &Path, total_mb: u32) -> Memory {
@@ -359,6 +378,19 @@ mod tests {
             ("user_jvm_args.txt", "# -Xmx1G\n-Xms8G\n-Xmx8G\n"),
             ("run.bat", "java -Xmx2G"),
         ]);
+        let options = choose(
+            &server,
+            LaunchSettings {
+                java: Some(26),
+                ..Default::default()
+            },
+            vec![java(21), java(26)],
+            32_000,
+        );
+        assert_eq!(options.java, Some(java(26)));
+        assert_eq!(options.recommended_java, Some(java(21)));
+        assert_eq!(options.file_args, "-Xms8G -Xmx8G");
+
         let (memory, arguments) = plan(&server, LaunchSettings::default());
         assert_eq!(memory.mb, 8192);
         assert_eq!(

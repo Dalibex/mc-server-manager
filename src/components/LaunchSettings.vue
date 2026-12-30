@@ -1,10 +1,13 @@
 <script setup lang="ts">
-import { computed, onMounted, shallowRef, useId } from "vue";
+import { computed, onMounted, shallowRef, useId, watch } from "vue";
 import { useI18n } from "vue-i18n";
 import * as api from "../api";
 import { useErrorText } from "../errors";
 import { useGigabytes } from "../gigabytes";
+import { isBroken, type JavaSetup } from "../javaOptions";
 import JavaDownload from "./JavaDownload.vue";
+import JavaOptions from "./JavaOptions.vue";
+import MemoryField from "./MemoryField.vue";
 
 const { server, isOn } = defineProps<{ server: api.Server; isOn: boolean }>();
 const { t } = useI18n();
@@ -16,12 +19,9 @@ const STEP = 512;
 
 const options = shallowRef<api.LaunchOptions | null>(null);
 const error = shallowRef<string | null>(null);
-/** The value of the slider while the user moves it. */
-const movingMb = shallowRef<number | null>(null);
 
-const memoryMb = computed(() => movingMb.value ?? options.value?.memory.mb ?? 0);
 const memorySource = computed(() => {
-  if (!options.value || movingMb.value !== null) return "";
+  if (!options.value) return "";
   const { source } = options.value.memory;
   return source.from === "file"
     ? t("launch.memoryFromFile", { file: source.file })
@@ -32,11 +32,29 @@ const isJavaEnough = computed(() => {
   return Boolean(java) && (java?.major ?? 0) >= (neededJava ?? 0);
 });
 const automaticJava = computed(() => {
-  const { settings, java } = options.value ?? {};
-  return java && !settings?.java
-    ? t("launch.automaticVersion", { version: java.version })
-    : t("launch.automatic");
+  const version = options.value?.recommendedJava?.version;
+  return version ? t("launch.automaticVersion", { version }) : t("launch.automatic");
 });
+const javaSetup = computed<JavaSetup>(() => ({
+  args: options.value?.settings.extraArgs ?? "",
+  fileArgs: options.value?.fileArgs ?? "",
+  java: options.value?.java?.major ?? null,
+}));
+
+/** Another Java can refuse the options that are on. The section opens, because it says why. */
+const isAdvancedOpen = shallowRef(false);
+watch(
+  () => isBroken(javaSetup.value),
+  (broken) => (isAdvancedOpen.value ||= broken),
+);
+
+/** The game does not open with a Java that is too old. */
+function javaText({ major, version }: api.Java) {
+  const { neededJava, recommendedJava } = options.value ?? {};
+  if (major < (neededJava ?? 0)) return t("launch.javaTooOld", { version });
+  if (major === recommendedJava?.major) return t("launch.javaRecommended", { version });
+  return `Java ${version}`;
+}
 
 async function run(action: () => Promise<api.LaunchOptions>) {
   error.value = null;
@@ -45,13 +63,24 @@ async function run(action: () => Promise<api.LaunchOptions>) {
   } catch (reason) {
     error.value = errorText(reason);
   }
-  movingMb.value = null;
 }
 
+/** Each save sends all the settings, so it waits for the one before and starts from its result. */
+let saving = Promise.resolve();
 function save(changes: Partial<api.LaunchSettings>) {
-  if (!options.value) return;
-  const settings = { ...options.value.settings, ...changes };
-  void run(() => api.saveLaunchSettings(server, settings));
+  saving = saving.then(() =>
+    run(() => {
+      const { settings } = options.value ?? {};
+      if (!settings) throw new Error("the settings were not read");
+      return api.saveLaunchSettings(server, { ...settings, ...changes });
+    }),
+  );
+}
+
+function noticeToggle(event: Event) {
+  if (event.currentTarget instanceof HTMLDetailsElement) {
+    isAdvancedOpen.value = event.currentTarget.open;
+  }
 }
 
 const valueOf = (event: Event) =>
@@ -71,23 +100,13 @@ onMounted(load);
 
     <template v-if="options">
       <div class="grid gap-1">
-        <div class="flex flex-wrap items-baseline justify-between gap-x-4">
-          <label :for="`${id}-memory`" class="text-sm text-muted">{{ t("launch.memory") }}</label>
-          <p>
-            <span class="font-medium">{{ gigabytes(memoryMb) }}</span>
-            <span class="ml-2 text-sm text-muted">{{ memorySource }}</span>
-          </p>
-        </div>
-        <input
-          :id="`${id}-memory`"
-          type="range"
+        <MemoryField
+          :mb="options.memory.mb"
           :min="STEP * 2"
           :max="options.totalMb"
           :step="STEP"
-          :value="memoryMb"
-          :aria-valuetext="gigabytes(memoryMb)"
-          @input="movingMb = Number(valueOf($event))"
-          @change="save({ memoryMb: Number(valueOf($event)) })"
+          :source="memorySource"
+          @change="save({ memoryMb: $event })"
         />
         <button
           v-if="options.settings.memoryMb !== null"
@@ -109,7 +128,7 @@ onMounted(load);
         >
           <option value="">{{ automaticJava }}</option>
           <option v-for="java in options.installed" :key="java.major" :value="java.major">
-            Java {{ java.version }}
+            {{ javaText(java) }}
           </option>
         </select>
         <p v-if="options.neededJava" class="text-sm" :class="isJavaEnough ? 'text-muted' : 'text-warn'">
@@ -118,23 +137,11 @@ onMounted(load);
         <JavaDownload v-if="!options.java" :needed="options.neededJava" @installed="load" />
       </div>
 
-      <details>
+      <details :open="isAdvancedOpen" @toggle="noticeToggle">
         <summary class="cursor-pointer text-sm text-muted hover:text-text">
           {{ t("launch.advanced") }}
         </summary>
-        <div class="mt-3 grid gap-1">
-          <label :for="`${id}-args`" class="text-sm text-muted">{{ t("launch.extraArgs") }}</label>
-          <input
-            :id="`${id}-args`"
-            type="text"
-            class="field font-mono text-sm"
-            spellcheck="false"
-            autocomplete="off"
-            placeholder="-XX:+UseZGC"
-            :value="options.settings.extraArgs"
-            @change="save({ extraArgs: valueOf($event).trim() })"
-          />
-        </div>
+        <JavaOptions class="mt-3" :setup="javaSetup" @change="save({ extraArgs: $event })" />
       </details>
     </template>
   </section>

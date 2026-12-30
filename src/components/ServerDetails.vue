@@ -3,6 +3,7 @@ import { computed, shallowRef, useId } from "vue";
 import { useI18n } from "vue-i18n";
 import type { Server, ServerState } from "../api";
 import { useErrorText } from "../errors";
+import type { UsageHistory } from "../usage";
 import GameOptions from "./GameOptions.vue";
 import LaunchSettings from "./LaunchSettings.vue";
 import ServerBackups from "./ServerBackups.vue";
@@ -17,6 +18,8 @@ import TabList from "./TabList.vue";
 const { server, state, busy } = defineProps<{
   server: Server;
   state: ServerState | undefined;
+  /** What it has used of the computer since it started. */
+  history: UsageHistory | undefined;
   /** An action of the user is in progress. */
   busy: boolean;
   /** Why the last action of the user failed. */
@@ -157,8 +160,8 @@ const reasonText = computed(() => {
         <ServerUsage
           v-if="state?.state === 'running'"
           :key="`usage-${server.path}`"
-          :server="server"
           :state="state"
+          :history="history"
         />
         <dl class="grid gap-3 sm:grid-cols-3">
           <div v-for="fact in facts" :key="fact.label" class="rounded-xl bg-raised p-4">

@@ -12,6 +12,9 @@
   --color-on-brand: #0b2a17;
   --color-warn: #ffb547;
   --color-danger: #ff8080;
+  /* The two tell apart without seeing red or green */
+  --color-chart-processor: #3987e5;
+  --color-chart-memory: #d55181;
 }
 
 :root {
@@ -33,6 +36,10 @@ body {
 
 @utility btn {
   @apply rounded-lg bg-line px-4 py-2 font-medium transition-colors hover:bg-line/70 disabled:opacity-60;
+}
+
+@utility chip {
+  @apply rounded-full border border-line px-3 py-1 text-sm text-muted transition-colors hover:border-control hover:text-text disabled:opacity-60 aria-pressed:border-brand aria-pressed:text-text;
 }
 
 @utility btn-brand {

@@ -95,6 +95,14 @@ struct Running {
     readers: Vec<JoinHandle<()>>,
     port: u16,
     was_ready: bool,
+    memory_mb: u32,
+}
+
+/// What the app knows about a server when it starts it.
+struct Launch {
+    command: Command,
+    port: u16,
+    memory_mb: u32,
 }
 
 /// A Docker command that runs in another thread.
@@ -351,9 +359,14 @@ impl Manager {
         backup::recover(&server.path)?;
         let mut command = Command::new(&java.program);
         command.args(arguments);
+        let launch = Launch {
+            command,
+            port: wanted_port(server, request),
+            memory_mb: options.memory.mb,
+        };
         let mut known = lock(&self.servers);
         known.can_start()?;
-        known.spawn(&server.path, command, wanted_port(server, request))?;
+        known.spawn(&server.path, launch)?;
         Ok(None)
     }
 
@@ -1031,7 +1044,10 @@ impl Servers {
             port,
             control,
             players: found.players,
-            usage: found.usage,
+            usage: found.usage.map(|usage| Usage {
+                limit_mb: self.children.get(path).map(|child| child.memory_mb),
+                ..usage
+            }),
             error: self.errors.get(path).cloned(),
             work: self.work.get(path).map(Work::state),
             result: self.results.get(path).cloned(),
@@ -1101,7 +1117,8 @@ impl Servers {
         self.jobs.insert(folder.to_owned(), job);
     }
 
-    fn spawn(&mut self, folder: &Path, mut command: Command, port: u16) -> io::Result<()> {
+    fn spawn(&mut self, folder: &Path, launch: Launch) -> io::Result<()> {
+        let mut command = launch.command;
         hide_window(&mut command);
         #[cfg(unix)]
         {
@@ -1128,8 +1145,9 @@ impl Servers {
             input: Arc::new(Mutex::new(input)),
             log,
             readers,
-            port,
+            port: launch.port,
             was_ready: false,
+            memory_mb: launch.memory_mb,
         };
         self.children.insert(folder.to_owned(), running);
         Ok(())
@@ -1434,10 +1452,13 @@ mod tests {
         }
 
         fn spawn(&self, manager: &Manager, port: u16) {
-            let command = fake_java(self.programs.path());
-            lock(&manager.servers)
-                .spawn(&self.servers[0].path, command, port)
-                .unwrap();
+            let launch = Launch {
+                command: fake_java(self.programs.path()),
+                port,
+                memory_mb: 1024,
+            };
+            let mut known = lock(&manager.servers);
+            known.spawn(&self.servers[0].path, launch).unwrap();
         }
 
         fn first(&self, manager: &Manager) -> ServerState {
@@ -1469,6 +1490,7 @@ mod tests {
         assert_eq!(state.control, Control::Console);
         let usage = state.usage.unwrap();
         assert!(usage.memory_mb > 0);
+        assert_eq!(usage.limit_mb, Some(1024));
         assert!(seconds_since_1970().abs_diff(usage.started) < 60);
         assert!(manager.needs_app().is_some());
 
