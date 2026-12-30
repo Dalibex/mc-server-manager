@@ -12,7 +12,8 @@ This file lists the changes that a user of the app can notice. It follows [Keep 
 - Start and stop of servers, with Docker and without Docker. The app saves the world before a server closes, and shows the last lines of a server that closes by itself.
 - Backups of the world, by hand and automatic, that the app checks in full. A restore saves the current world first.
 - Download of the Java that a server needs, from the Adoptium project.
-- Options of the game.
+- All the options of `server.properties`, except the passwords, with a search and an explanation of the usual ones. A button opens the file in the text editor.
+- Editor for the message of the server, with colors, symbols and a preview.
 - Players of each server, connected or not, with their skins and a search. You can kick them, ban them or make them operators.
 - Whitelist, operators and banned players.
 - Restart of a server, its running time, and charts of its CPU and memory in the last 10 minutes.

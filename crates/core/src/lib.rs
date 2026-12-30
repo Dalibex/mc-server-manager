@@ -35,7 +35,7 @@ pub use manager::{
     Closing, Control, Manager, NeedsApp, ServerState, StartProblem, StartRequest, WorkKind,
     WorkResult, WorkState,
 };
-pub use options::PlayerLists;
+pub use options::{PlayerLists, open_file, server_icon};
 pub use ping::Players;
 pub use players::KnownPlayer;
 pub use skins::Skins;

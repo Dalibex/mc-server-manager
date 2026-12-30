@@ -90,7 +90,8 @@ The log hides the two lines that the game writes for each RCON connection from t
 
 ## Options of the game
 
-- **The app shows a fixed list of options** of `server.properties`, and only the ones that the file has, because each version of the game has different ones. The RCON password never reaches the interface.
+- **The app shows all the options** that `server.properties` has, because each version of the game has different ones. It explains the usual ones and shows the others with their name in the file. Changes that are not saved stay until the app closes. Any option with `password`, `secret` or `token` in its name never reaches the interface.
+- **The text editor of the system opens the file** for the rest. It shows the passwords, so the app warns first.
 - **Only for a closed server without Docker.** A running server writes its file again, and the Docker image creates it from the Compose file.
 - **The app changes only those lines** and keeps the rest of the file as it is.
 - **The lists of players change through commands** of the running server, because the server finds the identifier of each player.

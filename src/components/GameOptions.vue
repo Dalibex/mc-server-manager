@@ -1,160 +1,176 @@
 <script setup lang="ts">
 import { computed, onMounted, ref, shallowRef, useId, watch } from "vue";
 import { useI18n } from "vue-i18n";
-import {
-  changeGameOptions,
-  gameOptions,
-  type GameOptions,
-  type Server,
-  type ServerState,
-} from "../api";
-import { useErrorText } from "../errors";
+import { serverIcon, type Server, type ServerState } from "../api";
+import { imageOf } from "../faces";
+import { fieldsOf, GROUPS, type Field, type Group } from "../gameFields";
+import { useGameOptions } from "../useGameOptions";
+import GameFile from "./GameFile.vue";
+import GameOptionField from "./GameOptionField.vue";
+import MotdEditor from "./MotdEditor.vue";
 
 const { server, state } = defineProps<{ server: Server; state: ServerState | undefined }>();
 const emit = defineEmits<{ changed: [] }>();
 const { t } = useI18n();
-const errorText = useErrorText();
 const id = useId();
-
-const NUMBERS = {
-  "server-port": [1, 65535],
-  "max-players": [1, 10000],
-  "view-distance": [2, 32],
-  "simulation-distance": [2, 32],
-} as const;
-const CHOICES = {
-  difficulty: ["peaceful", "easy", "normal", "hard"],
-  gamemode: ["survival", "creative", "adventure", "spectator"],
-} as const;
-const SWITCHES = ["pvp", "online-mode", "allow-flight", "enable-command-block"] as const;
-
-const saved = shallowRef<GameOptions | null>(null);
-/** What the user has written, before it is saved. */
-const draft = ref<GameOptions>({});
-const error = shallowRef<string | null>(null);
-const isSaved = shallowRef(false);
 
 const isOff = computed(() => state?.state === "stopped");
 const canChange = computed(() => isOff.value && server.runtime === "native" && !state?.work);
-const has = (key: string) => saved.value?.[key] !== undefined;
-const numbers = computed(() =>
-  Object.entries(NUMBERS).flatMap(([key, [min, max]]) => (has(key) ? [{ key, min, max }] : [])),
+const { saved, changes, changeCount, error, isSaved, change, save, discard } = useGameOptions(
+  () => server,
+  () => isOff.value,
 );
-const choices = computed(() =>
-  Object.entries(CHOICES).flatMap(([key, names]) => {
-    if (!has(key)) return [];
-    // Before Minecraft 1.14, the file has the position in the list
-    const isOld = /^\d$/.test(saved.value?.[key] ?? "");
-    const options = names.map((name, index) => ({
-      value: isOld ? String(index) : name,
-      text: t(`game.${key}Names.${name}`),
-    }));
-    return [{ key, options }];
-  }),
-);
-const switches = computed(() => SWITCHES.filter(has));
-const changes = computed(() => {
-  const changed = Object.entries(draft.value).filter(
-    ([key, value]) => saved.value?.[key] !== String(value),
-  );
-  return Object.fromEntries(changed.map(([key, value]) => [key, String(value)]));
+/** While nobody can save, the fields show what the server uses. */
+const valueOf = (key: string) =>
+  (canChange.value ? changes.value[key] : undefined) ?? saved.value?.[key] ?? "";
+
+/** Why the changes have to wait. */
+const waitText = computed(() => {
+  if (state?.work) return t("game.waitForWork");
+  return isOff.value || state?.state === "unknown" ? "" : t("game.stopToSave");
 });
-const hasChanges = computed(() => Object.keys(changes.value).length > 0);
 
-async function load() {
-  saved.value = await gameOptions(server);
-  draft.value = { ...saved.value };
+// The list of servers shows the port
+watch(
+  () => saved.value?.["server-port"],
+  (_, before) => {
+    if (before !== undefined) emit("changed");
+  },
+);
+
+const icon = shallowRef<string | null>(null);
+onMounted(() => {
+  // A server without an icon, or with one that cannot be read, has the neutral picture
+  serverIcon(server).then(
+    (bytes) => (icon.value = imageOf(bytes)),
+    () => undefined,
+  );
+});
+
+const search = shallowRef("");
+const isSearching = computed(() => search.value.trim() !== "");
+const open = ref(new Set<Group>(["basic"]));
+const fields = computed(() => fieldsOf(saved.value ?? {}));
+
+function matches({ key, texts }: Field) {
+  const words = search.value.trim().toLowerCase();
+  const text = texts ? `${t(`game.options.${texts}`)} ${t(`game.options.${texts}-text`)}` : "";
+  return `${key} ${text}`.toLowerCase().includes(words);
 }
 
-async function run(action: () => Promise<void>) {
-  error.value = null;
-  isSaved.value = false;
-  try {
-    await action();
-  } catch (reason) {
-    error.value = errorText(reason);
-  }
+const groups = computed(() =>
+  GROUPS.map((name) => ({
+    name,
+    fields: fields.value.filter((field) => field.group === name && matches(field)),
+  })).filter(({ fields }) => fields.length),
+);
+
+function toggle(group: Group, event: Event) {
+  // While the user searches, every group is open
+  if (isSearching.value || !(event.target instanceof HTMLDetailsElement)) return;
+  if (event.target.open) open.value.add(group);
+  else open.value.delete(group);
 }
-
-const save = () =>
-  run(async () => {
-    await changeGameOptions(server, changes.value);
-    await load();
-    isSaved.value = true;
-    emit("changed");
-  });
-
-onMounted(() => run(load));
-// The server writes its file when it starts
-watch(isOff, () => run(load));
+/** The browser cannot show what is wrong inside a closed group. */
+const showInvalid = (group: Group) => open.value.add(group);
 </script>
 
 <template>
-  <form
-    class="grid gap-4 rounded-xl bg-raised p-4"
-    :aria-labelledby="`${id}-title`"
-    @submit.prevent="save"
-  >
-    <div>
-      <h3 :id="`${id}-title`" class="font-medium">{{ t("game.title") }}</h3>
-      <p v-if="server.runtime === 'docker'" class="text-sm text-muted">{{ t("game.docker") }}</p>
-      <p v-else-if="state?.state === 'unknown'" class="text-sm text-muted">
-        {{ t("game.notSure") }}
+  <form class="grid gap-4" :aria-labelledby="`${id}-title`" @submit.prevent="save">
+    <div class="grid gap-3 rounded-xl bg-raised p-4">
+      <div class="flex flex-wrap items-start justify-between gap-3">
+        <div class="min-w-0 flex-1">
+          <h3 :id="`${id}-title`" class="font-medium">{{ t("game.title") }}</h3>
+          <p v-if="server.runtime === 'docker'" class="text-sm text-muted">{{ t("game.docker") }}</p>
+          <p v-else-if="state?.state === 'unknown'" class="text-sm text-muted">
+            {{ t("game.notSure") }}
+          </p>
+          <p v-else-if="!isOff" class="text-sm text-muted">{{ t("game.stopFirst") }}</p>
+        </div>
+        <GameFile v-if="saved && fields.length" :server="server" :is-off="isOff" />
+      </div>
+      <p v-if="error" role="alert" class="break-words text-warn select-text">
+        {{ t("game.error") }}: {{ error }}
       </p>
-      <p v-else-if="!isOff" class="text-sm text-muted">{{ t("game.stopFirst") }}</p>
+      <p v-if="saved && !fields.length" class="text-muted">{{ t("game.empty") }}</p>
+      <input
+        v-else-if="saved"
+        v-model="search"
+        type="search"
+        class="field"
+        autocomplete="off"
+        spellcheck="false"
+        :aria-label="t('game.search')"
+        :placeholder="t('game.search')"
+        @keydown.enter.prevent
+      />
     </div>
-    <p v-if="error" role="alert" class="break-words text-warn select-text">
-      {{ t("game.error") }}: {{ error }}
-    </p>
-    <p v-if="saved && !Object.keys(saved).length" class="text-muted">{{ t("game.empty") }}</p>
 
-    <fieldset v-else-if="saved" class="grid gap-4" :disabled="!canChange">
-      <div v-if="has('motd')" class="grid gap-1">
-        <label :for="`${id}-motd`" class="text-sm text-muted">{{ t("game.motd") }}</label>
-        <input :id="`${id}-motd`" v-model="draft.motd" type="text" class="field" maxlength="120" />
-      </div>
-      <div class="grid gap-4 sm:grid-cols-2">
-        <div v-for="{ key, min, max } in numbers" :key="key" class="grid gap-1">
-          <label :for="`${id}-${key}`" class="text-sm text-muted">{{ t(`game.${key}`) }}</label>
-          <input
-            :id="`${id}-${key}`"
-            v-model="draft[key]"
-            type="number"
-            class="field"
-            required
-            :min="min"
-            :max="max"
+    <p v-if="search && !groups.length" class="text-sm text-muted">{{ t("game.noMatch") }}</p>
+    <details
+      v-for="group in groups"
+      :key="group.name"
+      class="group rounded-xl bg-raised"
+      :open="isSearching || open.has(group.name)"
+      @toggle="toggle(group.name, $event)"
+      @invalid.capture="showInvalid(group.name)"
+    >
+      <summary
+        class="flex cursor-pointer list-none items-center gap-3 rounded-xl p-4 font-medium hover:bg-line/40"
+      >
+        <svg
+          viewBox="0 0 16 16"
+          class="size-4 shrink-0 text-muted transition-transform group-open:rotate-90"
+          aria-hidden="true"
+        >
+          <path d="M6 3.5 10.5 8 6 12.5" fill="none" stroke="currentColor" stroke-width="2" />
+        </svg>
+        <span class="flex-1">{{ t(`game.groups.${group.name}`) }}</span>
+        <span class="text-sm font-normal text-muted tabular-nums">{{ group.fields.length }}</span>
+      </summary>
+      <fieldset class="grid gap-5 p-4 pt-1" :disabled="!canChange">
+        <p v-if="group.name === 'other'" class="text-sm text-muted">{{ t("game.otherText") }}</p>
+        <template v-for="field in group.fields" :key="field.key">
+          <div v-if="field.control.kind === 'motd'" class="grid gap-1 pl-3.5">
+            <label :for="`${id}-motd`">{{ t("game.options.motd") }}</label>
+            <p class="text-sm text-muted">{{ t("game.options.motd-text") }}</p>
+            <MotdEditor
+              :id="`${id}-motd`"
+              :model-value="valueOf(field.key)"
+              :name="server.name"
+              :players="`0/${valueOf('max-players') || 20}`"
+              :icon="icon"
+              :disabled="!canChange"
+              @update:model-value="change(field.key, $event)"
+            />
+          </div>
+          <GameOptionField
+            v-else
+            :model-value="valueOf(field.key)"
+            :field="field"
+            :is-changed="canChange && changes[field.key] !== undefined"
+            @update:model-value="change(field.key, $event)"
           />
-        </div>
-        <div v-for="{ key, options } in choices" :key="key" class="grid gap-1">
-          <label :for="`${id}-${key}`" class="text-sm text-muted">{{ t(`game.${key}`) }}</label>
-          <select :id="`${id}-${key}`" v-model="draft[key]" class="field">
-            <option v-for="option in options" :key="option.value" :value="option.value">
-              {{ option.text }}
-            </option>
-          </select>
-        </div>
+        </template>
+      </fieldset>
+    </details>
+
+    <p v-if="!canChange && changeCount" role="status" class="flex flex-wrap items-center gap-3 text-warn">
+      {{ t("game.pending", changeCount) }} {{ waitText }}
+      <button type="button" class="btn text-sm text-text" @click="discard">
+        {{ t("game.discard") }}
+      </button>
+    </p>
+    <Transition name="rise">
+      <div
+        v-if="canChange && changeCount"
+        class="sticky bottom-0 flex flex-wrap items-center gap-3 rounded-xl border border-line bg-panel p-3 shadow-lg"
+      >
+        <p class="flex-1 text-sm">{{ t("game.changes", changeCount) }}</p>
+        <button type="button" class="btn" @click="discard">{{ t("game.discard") }}</button>
+        <button type="submit" class="btn btn-brand">{{ t("game.save") }}</button>
       </div>
-      <div v-for="key in switches" :key="key" class="flex items-start gap-3">
-        <input
-          :id="`${id}-${key}`"
-          type="checkbox"
-          class="mt-1 size-4"
-          :checked="draft[key] === 'true'"
-          :aria-describedby="`${id}-${key}-text`"
-          @change="draft[key] = String(($event.target as HTMLInputElement).checked)"
-        />
-        <div>
-          <label :for="`${id}-${key}`">{{ t(`game.${key}`) }}</label>
-          <p :id="`${id}-${key}-text`" class="text-sm text-muted">{{ t(`game.${key}-text`) }}</p>
-        </div>
-      </div>
-      <div v-if="canChange" class="flex flex-wrap items-center gap-3">
-        <button type="submit" class="btn btn-brand" :disabled="!hasChanges">
-          {{ t("game.save") }}
-        </button>
-        <p role="status" class="text-sm text-muted">{{ isSaved ? t("game.saved") : "" }}</p>
-      </div>
-    </fieldset>
+    </Transition>
+    <p role="status" class="text-sm text-muted">{{ isSaved ? t("game.saved") : "" }}</p>
   </form>
 </template>
