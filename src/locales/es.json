@@ -94,10 +94,16 @@
     "resetMemory": "Volver a {memory}",
     "java": "Java",
     "automatic": "Automático",
-    "automaticVersion": "Automático ({version})",
+    "automaticVersion": "Automático: Java {version} (recomendado)",
     "neededJava": "Esta versión de Minecraft necesita Java {version} o superior.",
     "advanced": "Opciones avanzadas",
-    "extraArgs": "Opciones adicionales para Java"
+    "extraArgs": "Opciones adicionales para Java",
+    "memoryHelp": "Escribe una cantidad, como 2048 MB u 8 GB. De {min} a {max}.",
+    "memoryUnknown": "Escribe un número con MB o GB, como 2048 MB u 8 GB.",
+    "memoryLow": "El mínimo es {memory}.",
+    "memoryHigh": "Este PC tiene {memory} en total.",
+    "javaRecommended": "Java {version} · recomendado",
+    "javaTooOld": "Java {version} · demasiado antiguo para este server"
   },
   "leave": {
     "title": {
@@ -199,10 +205,15 @@
   "playersInsideText": "Se desconectarán. El mundo se guarda antes.",
   "usage": {
     "players": "Jugadores",
-    "memory": "Memoria en uso",
+    "memory": "Memoria",
     "time": "Tiempo encendido",
-    "hours": "{hours} h {minutes} min",
-    "minutes": "{minutes} min"
+    "processor": "CPU",
+    "wholeComputer": "de todo el PC",
+    "limit": "límite: {memory}",
+    "now": "ahora",
+    "measuring": "Midiendo",
+    "summary": "{title}, últimos {minutes} min: ahora {now}, media {average}, máximo {highest}",
+    "minutesAgo": "hace {minutes} min"
   },
   "game": {
     "title": "Opciones del juego",
@@ -279,5 +290,38 @@
     "closed": "El server se ha cerrado.",
     "sameProject": "Otra carpeta usa el mismo nombre de proyecto de Docker, y Docker apagaría su server para encender este. Pon otro valor en `name` dentro del archivo Compose de este server."
   },
-  "stopToChangeFolder": "Apaga los servers de la app para cambiar de carpeta."
+  "stopToChangeFolder": "Apaga los servers de la app para cambiar de carpeta.",
+  "javaOptions": {
+    "title": "Guía de opciones",
+    "help": "No necesitas ninguna. Añade una si tienes un problema que resuelve, y prueba el server después de cada cambio.",
+    "add": "Añadir",
+    "remove": "Quitar",
+    "repair": "Arreglar",
+    "show": "Qué escribe",
+    "broken": "Con este Java o este modpack, el server no arrancaría con esta opción.",
+    "inFile": "Tu modpack ya la trae en user_jvm_args.txt.",
+    "otherInFile": "Tu modpack ya elige otro en user_jvm_args.txt ({collector}), y Java no arranca con dos.",
+    "needsJava": "Necesita Java {version} o superior.",
+    "g1": {
+      "title": "G1 ajustado para Minecraft",
+      "text": "Java limpia la memoria más a menudo y con pausas más cortas. Son los valores que recomienda el proyecto Paper.",
+      "when": "Para tirones cortos cada pocos segundos, con cualquier cantidad de memoria."
+    },
+    "zgc": {
+      "title": "ZGC",
+      "text": "Java limpia la memoria mientras el juego sigue, casi sin pausas. Gasta más CPU y más memoria.",
+      "when": "Para modpacks grandes, con 8 GB o más para el server y un procesador con muchos núcleos."
+    },
+    "deduplication": {
+      "title": "Compartir textos repetidos",
+      "text": "Java guarda una sola copia de los textos iguales. Ahorra algo de memoria y gasta un poco más de CPU.",
+      "when": "Para modpacks con cientos de mods, cuando la memoria va justa."
+    },
+    "compactHeaders": {
+      "title": "Objetos más pequeños",
+      "text": "Cada objeto del juego ocupa menos, así que Java usa menos memoria.",
+      "when": "Para cualquier server con Java 25 o superior."
+    },
+    "repeated": "Hay varios recolectores de memoria ({collectors}), y Java solo arranca con uno."
+  }
 }

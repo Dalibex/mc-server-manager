@@ -426,6 +426,8 @@ mod tests {
             }),
             usage: Some(Usage {
                 memory_mb: 900,
+                cpu_permille: Some(125),
+                limit_mb: None,
                 started: 5,
             }),
             error: None,
@@ -439,7 +441,7 @@ mod tests {
                 "port": 25566,
                 "control": "console",
                 "players": { "online": 1, "max": 5, "names": ["Ana"] },
-                "usage": { "memoryMb": 900, "started": 5 },
+                "usage": { "memoryMb": 900, "cpuPermille": 125, "limitMb": null, "started": 5 },
                 "error": null,
                 "work": null,
                 "result": null

@@ -13,8 +13,8 @@ This file lists the changes that a user of the app can notice. It follows [Keep 
 - Backups of the world, by hand and automatic, that the app checks in full. A restore saves the current world first.
 - Download of the Java that a server needs, from the Adoptium project.
 - Options of the game, whitelist, operators and banned players.
-- Restart of a server, and its players, memory and running time.
+- Restart of a server, its running time, and charts of its CPU and memory in the last 10 minutes.
 - Live console of each server, with commands.
-- Choice of the memory, the Java version and more options for Java, for each server.
+- Choice of the memory, the Java version and more options for Java, for each server. A guide explains some of those options and adds them for you.
 - Servers can stay open after the window closes. The app waits next to the clock.
 - Interface in English and Spanish.

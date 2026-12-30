@@ -6,7 +6,11 @@ export function pickLocale(language: string): "es" | "en" {
   return language.toLowerCase().startsWith("es") ? "es" : "en";
 }
 
-const dates = { long: { dateStyle: "medium", timeStyle: "short" } } as const;
+const dates = {
+  long: { dateStyle: "medium", timeStyle: "short" },
+  time: { timeStyle: "medium" },
+} as const;
+const numbers = { percent: { style: "percent", maximumFractionDigits: 1 } } as const;
 
 export const i18n = createI18n({
   legacy: false,
@@ -14,4 +18,5 @@ export const i18n = createI18n({
   fallbackLocale: "en",
   messages: { en, es },
   datetimeFormats: { en: dates, es: dates },
+  numberFormats: { en: numbers, es: numbers },
 });

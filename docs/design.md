@@ -46,12 +46,21 @@ The app never shows a server as stopped when it cannot be sure. A Java process t
 
 A server without Docker that has `enable-status=false` never answers, so the app shows it as running when its port opens. That can happen before the world loads.
 
+## Use of the computer
+
+The app draws the CPU and the memory of a server in the last 10 minutes. The history lives in the window: it starts again when the server or the app does, and it has a gap for the time that the window was minimized.
+
+- **The CPU is a part of the whole computer**, as in the Task Manager of Windows. The system only tells the time that a process has used since it started, so the app compares two checks.
+- **The memory is the one that the system gives to Java.** Java rarely returns it, so a flat line near the limit is normal. The app knows the limit only of the servers that it started and of the containers.
+- **Docker measures only the server on the screen**, because it needs one or two seconds for each container.
+
 ## Start and stop
 
 Without Docker:
 
 - **The app runs Java itself.** It does not use the scripts in the folder, because a script can wait for a key. It takes the file to start from Forge or NeoForge, or a `.jar` file.
-- **The oldest Java that is enough.** Old mods fail with a newer Java. The user can choose another installed version.
+- **The oldest Java that is enough.** Old mods fail with a newer Java. The user can choose another installed version, and the list says which one is recommended.
+- **A short guide of options for Java.** Each option knows which versions of Java accept it. The guide does not add a second garbage collector if `user_jvm_args.txt` already has one, because Java does not start with two.
 - **The app can download Java.** If no installed version is enough, it offers the JRE of Eclipse Temurin, checks its SHA-256 and keeps it in the folder of the app. It asks first.
 - **The memory of the modpack counts.** The app reads `-Xmx` from `user_jvm_args.txt`, or from a script. The choice of the user wins, and the app does not change those files.
 - **Nothing changes without a request.** The app writes its own `gestor.json` file in a server folder only when the user changes an option there.

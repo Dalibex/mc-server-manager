@@ -4,7 +4,7 @@ use std::{
     net::{IpAddr, Ipv4Addr, SocketAddr},
     path::{Path, PathBuf},
     thread,
-    time::Duration,
+    time::{Duration, Instant},
 };
 
 use serde::Serialize;
@@ -72,7 +72,21 @@ pub struct Monitor {
     running: HashMap<PathBuf, Seen>,
     /// The Java processes that did not show their folder.
     hidden: HashSet<u32>,
+    /// How much processor each Java process had used the last time.
+    processor: HashMap<u32, Measured>,
 }
+
+#[derive(Debug)]
+struct Measured {
+    cpu_ms: u64,
+    at: Instant,
+    permille: Option<u32>,
+}
+
+/// Two measures that are closer than this one say little.
+const SHORTEST_MEASURE: Duration = Duration::from_secs(1);
+/// After a longer time, such as with the window minimized, the average says nothing about now.
+const LONGEST_MEASURE: Duration = Duration::from_secs(10);
 
 #[derive(Debug)]
 struct Seen {
@@ -121,7 +135,7 @@ impl Monitor {
     ) -> Vec<Checked> {
         let uses = |runtime| servers.iter().any(|server| server.runtime == runtime);
         let java = if uses(Runtime::Native) {
-            java_processes(&mut self.hidden)
+            java_processes(&mut self.hidden).map(|java| self.measure(java))
         } else {
             Ok(Vec::new())
         };
@@ -179,6 +193,34 @@ impl Monitor {
                 },
             )
             .collect()
+    }
+
+    /// The computer only tells the time that a process has used since it started, so the use of
+    /// the processor comes from two checks.
+    fn measure(&mut self, mut java: Vec<JavaProcess>) -> Vec<JavaProcess> {
+        let now = Instant::now();
+        let mut before = std::mem::take(&mut self.processor);
+        for java in &mut java {
+            let mut measured = Measured {
+                cpu_ms: java.cpu_ms,
+                at: now,
+                permille: None,
+            };
+            // Another process can get the number of one that has ended, and starts from zero
+            if let Some(last) = before.remove(&java.id)
+                && last.cpu_ms <= java.cpu_ms
+            {
+                let time = now - last.at;
+                if time < SHORTEST_MEASURE {
+                    measured = last;
+                } else if time <= LONGEST_MEASURE {
+                    measured.permille = Some(permille(java.cpu_ms - last.cpu_ms, time));
+                }
+            }
+            java.usage.cpu_permille = measured.permille;
+            self.processor.insert(java.id, measured);
+        }
+        java
     }
 
     fn settle(&mut self, found: Vec<(&Path, Found)>) -> Vec<Status> {
@@ -255,6 +297,8 @@ struct JavaProcess {
     id: u32,
     /// The working folder, if the app can read it.
     folder: Option<PathBuf>,
+    /// The time of all its threads together.
+    cpu_ms: u64,
     usage: Usage,
 }
 
@@ -263,8 +307,22 @@ struct JavaProcess {
 #[serde(rename_all = "camelCase")]
 pub struct Usage {
     pub memory_mb: u32,
+    /// Thousandths of the whole processor. The first check has nothing to compare with.
+    pub cpu_permille: Option<u32>,
+    /// The maximum that the game got when the app started it.
+    pub limit_mb: Option<u32>,
     /// In seconds since 1970.
     pub started: u64,
+}
+
+fn permille(cpu_ms: u64, time: Duration) -> u32 {
+    let share = cpu_ms as f64 / time.as_millis() as f64 / processors();
+    (share * 1000.0).round().clamp(0.0, 1000.0) as u32
+}
+
+/// The processors that programs see, with two for a core that runs two threads.
+pub(crate) fn processors() -> f64 {
+    thread::available_parallelism().map_or(1, usize::from) as f64
 }
 
 /// `hidden` has the processes that did not show it in the last check.
@@ -283,7 +341,7 @@ fn java_processes(hidden: &mut HashSet<u32>) -> Result<Vec<JavaProcess>, Status>
     let mut attempts = 0;
     loop {
         // Only for Java, because the folder needs access to the memory of the process on Windows
-        let folders = names.with_cwd(UpdateKind::Always).with_memory();
+        let folders = names.with_cwd(UpdateKind::Always).with_memory().with_cpu();
         system.refresh_processes_specifics(ProcessesToUpdate::Some(&java), true, folders);
         let found: Vec<_> = java
             .iter()
@@ -296,8 +354,11 @@ fn java_processes(hidden: &mut HashSet<u32>) -> Result<Vec<JavaProcess>, Status>
                 (!ended.contains(&process.status())).then(|| JavaProcess {
                     id: id.as_u32(),
                     folder: process.cwd().map(Path::to_owned),
+                    cpu_ms: process.accumulated_cpu_time(),
                     usage: Usage {
                         memory_mb,
+                        cpu_permille: None,
+                        limit_mb: None,
                         started: process.start_time(),
                     },
                 })
@@ -465,6 +526,9 @@ pub(crate) mod tests {
             }
             if line == "save-on" {
                 println!("[Server thread/INFO]: Automatic saving is now enabled");
+            }
+            if line == "open rcon" {
+                println!("[Server thread/INFO]: RCON running on 1");
             }
             println!("]: command {line}");
             if line == "save-all flush" {
@@ -670,6 +734,7 @@ pub(crate) mod tests {
         let java = |id, folder| JavaProcess {
             id,
             folder,
+            cpu_ms: 0,
             usage: Usage::default(),
         };
         let elsewhere = java(7, Some(root.path().to_owned()));
@@ -681,6 +746,50 @@ pub(crate) mod tests {
             judge(&[elsewhere, java(8, None)]),
             [Status::Unknown(Reason::HiddenJava)]
         );
+    }
+
+    #[test]
+    fn measures_the_processor_between_two_checks() {
+        let mut monitor = Monitor::default();
+        let mut measure = |id, cpu_ms| {
+            let java = JavaProcess {
+                id,
+                folder: None,
+                cpu_ms,
+                usage: Usage::default(),
+            };
+            let last = monitor.measure(vec![java]);
+            // The next check happens two seconds later
+            for measured in monitor.processor.values_mut() {
+                measured.at -= Duration::from_secs(2);
+            }
+            last[0].usage.cpu_permille
+        };
+        let one_processor = (1000.0 / processors()).round() as u32;
+        assert_eq!(measure(7, 5000), None);
+        assert!(measure(7, 7000).unwrap().abs_diff(one_processor) <= 2);
+        assert_eq!(measure(7, 7000), Some(0));
+        // Another process with the same number, and then with another one
+        assert_eq!(measure(7, 10), None);
+        assert_eq!(measure(8, 20), None);
+
+        // Two checks almost at once give the same result, and an old one gives none
+        for (age, permille) in [(0, Some(42)), (60, None)] {
+            let measured = Measured {
+                cpu_ms: 10,
+                at: Instant::now() - Duration::from_secs(age),
+                permille: Some(42),
+            };
+            monitor.processor.insert(9, measured);
+            let java = JavaProcess {
+                id: 9,
+                folder: None,
+                cpu_ms: 500,
+                usage: Usage::default(),
+            };
+            let measured = monitor.measure(vec![java]);
+            assert_eq!(measured[0].usage.cpu_permille, permille);
+        }
     }
 
     fn docker_server(root: &Path, compose: &str) -> Server {
