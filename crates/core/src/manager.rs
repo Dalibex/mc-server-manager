@@ -5,7 +5,7 @@ use std::{
     net::{Ipv4Addr, SocketAddr, TcpListener},
     path::{Path, PathBuf},
     process::{Child, ChildStdin, Command, Stdio},
-    sync::{Arc, Mutex, PoisonError},
+    sync::{Arc, Mutex, MutexGuard, PoisonError},
     thread::{self, JoinHandle},
     time::{Duration, Instant},
 };
@@ -14,8 +14,11 @@ use serde::{Deserialize, Serialize};
 
 use crate::{
     Runtime, Server,
+    docker::Docker,
     launch::{self, LaunchOptions},
-    ping, properties,
+    ping,
+    process::hide_window,
+    properties,
     rcon::Rcon,
     status::{Checked, Monitor, Reason, Status},
 };
@@ -27,18 +30,31 @@ const LAST_LINES: usize = 15;
 /// A large modpack needs time to save, so the app waits before it offers to end the process.
 const SLOW_STOP: Duration = Duration::from_secs(3 * 60);
 
-/// Starts and stops the servers. The ones that it starts are its children, and it reads their
-/// console. It can also see the ones that another program started.
+/// Starts and stops the servers. Without Docker, the ones that it starts are its children, and
+/// it reads their console. It can also see the ones that another program started.
 #[derive(Default)]
 pub struct Manager {
-    monitor: Monitor,
+    docker: Docker,
+    /// It can take seconds to look at the servers, so nothing else waits for it. A start holds
+    /// it, so that two starts cannot happen at once. Take it before `servers`, never after.
+    monitor: Mutex<Monitor>,
+    servers: Mutex<Servers>,
+}
+
+/// What the app knows about the servers. Keep the lock only for a moment.
+#[derive(Default)]
+struct Servers {
     children: HashMap<PathBuf, Running>,
+    /// The Docker commands in progress.
+    jobs: HashMap<PathBuf, Job>,
     /// The servers that the app asked to stop.
     stopping: HashMap<PathBuf, Stopping>,
     /// The last lines of the servers that closed by themselves.
     failures: HashMap<PathBuf, String>,
-    /// The process of each open server in the last check, and how the app can stop it.
-    open: HashMap<PathBuf, (u32, Control)>,
+    /// The errors of the last Docker command.
+    errors: HashMap<PathBuf, String>,
+    /// The open servers in the last check.
+    open: HashMap<PathBuf, Open>,
     exit: Exit,
 }
 
@@ -49,6 +65,19 @@ struct Running {
     readers: Vec<JoinHandle<()>>,
     port: u16,
     was_ready: bool,
+}
+
+/// A Docker command that runs in another thread.
+struct Job {
+    is_start: bool,
+    result: JoinHandle<Result<(), String>>,
+}
+
+#[derive(Clone)]
+struct Open {
+    process: Option<u32>,
+    container: Option<String>,
+    control: Control,
 }
 
 struct Stopping {
@@ -83,6 +112,8 @@ pub struct ServerState {
     /// Where the server answers now. It can be different from the one in its files.
     pub port: Option<u16>,
     pub control: Control,
+    /// What Docker said when the last action failed.
+    pub error: Option<String>,
 }
 
 /// How the app can stop a server.
@@ -93,6 +124,7 @@ pub enum Control {
     Console,
     /// Another program started it, but it has a remote console.
     Rcon,
+    Docker,
     None,
 }
 
@@ -118,6 +150,8 @@ pub enum StartProblem {
     /// A Java process that the app cannot identify can be this server.
     MaybeRunning,
     NoProgram,
+    /// Docker is closed, or it is not installed.
+    NoDocker,
     NoJava {
         needed: Option<u32>,
     },
@@ -135,34 +169,228 @@ pub enum StartProblem {
     },
 }
 
+/// After a failure in another thread, the servers are still there.
+fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
+    mutex.lock().unwrap_or_else(PoisonError::into_inner)
+}
+
 impl Manager {
     /// Returns one state for each server, in the same order.
-    pub fn check(&mut self, servers: &[Server]) -> Vec<ServerState> {
-        self.notice_closed_servers();
-        let ports = self
-            .children
-            .iter()
-            .map(|(path, child)| (path.clone(), child.port))
-            .collect();
-        let found = self.monitor.check(servers, &ports);
-        // Copies of a folder have the same remote console, and only one of them can use it
-        let mut consoles = HashMap::new();
-        for (server, found) in servers.iter().zip(&found) {
-            if server.runtime == Runtime::Native
-                && found.process.is_some()
-                && let Some(rcon) = Rcon::of(server)
-            {
-                *consoles.entry(rcon.port()).or_insert(0) += 1;
-            }
-        }
-        servers
-            .iter()
-            .zip(found)
-            .map(|(server, found)| self.describe(server, found, &consoles))
-            .collect()
+    pub fn check(&self, servers: &[Server]) -> Vec<ServerState> {
+        self.check_with(&mut lock(&self.monitor), servers)
     }
 
-    fn notice_closed_servers(&mut self) {
+    fn check_with(&self, monitor: &mut Monitor, servers: &[Server]) -> Vec<ServerState> {
+        let ports = {
+            let mut known = lock(&self.servers);
+            known.notice_ends();
+            let children = known.children.iter();
+            children
+                .map(|(path, child)| (path.clone(), child.port))
+                .collect()
+        };
+        let found = monitor.check(servers, &ports, &self.docker);
+        lock(&self.servers).describe_all(servers, found)
+    }
+
+    /// Starts a server, or says what the user has to solve first.
+    pub fn start(
+        &self,
+        server: &Server,
+        servers: &[Server],
+        request: &StartRequest,
+    ) -> io::Result<Option<StartProblem>> {
+        if lock(&self.servers).exit == Exit::Now {
+            return Err(io::Error::other("the app is closing"));
+        }
+        let mut monitor = lock(&self.monitor);
+        let states = self.check_with(&mut monitor, servers);
+        let problem = match server.runtime {
+            Runtime::Native => self.start_native(server, servers, &states, request)?,
+            Runtime::Docker => self.start_docker(server, servers, &states)?,
+        };
+        Ok(problem)
+    }
+
+    fn start_native(
+        &self,
+        server: &Server,
+        servers: &[Server],
+        states: &[ServerState],
+        request: &StartRequest,
+    ) -> io::Result<Option<StartProblem>> {
+        if lock(&self.servers).children.contains_key(&server.path) {
+            return Ok(Some(StartProblem::AlreadyRunning));
+        }
+        let options = launch::options(server)?;
+        let Some(arguments) = launch::arguments(&server.path, &options, request.port) else {
+            return Ok(Some(StartProblem::NoProgram));
+        };
+        let Some(java) = &options.java else {
+            return Ok(Some(StartProblem::NoJava {
+                needed: options.needed_java,
+            }));
+        };
+        let (_, free_mb) = launch::memory_of_computer()?;
+        if let Some(problem) = find_problem(server, servers, states, &options, free_mb, request) {
+            return Ok(Some(problem));
+        }
+        let mut command = Command::new(&java.program);
+        command.args(arguments);
+        let mut known = lock(&self.servers);
+        known.can_start()?;
+        known.spawn(&server.path, command, wanted_port(server, request))?;
+        Ok(None)
+    }
+
+    fn start_docker(
+        &self,
+        server: &Server,
+        servers: &[Server],
+        states: &[ServerState],
+    ) -> io::Result<Option<StartProblem>> {
+        let own = servers.iter().zip(states);
+        let status = own
+            .filter(|(other, _)| other.path == server.path)
+            .map(|(_, state)| &state.status)
+            .next();
+        match status {
+            Some(Status::Stopped(Some(Reason::DockerStopped)))
+            | Some(Status::Unknown(Reason::DockerMissing | Reason::DockerSilent)) => {
+                return Ok(Some(StartProblem::NoDocker));
+            }
+            Some(Status::Stopped(_)) => {}
+            Some(Status::Unknown(Reason::Paused | Reason::NotResponding))
+            | Some(Status::Running | Status::Starting | Status::Stopping(_)) => {
+                return Ok(Some(StartProblem::AlreadyRunning));
+            }
+            Some(Status::Unknown(_)) | None => {
+                return Err(io::Error::other("the state of the server is not known"));
+            }
+        }
+        if let Some(port) = server.port
+            && let Some(mut problem) = port_problem(port, servers, states, false)
+        {
+            // The port is in the Compose file
+            if let StartProblem::PortInUse { free_port, .. } = &mut problem {
+                *free_port = None;
+            }
+            return Ok(Some(problem));
+        }
+        let mut known = lock(&self.servers);
+        known.can_start()?;
+        let docker = self.docker.clone();
+        let folder = server.path.clone();
+        known.run_job(&server.path, true, move || docker.start(&folder));
+        Ok(None)
+    }
+
+    /// Asks a server to save its world and close. `check` tells when it has closed.
+    pub fn stop(&self, server: &Server) -> io::Result<()> {
+        let (rcon, process) = {
+            let mut known = lock(&self.servers);
+            if known.stopping.contains_key(&server.path) {
+                return Ok(());
+            }
+            let open = known.open.get(&server.path).cloned();
+            if let Some(child) = known.children.get_mut(&server.path) {
+                child.stop()?;
+                known.mark_as_stopping(&server.path, None);
+                return Ok(());
+            }
+            let unsupported = || io::Error::from(io::ErrorKind::Unsupported);
+            let open = open.ok_or_else(unsupported)?;
+            match (open.control, open.container) {
+                (Control::Docker, Some(container)) => {
+                    if known.jobs.contains_key(&server.path) {
+                        return Err(io::ErrorKind::ResourceBusy.into());
+                    }
+                    let docker = self.docker.clone();
+                    let folder = server.path.clone();
+                    let stop = move || docker.stop(&folder, &container);
+                    known.run_job(&server.path, false, stop);
+                    known.mark_as_stopping(&server.path, None);
+                    return Ok(());
+                }
+                (Control::Rcon, _) => (Rcon::of(server).ok_or_else(unsupported)?, open.process),
+                _ => return Err(unsupported()),
+            }
+        };
+        // The server can need seconds to answer
+        rcon.send("stop")?;
+        lock(&self.servers).mark_as_stopping(&server.path, process);
+        Ok(())
+    }
+
+    /// Ends the process without saving, after asking the user. Not for a server that another
+    /// program started.
+    pub fn kill(&self, server: &Server) -> io::Result<()> {
+        let mut known = lock(&self.servers);
+        if let Some(child) = known.children.get_mut(&server.path) {
+            return child.process.kill();
+        }
+        let container = known.open.get(&server.path).cloned();
+        drop(known);
+        match container {
+            Some(Open {
+                control: Control::Docker,
+                container: Some(container),
+                ..
+            }) => self.docker.kill(&container).map_err(io::Error::other),
+            _ => Err(io::ErrorKind::Unsupported.into()),
+        }
+    }
+
+    /// Whether a server of the app is still open. The ones with Docker do not need the app.
+    pub fn has_children(&self) -> bool {
+        let mut known = lock(&self.servers);
+        known.notice_ends();
+        !known.children.is_empty()
+    }
+
+    /// Asks all the servers of the app to save and close, because the app closes too.
+    pub fn close_children(&self) {
+        let mut known = lock(&self.servers);
+        let known = &mut *known;
+        for (path, child) in &mut known.children {
+            // It fails when the server has just closed
+            if !known.stopping.contains_key(path) && child.stop().is_ok() {
+                known.stopping.insert(path.clone(), Stopping::now(None));
+            }
+        }
+        known.exit = Exit::Waiting;
+    }
+
+    /// Tells the app whether it can close after `close_children`.
+    pub fn closing(&self) -> Closing {
+        lock(&self.servers).closing()
+    }
+
+    /// Prepares the app to close if it has no servers and `wants_to` is still true. A window
+    /// that opens changes the answer inside `stay_open`.
+    pub fn close_if_empty(&self, wants_to: impl FnOnce() -> bool) -> bool {
+        let mut known = lock(&self.servers);
+        known.notice_ends();
+        if !known.children.is_empty() || !wants_to() {
+            return false;
+        }
+        known.exit = Exit::Waiting;
+        known.closing() == Closing::Done
+    }
+
+    /// Cancels `close_children`, because the user opened the app again. The app cannot decide
+    /// to close during `action`.
+    pub fn stay_open(&self, action: impl FnOnce()) {
+        let mut known = lock(&self.servers);
+        if known.exit == Exit::Waiting {
+            known.exit = Exit::No;
+        }
+        action();
+    }
+}
+
+impl Servers {
+    fn notice_ends(&mut self) {
         let closed: Vec<_> = self
             .children
             .iter_mut()
@@ -182,6 +410,38 @@ impl Manager {
                 self.failures.insert(path, child.last_lines());
             }
         }
+
+        let ended: Vec<_> = self
+            .jobs
+            .extract_if(|_, job| job.result.is_finished())
+            .collect();
+        for (path, job) in ended {
+            if !job.is_start {
+                self.stopping.remove(&path);
+            }
+            let result = job.result.join();
+            if let Err(error) = result.unwrap_or_else(|_| Err("the app failed".into())) {
+                self.errors.insert(path, last_lines(error.lines()));
+            }
+        }
+    }
+
+    fn describe_all(&mut self, servers: &[Server], found: Vec<Checked>) -> Vec<ServerState> {
+        // Copies of a folder have the same remote console, and only one of them can use it
+        let mut consoles = HashMap::new();
+        for (server, found) in servers.iter().zip(&found) {
+            if server.runtime == Runtime::Native
+                && found.process.is_some()
+                && let Some(rcon) = Rcon::of(server)
+            {
+                *consoles.entry(rcon.port()).or_insert(0) += 1;
+            }
+        }
+        servers
+            .iter()
+            .zip(found)
+            .map(|(server, found)| self.describe(server, found, &consoles))
+            .collect()
     }
 
     fn describe(
@@ -191,32 +451,33 @@ impl Manager {
         consoles: &HashMap<u16, u32>,
     ) -> ServerState {
         let path = &server.path;
-        let child = self.children.get_mut(path);
-        let control = match (&child, server.runtime) {
-            (Some(_), _) => Control::Console,
-            (None, Runtime::Native)
-                if found.process.is_some()
-                    && Rcon::of(server)
-                        .is_some_and(|rcon| consoles.get(&rcon.port()) == Some(&1)) =>
-            {
-                Control::Rcon
+        let has_own_console =
+            || Rcon::of(server).is_some_and(|rcon| consoles.get(&rcon.port()) == Some(&1));
+        let control = match server.runtime {
+            Runtime::Native if self.children.contains_key(path) => Control::Console,
+            Runtime::Native if found.process.is_some() && has_own_console() => Control::Rcon,
+            Runtime::Docker if found.container.is_some() && is_open(&found.status) => {
+                Control::Docker
             }
             _ => Control::None,
         };
-        match found.process {
-            Some(process) => {
-                self.failures.remove(path);
-                self.open.insert(path.clone(), (process, control));
-            }
-            None => {
-                self.open.remove(path);
-            }
+        if found.process.is_some() || control != Control::None {
+            self.failures.remove(path);
+            let open = Open {
+                process: found.process,
+                container: found.container.clone(),
+                control,
+            };
+            self.open.insert(path.clone(), open);
+        } else {
+            self.open.remove(path);
         }
         let is_gone = |stopping: &Stopping| match found.process {
             Some(process) => stopping.process != Some(process),
             None => looks_closed(&found.status),
         };
-        if child.is_none() && self.stopping.get(path).is_some_and(is_gone) {
+        let is_ours = self.children.contains_key(path) || self.jobs.contains_key(path);
+        if !is_ours && self.stopping.get(path).is_some_and(is_gone) {
             self.stopping.remove(path);
         }
 
@@ -226,13 +487,16 @@ impl Manager {
             _ => None,
         });
         let mut status = found.status;
-        if let Some(child) = child {
-            if status == Status::Running {
-                child.was_ready = true;
-            } else if looks_closed(&status) {
-                // It has just started or has just ended, and the next check will tell
-                status = Status::Starting;
-            }
+        if status == Status::Running
+            && let Some(child) = self.children.get_mut(path)
+        {
+            child.was_ready = true;
+        }
+        // A child has just started or has just ended, and the next check will tell
+        let is_starting =
+            self.children.contains_key(path) || self.jobs.get(path).is_some_and(|job| job.is_start);
+        if is_starting && looks_closed(&status) {
+            status = Status::Starting;
         }
         if let Some(stopping) = self.stopping.get(path) {
             let is_slow = stopping.since.elapsed() > SLOW_STOP;
@@ -246,50 +510,53 @@ impl Manager {
             status,
             port,
             control,
+            error: self.errors.get(path).cloned(),
         }
     }
 
-    /// Starts a server, or says what the user has to solve first.
-    pub fn start(
-        &mut self,
-        server: &Server,
-        servers: &[Server],
-        request: &StartRequest,
-    ) -> io::Result<Option<StartProblem>> {
+    fn can_start(&mut self) -> io::Result<()> {
         if self.exit == Exit::Now {
             return Err(io::Error::other("the app is closing"));
         }
-        let states = self.check(servers);
-        if self.children.contains_key(&server.path) {
-            return Ok(Some(StartProblem::AlreadyRunning));
-        }
-        let options = launch::options(server)?;
-        let Some(arguments) = launch::arguments(&server.path, &options, request.port) else {
-            return Ok(Some(StartProblem::NoProgram));
-        };
-        let Some(java) = &options.java else {
-            return Ok(Some(StartProblem::NoJava {
-                needed: options.needed_java,
-            }));
-        };
-        let (_, free_mb) = launch::memory_of_computer()?;
-        if let Some(problem) = find_problem(server, servers, &states, &options, free_mb, request) {
-            return Ok(Some(problem));
-        }
-        let mut command = Command::new(&java.program);
-        command.args(arguments);
-        self.spawn(&server.path, command, wanted_port(server, request))?;
         // The user wants to continue
         self.exit = Exit::No;
-        Ok(None)
+        Ok(())
+    }
+
+    fn closing(&mut self) -> Closing {
+        self.notice_ends();
+        let is_busy = !self.children.is_empty() || !self.jobs.is_empty();
+        match self.exit {
+            Exit::No => Closing::Cancelled,
+            Exit::Waiting if is_busy => Closing::Waiting,
+            Exit::Waiting | Exit::Now => {
+                self.exit = Exit::Now;
+                Closing::Done
+            }
+        }
+    }
+
+    fn mark_as_stopping(&mut self, folder: &Path, process: Option<u32>) {
+        self.stopping
+            .insert(folder.to_owned(), Stopping::now(process));
+    }
+
+    fn run_job(
+        &mut self,
+        folder: &Path,
+        is_start: bool,
+        action: impl FnOnce() -> Result<(), String> + Send + 'static,
+    ) {
+        self.errors.remove(folder);
+        let job = Job {
+            is_start,
+            result: thread::spawn(action),
+        };
+        self.jobs.insert(folder.to_owned(), job);
     }
 
     fn spawn(&mut self, folder: &Path, mut command: Command, port: u16) -> io::Result<()> {
-        #[cfg(windows)]
-        {
-            use std::os::windows::process::CommandExt;
-            command.creation_flags(crate::CREATE_NO_WINDOW);
-        }
+        hide_window(&mut command);
         #[cfg(unix)]
         {
             use std::os::unix::process::CommandExt;
@@ -322,69 +589,6 @@ impl Manager {
         self.children.insert(folder.to_owned(), running);
         Ok(())
     }
-
-    /// Asks a server to save its world and close. `check` tells when it has closed.
-    pub fn stop(&mut self, server: &Server) -> io::Result<()> {
-        if self.stopping.contains_key(&server.path) {
-            return Ok(());
-        }
-        let mut process = None;
-        if let Some(child) = self.children.get_mut(&server.path) {
-            child.console.write_all(b"stop\n")?;
-            child.console.flush()?;
-        } else if let Some((id, Control::Rcon)) = self.open.get(&server.path)
-            && let Some(rcon) = Rcon::of(server)
-        {
-            rcon.send("stop")?;
-            process = Some(*id);
-        } else {
-            return Err(io::ErrorKind::Unsupported.into());
-        }
-        self.stopping
-            .insert(server.path.clone(), Stopping::now(process));
-        Ok(())
-    }
-
-    /// Ends the process without saving. Only for a server of the app, after asking the user.
-    pub fn kill(&mut self, server: &Server) -> io::Result<()> {
-        match self.children.get_mut(&server.path) {
-            Some(child) => child.process.kill(),
-            None => Err(io::ErrorKind::Unsupported.into()),
-        }
-    }
-
-    /// Asks all the servers of the app to save and close, because the app closes too.
-    pub fn close_children(&mut self) {
-        for (path, child) in &mut self.children {
-            if self.stopping.contains_key(path) {
-                continue;
-            }
-            // It fails when the server has just closed
-            if child.console.write_all(b"stop\n").is_ok() {
-                self.stopping.insert(path.clone(), Stopping::now(None));
-            }
-        }
-        self.exit = Exit::Waiting;
-    }
-
-    /// Tells the app whether it can close after `close_children`.
-    pub fn closing(&mut self) -> Closing {
-        let is_open = self.has_children();
-        match self.exit {
-            Exit::No => Closing::Cancelled,
-            Exit::Waiting if is_open => Closing::Waiting,
-            Exit::Waiting | Exit::Now => {
-                self.exit = Exit::Now;
-                Closing::Done
-            }
-        }
-    }
-
-    /// Whether a server of the app is still open.
-    pub fn has_children(&mut self) -> bool {
-        self.notice_closed_servers();
-        !self.children.is_empty()
-    }
 }
 
 impl Stopping {
@@ -404,7 +608,28 @@ fn looks_closed(status: &Status) -> bool {
     )
 }
 
+/// With a process, even if it does not answer.
+fn is_open(status: &Status) -> bool {
+    matches!(
+        status,
+        Status::Running
+            | Status::Starting
+            | Status::Unknown(Reason::NotResponding | Reason::Paused)
+    )
+}
+
+fn last_lines<'a>(lines: impl DoubleEndedIterator<Item = &'a str>) -> String {
+    let mut last: Vec<_> = lines.rev().take(LAST_LINES).collect();
+    last.reverse();
+    last.join("\n")
+}
+
 impl Running {
+    fn stop(&mut self) -> io::Result<()> {
+        self.console.write_all(b"stop\n")?;
+        self.console.flush()
+    }
+
     /// The last lines can arrive after the process has ended.
     fn wait_for_lines(&self) {
         let start = Instant::now();
@@ -416,10 +641,7 @@ impl Running {
     }
 
     fn last_lines(&self) -> String {
-        let lines = self.lines.lock().unwrap_or_else(PoisonError::into_inner);
-        let skipped = lines.len().saturating_sub(LAST_LINES);
-        let last: Vec<_> = lines.iter().skip(skipped).map(String::as_str).collect();
-        last.join("\n")
+        last_lines(lock(&self.lines).iter().map(String::as_str))
     }
 }
 
@@ -435,7 +657,7 @@ fn keep_lines(
         while matches!(stream.read_until(b'\n', &mut line), Ok(length) if length > 0) {
             let text = String::from_utf8_lossy(&line).trim_end().to_owned();
             line.clear();
-            let mut lines = lines.lock().unwrap_or_else(PoisonError::into_inner);
+            let mut lines = lock(&lines);
             if lines.len() == LINES {
                 lines.pop_front();
             }
@@ -458,8 +680,8 @@ fn find_problem(
     free_mb: u32,
     request: &StartRequest,
 ) -> Option<StartProblem> {
-    let others = || servers.iter().zip(states);
-    let own = others().find(|(other, _)| other.path == server.path);
+    let mut all = servers.iter().zip(states);
+    let own = all.find(|(other, _)| other.path == server.path);
     let own = own.map(|(_, state)| &state.status);
     if own.is_some_and(|status| !looks_closed(status)) || world_is_locked(&server.path) {
         return Some(StartProblem::AlreadyRunning);
@@ -472,26 +694,42 @@ fn find_problem(
         return Some(StartProblem::NeedsEula);
     }
     let port = wanted_port(server, request);
-    // A server that starts has not opened its port yet
-    let user = others().find(|(_, state)| state.port == Some(port));
-    if user.is_some() || is_in_use(port) {
-        let is_free =
-            |port: &u16| !is_in_use(*port) && others().all(|(_, state)| state.port != Some(*port));
-        return Some(StartProblem::PortInUse {
-            port,
-            server: user.map(|(other, _)| other.path.clone()),
-            control: user.map_or(Control::None, |(_, state)| state.control),
-            // The hidden process can be this server, already in its port
-            free_port: (user.is_some() || !is_hidden)
-                .then(|| (port.saturating_add(1)..=port.saturating_add(20)).find(is_free))
-                .flatten(),
-        });
+    if let Some(problem) = port_problem(port, servers, states, is_hidden) {
+        return Some(problem);
     }
     let needed_mb = options.memory.mb;
     if needed_mb > free_mb && !request.allow_low_memory {
         return Some(StartProblem::LowMemory { needed_mb, free_mb });
     }
     None
+}
+
+/// `is_hidden`: a process that the app cannot identify can be the server that starts.
+fn port_problem(
+    port: u16,
+    servers: &[Server],
+    states: &[ServerState],
+    is_hidden: bool,
+) -> Option<StartProblem> {
+    // A server that starts has not opened its port yet
+    let user = servers
+        .iter()
+        .zip(states)
+        .find(|(_, state)| state.port == Some(port));
+    if user.is_none() && !is_in_use(port) {
+        return None;
+    }
+    let is_free =
+        |port: &u16| !is_in_use(*port) && states.iter().all(|state| state.port != Some(*port));
+    Some(StartProblem::PortInUse {
+        port,
+        server: user.map(|(other, _)| other.path.clone()),
+        control: user.map_or(Control::None, |(_, state)| state.control),
+        // The hidden process can be this server, already in its port
+        free_port: (user.is_some() || !is_hidden)
+            .then(|| (port.saturating_add(1)..=port.saturating_add(20)).find(is_free))
+            .flatten(),
+    })
 }
 
 /// Windows does not let anyone read a file that the game has locked. Two processes damage a world.
@@ -549,16 +787,18 @@ mod tests {
             }
         }
 
-        fn spawn(&self, manager: &mut Manager, port: u16) {
+        fn spawn(&self, manager: &Manager, port: u16) {
             let command = fake_java(self.programs.path());
-            manager.spawn(&self.servers[0].path, command, port).unwrap();
+            lock(&manager.servers)
+                .spawn(&self.servers[0].path, command, port)
+                .unwrap();
         }
 
-        fn first(&self, manager: &mut Manager) -> ServerState {
+        fn first(&self, manager: &Manager) -> ServerState {
             manager.check(&self.servers).remove(0)
         }
 
-        fn problem(&self, manager: &mut Manager, request: &StartRequest) -> Option<StartProblem> {
+        fn problem(&self, manager: &Manager, request: &StartRequest) -> Option<StartProblem> {
             let states = manager.check(&self.servers);
             let options = launch::options(&self.servers[1]).unwrap();
             find_problem(
@@ -575,27 +815,27 @@ mod tests {
     #[test]
     fn starts_and_stops_a_server() {
         let world = World::new();
-        let mut manager = Manager::default();
+        let manager = Manager::default();
         assert!(!manager.has_children());
-        world.spawn(&mut manager, world.port);
-        let state = world.first(&mut manager);
+        world.spawn(&manager, world.port);
+        let state = world.first(&manager);
         assert_eq!(state.status, Status::Starting);
         assert_eq!(state.control, Control::Console);
         assert!(manager.has_children());
 
         let answers = Answers::on(&world.listener);
-        until(|| world.first(&mut manager).status == Status::Running);
+        until(|| world.first(&manager).status == Status::Running);
         drop(answers);
 
         manager.stop(&world.servers[0]).unwrap();
         // The user presses the button twice
         manager.stop(&world.servers[0]).unwrap();
-        let status = world.first(&mut manager).status;
+        let status = world.first(&manager).status;
         assert!(matches!(
             status,
             Status::Stopping(None) | Status::Stopped(None)
         ));
-        until(|| world.first(&mut manager).status == Status::Stopped(None));
+        until(|| world.first(&manager).status == Status::Stopped(None));
         assert!(!manager.has_children());
         assert!(manager.stop(&world.servers[0]).is_err());
     }
@@ -603,32 +843,32 @@ mod tests {
     #[test]
     fn says_why_a_server_closed_by_itself() {
         let world = World::new();
-        let mut manager = Manager::default();
-        world.spawn(&mut manager, world.port);
+        let manager = Manager::default();
+        world.spawn(&manager, world.port);
         until(|| {
-            let lines = manager.children[&world.servers[0].path].last_lines();
+            let lines = lock(&manager.servers).children[&world.servers[0].path].last_lines();
             lines.contains("ready")
         });
         manager.kill(&world.servers[0]).unwrap();
         until(|| {
-            let state = world.first(&mut manager);
+            let state = world.first(&manager);
             matches!(state.status, Status::Stopped(Some(Reason::Closed(text))) if text.contains("ready"))
         });
 
         // A new start forgets the failure
-        world.spawn(&mut manager, world.port);
-        assert_eq!(world.first(&mut manager).status, Status::Starting);
+        world.spawn(&manager, world.port);
+        assert_eq!(world.first(&manager).status, Status::Starting);
         manager.close_children();
         until(|| !manager.has_children());
-        assert_eq!(world.first(&mut manager).status, Status::Stopped(None));
+        assert_eq!(world.first(&manager).status, Status::Stopped(None));
     }
 
     #[test]
     fn tells_who_uses_the_port_and_offers_another() {
         let world = World::new();
-        let mut manager = Manager::default();
+        let manager = Manager::default();
         let request = StartRequest::default();
-        world.spawn(&mut manager, world.port);
+        world.spawn(&manager, world.port);
         // Another test can take the offered port
         until(|| {
             let Some(StartProblem::PortInUse {
@@ -636,7 +876,7 @@ mod tests {
                 server,
                 control,
                 free_port: Some(free_port),
-            }) = world.problem(&mut manager, &request)
+            }) = world.problem(&manager, &request)
             else {
                 panic!("the port is in use");
             };
@@ -647,7 +887,7 @@ mod tests {
                 port: Some(free_port),
                 ..Default::default()
             };
-            world.problem(&mut manager, &request).is_none()
+            world.problem(&manager, &request).is_none()
         });
 
         // It starts in the other port, and the app looks for it there
@@ -655,14 +895,14 @@ mod tests {
         until(|| !manager.has_children());
         let other = TcpListener::bind("127.0.0.1:0").unwrap();
         let other_port = other.local_addr().unwrap().port();
-        world.spawn(&mut manager, other_port);
+        world.spawn(&manager, other_port);
         let _answers = Answers::on(&other);
-        until(|| world.first(&mut manager).status == Status::Running);
-        assert_eq!(world.first(&mut manager).port, Some(other_port));
+        until(|| world.first(&manager).status == Status::Running);
+        assert_eq!(world.first(&manager).port, Some(other_port));
 
         // Now another program has the port
         assert!(matches!(
-            world.problem(&mut manager, &StartRequest::default()),
+            world.problem(&manager, &StartRequest::default()),
             Some(StartProblem::PortInUse { server: None, .. })
         ));
         manager.close_children();
@@ -735,22 +975,22 @@ mod tests {
             }
             commands
         });
-        let mut manager = Manager::default();
-        until(|| world.first(&mut manager).control == Control::Rcon);
+        let manager = Manager::default();
+        until(|| world.first(&manager).control == Control::Rcon);
         let error = manager.stop(server).unwrap_err();
         assert_eq!(error.kind(), io::ErrorKind::PermissionDenied);
         assert!(!error.to_string().contains("secret"));
-        assert_eq!(world.first(&mut manager).status, Status::Starting);
+        assert_eq!(world.first(&manager).status, Status::Starting);
 
         manager.stop(server).unwrap();
-        assert_eq!(world.first(&mut manager).status, Status::Stopping(None));
+        assert_eq!(world.first(&manager).status, Status::Stopping(None));
         assert_eq!(
             game.join().unwrap(),
             *b"\x0e\0\0\0\x01\0\0\0\x02\0\0\0stop\0\0"
         );
         java.stdin.take().unwrap().write_all(b"stop\n").unwrap();
         java.wait().unwrap();
-        until(|| world.first(&mut manager).status == Status::Stopped(None));
+        until(|| world.first(&manager).status == Status::Stopped(None));
     }
 
     #[test]
@@ -762,6 +1002,7 @@ mod tests {
             status: Status::Unknown(Reason::HiddenJava),
             port: None,
             control: Control::None,
+            error: None,
         };
         let states = [hidden.clone(), hidden];
         let problem = |request: &StartRequest| {
@@ -820,10 +1061,11 @@ mod tests {
             status,
             process,
             port: process.map(|_| world.port),
+            container: None,
         };
-        let mut manager = Manager::default();
-        let describe = |manager: &mut Manager, status, process| {
-            manager
+        let mut known = Servers::default();
+        let describe = |known: &mut Servers, status, process| {
+            known
                 .describe(server, checked(status, process), &HashMap::new())
                 .status
         };
@@ -834,24 +1076,22 @@ mod tests {
             // A script opened it again before the app looked
             (Status::Starting, Some(8)),
         ] {
-            manager
-                .stopping
-                .insert(path.clone(), Stopping::now(Some(7)));
-            let before = describe(&mut manager, Status::Running, Some(7));
+            known.mark_as_stopping(&path, Some(7));
+            let before = describe(&mut known, Status::Running, Some(7));
             assert_eq!(before, Status::Stopping(None));
-            assert_eq!(describe(&mut manager, status.clone(), process), status);
-            assert!(manager.stopping.is_empty());
+            assert_eq!(describe(&mut known, status.clone(), process), status);
+            assert!(known.stopping.is_empty());
         }
 
         // An old failure does not come back after the server was open again
-        manager.failures.insert(path, "lines".into());
+        known.failures.insert(path, "lines".into());
         let hidden = Status::Unknown(Reason::HiddenJava);
         assert_eq!(
-            describe(&mut manager, hidden, None),
+            describe(&mut known, hidden, None),
             Status::Stopped(Some(Reason::Closed("lines".into())))
         );
-        describe(&mut manager, Status::Running, Some(9));
-        let closed = describe(&mut manager, Status::Stopped(None), None);
+        describe(&mut known, Status::Running, Some(9));
+        let closed = describe(&mut known, Status::Stopped(None), None);
         assert_eq!(closed, Status::Stopped(None));
     }
 
@@ -862,17 +1102,16 @@ mod tests {
             let text = "enable-rcon=true\nrcon.password=secret\nrcon.port=25575";
             fs::write(server.path.join("server.properties"), text).unwrap();
         }
-        let mut manager = Manager::default();
+        let mut known = Servers::default();
         let mut control = |open: u32| {
             let found = Checked {
                 status: Status::Running,
                 process: Some(7),
                 port: None,
+                container: None,
             };
             let consoles = HashMap::from([(25575, open)]);
-            manager
-                .describe(&world.servers[0], found, &consoles)
-                .control
+            known.describe(&world.servers[0], found, &consoles).control
         };
         assert_eq!(control(1), Control::Rcon);
         assert_eq!(control(2), Control::None);
@@ -880,10 +1119,10 @@ mod tests {
 
     #[test]
     fn a_new_start_cancels_the_exit_of_the_app() {
-        let mut manager = Manager::default();
+        let manager = Manager::default();
         assert_eq!(manager.closing(), Closing::Cancelled);
         manager.close_children();
-        manager.exit = Exit::No;
+        lock(&manager.servers).can_start().unwrap();
         assert_eq!(manager.closing(), Closing::Cancelled);
         manager.close_children();
         assert_eq!(manager.closing(), Closing::Done);
@@ -892,5 +1131,108 @@ mod tests {
         let request = StartRequest::default();
         let start = manager.start(&world.servers[0], &world.servers, &request);
         assert!(start.is_err());
+    }
+
+    /// A `docker` that writes what it receives in `calls.txt` and answers with the files next
+    /// to it: `ps.txt`, and `error.txt` if it has to fail.
+    struct FakeDocker(tempfile::TempDir);
+
+    impl FakeDocker {
+        fn new() -> Self {
+            let folder = tempfile::tempdir().unwrap();
+            let docker = Self(folder);
+            docker.answer("");
+            #[cfg(windows)]
+            let script = "@echo off\r\nif \"%1\"==\"ps\" (type \"%~dp0ps.txt\" & exit /b 0)\r\n>>\"%~dp0calls.txt\" echo %*\r\nif exist \"%~dp0error.txt\" (type \"%~dp0error.txt\" 1>&2 & exit /b 1)\r\n";
+            #[cfg(not(windows))]
+            let script = "#!/bin/sh\nhere=$(dirname \"$0\")\nif [ \"$1\" = ps ]; then cat \"$here/ps.txt\"; exit 0; fi\necho \"$*\" >> \"$here/calls.txt\"\nif [ -f \"$here/error.txt\" ]; then cat \"$here/error.txt\" >&2; exit 1; fi\n";
+            fs::write(docker.program(), script).unwrap();
+            #[cfg(unix)]
+            {
+                use std::os::unix::fs::PermissionsExt;
+                let executable = fs::Permissions::from_mode(0o755);
+                fs::set_permissions(docker.program(), executable).unwrap();
+            }
+            docker
+        }
+
+        fn program(&self) -> PathBuf {
+            let name = if cfg!(windows) {
+                "docker.cmd"
+            } else {
+                "docker"
+            };
+            self.0.path().join(name)
+        }
+
+        /// The state and the status of the container `mc`, or nothing if it does not exist.
+        fn answer(&self, state: &str) {
+            let line = if state.is_empty() {
+                String::new()
+            } else {
+                format!("mc\t{state}\t\t\n")
+            };
+            fs::write(self.0.path().join("ps.txt"), line).unwrap();
+        }
+
+        fn calls(&self) -> String {
+            let calls = fs::read_to_string(self.0.path().join("calls.txt"));
+            calls.unwrap_or_default().replace('\r', "")
+        }
+    }
+
+    #[test]
+    fn starts_and_stops_a_server_with_docker() {
+        let root = tempfile::tempdir().unwrap();
+        let folder = root.path().join("mc server");
+        fs::create_dir(&folder).unwrap();
+        let compose = "services: { mc: { image: itzg/minecraft-server, container_name: mc } }";
+        fs::write(folder.join("compose.yaml"), compose).unwrap();
+        let servers = scan(root.path()).unwrap();
+        let server = &servers[0];
+        let docker = FakeDocker::new();
+        let manager = Manager {
+            docker: Docker::at(&docker.program()),
+            ..Default::default()
+        };
+        let state = || manager.check(&servers).remove(0);
+        let start = || manager.start(server, &servers, &StartRequest::default());
+        assert_eq!(state().status, Status::Stopped(None));
+
+        // Docker says why it could not start
+        fs::write(docker.0.path().join("error.txt"), "no such image\n").unwrap();
+        assert_eq!(start().unwrap(), None);
+        until(|| state().error.as_deref() == Some("no such image"));
+        assert_eq!(state().status, Status::Stopped(None));
+        fs::remove_file(docker.0.path().join("error.txt")).unwrap();
+
+        assert_eq!(start().unwrap(), None);
+        docker.answer("running\tUp 1 minute (healthy)");
+        until(|| state().status == Status::Running);
+        assert_eq!(state().control, Control::Docker);
+        assert_eq!(state().error, None);
+        assert_eq!(start().unwrap(), Some(StartProblem::AlreadyRunning));
+        // Docker keeps it open without the app
+        assert!(!manager.has_children());
+
+        until(|| lock(&manager.servers).jobs.is_empty() || state().port.is_some());
+        manager.stop(server).unwrap();
+        manager.close_children();
+        // The app waits until Docker has the order
+        until(|| manager.closing() == Closing::Done);
+        docker.answer("exited\tExited (0) 1 second ago");
+        until(|| state().status == Status::Stopped(None));
+        let calls = docker.calls();
+        let calls: Vec<_> = calls.lines().map(str::trim).collect();
+        let up = "compose --ansi never --progress plain up --detach";
+        assert_eq!(
+            calls,
+            [
+                up,
+                up,
+                "exec mc rcon-cli save-all flush",
+                "compose --ansi never --progress plain stop --timeout 3600",
+            ]
+        );
     }
 }

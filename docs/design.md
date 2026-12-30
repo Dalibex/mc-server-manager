@@ -46,7 +46,7 @@ A server without Docker that has `enable-status=false` never answers, so the app
 
 ## Start and stop
 
-These rules apply to servers without Docker.
+Without Docker:
 
 - **The app runs Java itself.** It does not use the scripts in the folder, because a script can wait for a key. It takes the file to start from Forge or NeoForge, or a `.jar` file.
 - **The oldest Java that is enough.** Old mods fail with a newer Java. The user can choose another installed version.
@@ -57,6 +57,8 @@ These rules apply to servers without Docker.
 - **A server from outside the app** can only be stopped through RCON.
 
 The servers are children of the app. When the user closes the window, the app asks what to do with the ones that it started: stop them, or leave them open. In the second case only the window closes, and an icon stays next to the clock. If the app fails, the servers continue, but the app can no longer write in their console.
+
+With Docker, the app runs `docker compose up --detach` and `docker compose stop` in the folder of the server. Before a stop it saves the world with `rcon-cli`, because the image waits only `STOP_DURATION` for the server, 60 seconds by default. The app gives Docker one hour, so Docker does not end the process on its own. These servers continue without the app, so the app does not ask about them when its window closes.
 
 A version for the terminal, without a window, would need a separate process that keeps the servers. That is not decided.
 

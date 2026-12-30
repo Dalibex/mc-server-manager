@@ -18,9 +18,9 @@ const server = (name: string): api.Server => ({
 });
 const one = server("one");
 const two = server("two");
-const running: api.ServerState = { state: "running", port: 25565, control: "console" };
+const running: api.ServerState = { state: "running", port: 25565, control: "console", error: null };
 const stopping: api.ServerState = { ...running, state: "stopping", reason: null };
-const stopped: api.ServerState = { state: "stopped", reason: null, port: null, control: "none" };
+const stopped: api.ServerState = { state: "stopped", reason: null, port: null, control: "none", error: null };
 const portInUse: api.StartProblem = {
   kind: "portInUse",
   port: 25565,

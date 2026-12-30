@@ -1,18 +1,24 @@
 use std::{
-    io::{self, Read},
-    path::PathBuf,
-    process::{Command, Output, Stdio},
-    sync::mpsc::{self, Receiver},
-    thread,
-    time::{Duration, Instant},
+    ffi::{OsStr, OsString},
+    io,
+    path::{Path, PathBuf},
+    process::Command,
+    time::Duration,
 };
 
 use crate::{
     Server,
+    process::output_within,
     status::{Reason, Status, same_folder},
 };
 
-const LIMIT: Duration = Duration::from_secs(5);
+/// For a question that Docker answers at once.
+const SHORT: Duration = Duration::from_secs(5);
+/// To download an image.
+const LONG: Duration = Duration::from_secs(60 * 60);
+/// Docker ends the process when this time is over, and the world would lose data. The app
+/// offers to do it much earlier, but only the user decides.
+const STOP_SECONDS: &str = "3600";
 const FORMAT: &str = "{{.Names}}\t{{.State}}\t{{.Status}}\t{{.Label \"com.docker.compose.service\"}}\t{{.Label \"com.docker.compose.project.working_dir\"}}";
 
 #[derive(Debug)]
@@ -26,18 +32,83 @@ pub struct Container {
     pub folder: PathBuf,
 }
 
-/// Lists all the containers. The error is the status of every server with Docker.
-pub fn containers() -> Result<Vec<Container>, Status> {
-    let mut command = Command::new("docker");
-    command.args(["ps", "--all", "--format", FORMAT]);
-    match output_within(&mut command, LIMIT) {
-        Ok(output) if output.status.success() => Ok(read(&String::from_utf8_lossy(&output.stdout))),
-        Ok(output) => Err(explain(&String::from_utf8_lossy(&output.stderr))),
-        Err(error) => Err(match error.kind() {
-            io::ErrorKind::NotFound => Status::Unknown(Reason::DockerMissing),
-            io::ErrorKind::TimedOut => Status::Unknown(Reason::DockerSilent),
-            _ => Status::Unknown(Reason::Other(error.to_string())),
-        }),
+/// The `docker` command.
+#[derive(Debug, Clone)]
+pub struct Docker(OsString);
+
+impl Default for Docker {
+    fn default() -> Self {
+        Self("docker".into())
+    }
+}
+
+impl Docker {
+    #[cfg(test)]
+    pub fn at(program: &Path) -> Self {
+        Self(program.into())
+    }
+
+    /// Lists all the containers. The error is the status of every server with Docker.
+    pub fn containers(&self) -> Result<Vec<Container>, Status> {
+        let mut command = Command::new(&self.0);
+        command.args(["ps", "--all", "--format", FORMAT]);
+        match output_within(&mut command, SHORT) {
+            Ok(output) if output.status.success() => {
+                Ok(read(&String::from_utf8_lossy(&output.stdout)))
+            }
+            Ok(output) => Err(explain(&String::from_utf8_lossy(&output.stderr))),
+            Err(error) => Err(match error.kind() {
+                io::ErrorKind::NotFound => Status::Unknown(Reason::DockerMissing),
+                io::ErrorKind::TimedOut => Status::Unknown(Reason::DockerSilent),
+                _ => Status::Unknown(Reason::Other(error.to_string())),
+            }),
+        }
+    }
+
+    /// Creates and starts the containers of a Compose file, and downloads what is missing.
+    pub fn start(&self, folder: &Path) -> Result<(), String> {
+        self.compose(folder, &["up", "--detach"])
+    }
+
+    /// Saves the world and stops the containers of a Compose file.
+    pub fn stop(&self, folder: &Path, container: &str) -> Result<(), String> {
+        // The image waits only one minute for the server, so save most of the world before.
+        // Without RCON it fails, and the server still saves when it stops.
+        let save = ["exec", container, "rcon-cli", "save-all", "flush"];
+        let _ = self.run(None, save, Duration::from_secs(3 * 60));
+        self.compose(folder, &["stop", "--timeout", STOP_SECONDS])
+    }
+
+    /// Ends the process without saving.
+    pub fn kill(&self, container: &str) -> Result<(), String> {
+        self.run(None, ["kill", container], SHORT).map(drop)
+    }
+
+    fn compose(&self, folder: &Path, arguments: &[&str]) -> Result<(), String> {
+        let plain = ["compose", "--ansi", "never", "--progress", "plain"];
+        let arguments = plain.iter().chain(arguments);
+        self.run(Some(folder), arguments, LONG + LONG).map(drop)
+    }
+
+    /// Returns the output, or the text of the error.
+    fn run(
+        &self,
+        folder: Option<&Path>,
+        arguments: impl IntoIterator<Item = impl AsRef<OsStr>>,
+        limit: Duration,
+    ) -> Result<String, String> {
+        let mut command = Command::new(&self.0);
+        command.args(arguments);
+        if let Some(folder) = folder {
+            command.current_dir(folder);
+        }
+        let output = output_within(&mut command, limit).map_err(|error| error.to_string())?;
+        let text = |bytes: &[u8]| String::from_utf8_lossy(bytes).trim().to_owned();
+        if output.status.success() {
+            Ok(text(&output.stdout))
+        } else {
+            Err(text(&output.stderr))
+        }
     }
 }
 
@@ -94,48 +165,6 @@ fn explain(error: &str) -> Status {
     } else {
         Status::Unknown(Reason::Other(error.trim().to_owned()))
     }
-}
-
-/// Runs a command and ends it if it takes too long. Docker can hang while it starts.
-fn output_within(command: &mut Command, limit: Duration) -> io::Result<Output> {
-    #[cfg(windows)]
-    {
-        use std::os::windows::process::CommandExt;
-        command.creation_flags(crate::CREATE_NO_WINDOW);
-    }
-    let mut child = command
-        .stdin(Stdio::null())
-        .stdout(Stdio::piped())
-        .stderr(Stdio::piped())
-        .spawn()?;
-    let stdout = read_in_background(child.stdout.take());
-    let stderr = read_in_background(child.stderr.take());
-    let deadline = Instant::now() + limit;
-    let receive = |stream: Receiver<Vec<u8>>| {
-        stream.recv_timeout(deadline.saturating_duration_since(Instant::now()))
-    };
-    let (Ok(stdout), Ok(stderr)) = (receive(stdout), receive(stderr)) else {
-        let _ = child.kill();
-        child.wait()?;
-        return Err(io::ErrorKind::TimedOut.into());
-    };
-    Ok(Output {
-        status: child.wait()?,
-        stdout,
-        stderr,
-    })
-}
-
-fn read_in_background(stream: Option<impl Read + Send + 'static>) -> Receiver<Vec<u8>> {
-    let (sender, receiver) = mpsc::channel();
-    thread::spawn(move || {
-        let mut bytes = Vec::new();
-        if let Some(mut stream) = stream {
-            let _ = stream.read_to_end(&mut bytes);
-        }
-        let _ = sender.send(bytes);
-    });
-    receiver
 }
 
 #[cfg(test)]
@@ -205,22 +234,5 @@ mod tests {
                 Status::Unknown(Reason::Other(other.to_owned()))
             );
         }
-    }
-
-    #[test]
-    fn ends_a_command_that_takes_too_long() {
-        let mut command = if cfg!(windows) {
-            let mut command = Command::new("ping");
-            command.args(["-n", "30", "127.0.0.1"]);
-            command
-        } else {
-            let mut command = Command::new("sleep");
-            command.arg("30");
-            command
-        };
-        let start = Instant::now();
-        let error = output_within(&mut command, Duration::from_millis(200)).unwrap_err();
-        assert_eq!(error.kind(), io::ErrorKind::TimedOut);
-        assert!(start.elapsed() < Duration::from_secs(10));
     }
 }

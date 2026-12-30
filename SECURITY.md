@@ -16,6 +16,6 @@ Only the maintainer can read the report. The maintainer answers there, prepares 
 
 ## What the app can access
 
-The app reads the folder that you choose and saves its own settings. When you start a server, it runs Java in the folder of that server. To stop a server that another program started, it uses the RCON password in `server.properties`, only on this computer. To show which servers are running, it lists the Java processes of the computer, runs `docker ps` and asks each running server for its status. It opens no network port and sends no data to the internet.
+The app reads the folder that you choose and saves its own settings. When you start a server, it runs Java or `docker compose` in the folder of that server. To stop a server that another program started, it uses the RCON password in `server.properties`, only on this computer. To show which servers are running, it lists the Java processes of the computer, runs `docker ps` and asks each running server for its status. It opens no network port and sends no data to the internet.
 
 A mod or a server file is code from another person, and it runs with your permissions. The app does not check whether that code is safe.

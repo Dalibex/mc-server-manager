@@ -13,9 +13,7 @@ use tauri::{
     tray::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent},
 };
 
-use mcsm_core::Closing;
-
-use crate::{Shared, lock};
+use mcsm_core::{Closing, Manager as Servers};
 
 const TRAY: &str = "background";
 
@@ -41,18 +39,22 @@ pub struct TrayTexts {
 /// the list of servers can be busy, and the window must not freeze.
 pub fn ask_before_closing(window: Window) {
     thread::spawn(move || {
-        if lock(&window.state::<Shared>()).has_children() {
+        let servers = window.state::<Servers>();
+        if servers.has_children() {
             let _ = window.emit("ask-before-closing", ());
-        } else {
-            let _ = window.destroy();
+            return;
         }
+        // Docker can still be saving a world, so the app ends after that
+        let _ = window.hide();
+        servers.close_children();
+        exit_after_the_servers(window.app_handle().clone(), Duration::from_millis(100));
     });
 }
 
 /// Saves and closes the servers of the app, and then closes the app. A new start cancels it.
 #[tauri::command(async)]
-pub fn stop_and_exit(app: AppHandle, manager: State<'_, Shared>) {
-    lock(&manager).close_children();
+pub fn stop_and_exit(app: AppHandle, manager: State<'_, Servers>) {
+    manager.close_children();
     exit_after_the_servers(app, Duration::from_millis(500));
 }
 
@@ -77,17 +79,10 @@ pub fn keep_in_background(
     // Without servers or a window, the app has nothing to do
     thread::spawn(move || {
         while app.state::<Background>().is_active() {
-            let manager = app.state::<Shared>();
-            let mut manager = lock(&manager);
-            // `open_window` also needs the lock, so the app cannot end under a new window
-            if app.state::<Background>().is_active() && !manager.has_children() {
-                manager.close_children();
-                if manager.closing() == Closing::Done {
-                    app.exit(0);
-                    return;
-                }
+            let wants_to_close = || app.state::<Background>().is_active();
+            if app.state::<Servers>().close_if_empty(wants_to_close) {
+                return app.exit(0);
             }
-            drop(manager);
             thread::sleep(Duration::from_secs(2));
         }
     });
@@ -97,7 +92,7 @@ pub fn keep_in_background(
 fn exit_after_the_servers(app: AppHandle, pause: Duration) {
     thread::spawn(move || {
         loop {
-            let closing = lock(&app.state::<Shared>()).closing();
+            let closing = app.state::<Servers>().closing();
             match closing {
                 Closing::Cancelled => return,
                 Closing::Waiting => thread::sleep(pause),
@@ -147,7 +142,11 @@ pub fn open_window(app: &AppHandle) {
     let app = app.clone();
     // On Windows, creating a window inside an event blocks the app
     thread::spawn(move || {
+        let background = app.state::<Background>();
+        let servers = app.state::<Servers>();
         if let Some(window) = app.get_webview_window("main") {
+            servers.stay_open(|| {});
+            let _ = window.show();
             let _ = window.unminimize();
             let _ = window.set_focus();
             return;
@@ -155,11 +154,7 @@ pub fn open_window(app: &AppHandle) {
         let Some(config) = app.config().app.windows.first() else {
             return;
         };
-        let background = app.state::<Background>();
-        let manager = app.state::<Shared>();
-        let guard = lock(&manager);
-        background.0.store(false, Ordering::SeqCst);
-        drop(guard);
+        servers.stay_open(|| background.0.store(false, Ordering::SeqCst));
         let window = WebviewWindowBuilder::from_config(&app, config).and_then(|w| w.build());
         if window.is_ok() {
             app.remove_tray_by_id(TRAY);

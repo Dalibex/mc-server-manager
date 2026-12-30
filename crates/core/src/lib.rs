@@ -8,6 +8,7 @@ pub mod json_file;
 mod launch;
 mod manager;
 mod ping;
+mod process;
 mod properties;
 mod rcon;
 mod status;
@@ -20,7 +21,3 @@ pub use launch::{
 };
 pub use manager::{Closing, Control, Manager, ServerState, StartProblem, StartRequest};
 pub use status::{Reason, Status};
-
-/// Without this flag, Windows shows a console window for each program that the app runs.
-#[cfg(windows)]
-const CREATE_NO_WINDOW: u32 = 0x0800_0000;
