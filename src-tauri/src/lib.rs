@@ -3,7 +3,9 @@ mod settings;
 
 use std::{
     collections::BTreeMap,
-    path::PathBuf,
+    io::{self, ErrorKind},
+    path::{Path, PathBuf},
+    sync::{Mutex, PoisonError},
     time::{Duration, Instant},
 };
 
@@ -12,8 +14,26 @@ use mcsm_core::{
     Backup, ConsoleLines, DockerUsage, LaunchOptions, LaunchSettings, Manager, PlayerLists,
     Release, Server, ServerState, StartProblem, StartRequest, WorkError, json_file,
 };
+use serde::Serialize;
 use settings::Settings;
-use tauri::{AppHandle, Manager as _, RunEvent, State, WindowEvent, ipc::Channel};
+use tauri::{AppHandle, Manager as _, RunEvent, State, WebviewWindow, WindowEvent, ipc::Channel};
+use tauri_plugin_dialog::DialogExt;
+
+/// The interface translates the codes. The system and Docker explain the other errors.
+fn explain(error: io::Error) -> String {
+    let code = match error.kind() {
+        _ if error.get_ref().is_some() || error.raw_os_error().is_some() => None,
+        ErrorKind::ResourceBusy => Some("busy"),
+        ErrorKind::Unsupported => Some("unsupported"),
+        ErrorKind::PermissionDenied => Some("denied"),
+        ErrorKind::InvalidInput => Some("invalid"),
+        ErrorKind::NotFound => Some("notFound"),
+        ErrorKind::TimedOut => Some("timeout"),
+        ErrorKind::BrokenPipe => Some("closed"),
+        _ => None,
+    };
+    code.map_or_else(|| error.to_string(), |code| format!("code:{code}"))
+}
 
 fn settings_file(app: &AppHandle) -> Result<PathBuf, String> {
     let folder = app.path().app_config_dir().map_err(|e| e.to_string())?;
@@ -22,40 +42,95 @@ fn settings_file(app: &AppHandle) -> Result<PathBuf, String> {
 
 #[tauri::command(async)]
 fn load_settings(app: AppHandle) -> Result<Settings, String> {
-    json_file::load(&settings_file(&app)?).map_err(|e| e.to_string())
+    json_file::load(&settings_file(&app)?).map_err(explain)
 }
 
-/// Saves the folder only when it can be read, and returns its servers.
+/// The servers that the core has found. The interface can only name one of them, so that an error
+/// in it cannot start a program or write a file in another folder.
+#[derive(Default)]
+struct Known(Mutex<Vec<Server>>);
+
+impl Known {
+    fn replace(&self, servers: &[Server]) {
+        *self.0.lock().unwrap_or_else(PoisonError::into_inner) = servers.to_vec();
+    }
+
+    fn get(&self, folder: &Path) -> Result<Server, String> {
+        let known = self.0.lock().unwrap_or_else(PoisonError::into_inner);
+        let server = known.iter().find(|server| server.path == folder);
+        server.cloned().ok_or_else(|| "code:notFound".into())
+    }
+
+    fn all(&self, folders: &[PathBuf]) -> Result<Vec<Server>, String> {
+        folders.iter().map(|folder| self.get(folder)).collect()
+    }
+}
+
+#[derive(Serialize)]
+struct Chosen {
+    folder: PathBuf,
+    servers: Vec<Server>,
+}
+
+/// Asks the user for a folder. It saves the folder only when it can be read, and returns its
+/// servers, or nothing if the user changes their mind.
 #[tauri::command(async)]
-fn set_servers_folder(app: AppHandle, folder: PathBuf) -> Result<Vec<Server>, String> {
-    let servers = mcsm_core::scan(&folder).map_err(|e| e.to_string())?;
+fn choose_folder(
+    app: AppHandle,
+    window: WebviewWindow,
+    known: State<'_, Known>,
+) -> Result<Option<Chosen>, String> {
+    let dialog = app.dialog().file().set_parent(&window);
+    let Some(folder) = dialog.blocking_pick_folder() else {
+        return Ok(None);
+    };
+    let folder = folder.into_path().map_err(|e| e.to_string())?;
+    let servers = mcsm_core::scan(&folder).map_err(explain)?;
     let file = settings_file(&app)?;
-    let mut settings: Settings = json_file::load(&file).map_err(|e| e.to_string())?;
-    settings.servers_folder = Some(folder);
-    json_file::save(&file, &settings).map_err(|e| e.to_string())?;
-    Ok(servers)
+    let mut settings: Settings = json_file::load(&file).map_err(explain)?;
+    settings.servers_folder = Some(folder.clone());
+    json_file::save(&file, &settings).map_err(explain)?;
+    known.replace(&servers);
+    Ok(Some(Chosen { folder, servers }))
 }
 
+/// Looks for the servers in the folder of the settings.
 #[tauri::command(async)]
-fn list_servers(folder: PathBuf) -> Result<Vec<Server>, String> {
-    mcsm_core::scan(&folder).map_err(|e| e.to_string())
+fn list_servers(app: AppHandle, known: State<'_, Known>) -> Result<Vec<Server>, String> {
+    let settings: Settings = json_file::load(&settings_file(&app)?).map_err(explain)?;
+    let servers = match settings.servers_folder {
+        Some(folder) => mcsm_core::scan(&folder).map_err(explain)?,
+        None => Vec::new(),
+    };
+    known.replace(&servers);
+    Ok(servers)
 }
 
 /// Returns one state for each server, in the same order.
 #[tauri::command(async)]
-fn server_states(manager: State<'_, Manager>, servers: Vec<Server>) -> Vec<ServerState> {
-    manager.check(&servers)
+fn server_states(
+    manager: State<'_, Manager>,
+    known: State<'_, Known>,
+    servers: Vec<PathBuf>,
+) -> Result<Vec<ServerState>, String> {
+    let servers = known.all(&servers)?;
+    Ok(manager.check(&servers))
 }
 
 #[tauri::command(async)]
-fn launch_options(manager: State<'_, Manager>, server: Server) -> Result<LaunchOptions, String> {
-    manager.launch_options(&server).map_err(|e| e.to_string())
+fn launch_options(
+    manager: State<'_, Manager>,
+    known: State<'_, Known>,
+    server: PathBuf,
+) -> Result<LaunchOptions, String> {
+    let server = known.get(&server)?;
+    manager.launch_options(&server).map_err(explain)
 }
 
 /// Asks the Adoptium project for a Java that is enough for a server.
 #[tauri::command(async)]
 fn find_java(manager: State<'_, Manager>, needed: Option<u32>) -> Result<Option<Release>, String> {
-    manager.find_java(needed).map_err(|e| e.to_string())
+    manager.find_java(needed).map_err(explain)
 }
 
 /// Downloads that Java, and tells how many bytes have arrived.
@@ -65,7 +140,7 @@ fn install_java(
     needed: Option<u32>,
     progress: Channel<u64>,
 ) -> Result<(), String> {
-    let release = manager.find_java(needed).map_err(|e| e.to_string())?;
+    let release = manager.find_java(needed).map_err(explain)?;
     let release = release.ok_or("there is no Java for this computer")?;
     let mut last = Instant::now();
     manager
@@ -76,132 +151,179 @@ fn install_java(
                 let _ = progress.send(done);
             }
         })
-        .map_err(|e| e.to_string())
+        .map_err(explain)
 }
 
 #[tauri::command(async)]
 fn save_launch_settings(
     manager: State<'_, Manager>,
-    server: Server,
+    known: State<'_, Known>,
+    server: PathBuf,
     settings: LaunchSettings,
 ) -> Result<LaunchOptions, String> {
-    mcsm_core::save_settings(&server.path, &settings).map_err(|e| e.to_string())?;
-    manager.launch_options(&server).map_err(|e| e.to_string())
+    let server = known.get(&server)?;
+    mcsm_core::save_settings(&server.path, &settings).map_err(explain)?;
+    manager.launch_options(&server).map_err(explain)
 }
 
 #[tauri::command(async)]
-fn accept_eula(server: Server) -> Result<(), String> {
-    mcsm_core::accept_eula(&server.path).map_err(|e| e.to_string())
+fn accept_eula(known: State<'_, Known>, server: PathBuf) -> Result<(), String> {
+    let server = known.get(&server)?;
+    mcsm_core::accept_eula(&server.path).map_err(explain)
 }
 
 /// Returns what the user has to solve first, or nothing if the server starts.
 #[tauri::command(async)]
 fn start_server(
     manager: State<'_, Manager>,
-    server: Server,
-    servers: Vec<Server>,
+    known: State<'_, Known>,
+    server: PathBuf,
+    servers: Vec<PathBuf>,
     request: StartRequest,
 ) -> Result<Option<StartProblem>, String> {
-    manager
-        .start(&server, &servers, &request)
-        .map_err(|e| e.to_string())
+    let server = known.get(&server)?;
+    let servers = known.all(&servers)?;
+    manager.start(&server, &servers, &request).map_err(explain)
 }
 
 /// Returns the new lines of the console, after the ones that the interface has.
 #[tauri::command(async)]
 fn console_lines(
     manager: State<'_, Manager>,
-    server: Server,
+    known: State<'_, Known>,
+    server: PathBuf,
     id: u64,
     number: u64,
 ) -> Result<ConsoleLines, String> {
-    manager
-        .console(&server, id, number)
-        .map_err(|e| e.to_string())
+    let server = known.get(&server)?;
+    manager.console(&server, id, number).map_err(explain)
 }
 
 #[tauri::command(async)]
 fn game_options(
     manager: State<'_, Manager>,
-    server: Server,
+    known: State<'_, Known>,
+    server: PathBuf,
 ) -> Result<BTreeMap<String, String>, String> {
-    manager.game_options(&server).map_err(|e| e.to_string())
+    let server = known.get(&server)?;
+    manager.game_options(&server).map_err(explain)
 }
 
 #[tauri::command(async)]
 fn change_game_options(
     manager: State<'_, Manager>,
-    server: Server,
+    known: State<'_, Known>,
+    server: PathBuf,
     changes: BTreeMap<String, String>,
 ) -> Result<(), String> {
+    let server = known.get(&server)?;
     manager
         .change_game_options(&server, &changes)
-        .map_err(|e| e.to_string())
+        .map_err(explain)
 }
 
 #[tauri::command(async)]
-fn player_lists(manager: State<'_, Manager>, server: Server) -> Result<PlayerLists, String> {
-    manager.player_lists(&server).map_err(|e| e.to_string())
+fn player_lists(
+    manager: State<'_, Manager>,
+    known: State<'_, Known>,
+    server: PathBuf,
+) -> Result<PlayerLists, String> {
+    let server = known.get(&server)?;
+    manager.player_lists(&server).map_err(explain)
 }
 
 #[tauri::command(async)]
-fn docker_usage(manager: State<'_, Manager>, server: Server) -> Result<DockerUsage, String> {
-    manager.docker_usage(&server).map_err(|e| e.to_string())
+fn docker_usage(
+    manager: State<'_, Manager>,
+    known: State<'_, Known>,
+    server: PathBuf,
+) -> Result<DockerUsage, String> {
+    let server = known.get(&server)?;
+    manager.docker_usage(&server).map_err(explain)
 }
 
 #[tauri::command(async)]
-fn list_backups(manager: State<'_, Manager>, server: Server) -> Result<Vec<Backup>, String> {
-    manager.backups(&server).map_err(|e| e.to_string())
+fn list_backups(
+    manager: State<'_, Manager>,
+    known: State<'_, Known>,
+    server: PathBuf,
+) -> Result<Vec<Backup>, String> {
+    let server = known.get(&server)?;
+    manager.backups(&server).map_err(explain)
 }
 
 /// `server_states` tells how the backup or the restore continues.
 #[tauri::command(async)]
-fn back_up(manager: State<'_, Manager>, server: Server) -> Result<(), WorkError> {
+fn back_up(
+    manager: State<'_, Manager>,
+    known: State<'_, Known>,
+    server: PathBuf,
+) -> Result<(), WorkError> {
+    let server = known.get(&server).map_err(WorkError::Other)?;
     manager.back_up(&server, false)
 }
 
 #[tauri::command(async)]
 fn restore_backup(
     manager: State<'_, Manager>,
-    server: Server,
+    known: State<'_, Known>,
+    server: PathBuf,
     file_name: String,
 ) -> Result<(), WorkError> {
+    let server = known.get(&server).map_err(WorkError::Other)?;
     manager.restore(&server, &file_name)
 }
 
 #[tauri::command(async)]
 fn delete_backup(
     manager: State<'_, Manager>,
-    server: Server,
+    known: State<'_, Known>,
+    server: PathBuf,
     file_name: String,
 ) -> Result<(), String> {
-    manager
-        .delete_backup(&server, &file_name)
-        .map_err(|e| e.to_string())
+    let server = known.get(&server)?;
+    manager.delete_backup(&server, &file_name).map_err(explain)
 }
 
 #[tauri::command(async)]
-fn forget_result(manager: State<'_, Manager>, server: Server) {
-    manager.forget_result(&server);
+fn forget_result(
+    manager: State<'_, Manager>,
+    known: State<'_, Known>,
+    server: PathBuf,
+) -> Result<(), String> {
+    manager.forget_result(&known.get(&server)?);
+    Ok(())
 }
 
 #[tauri::command(async)]
 fn send_command(
     manager: State<'_, Manager>,
-    server: Server,
+    known: State<'_, Known>,
+    server: PathBuf,
     command: String,
 ) -> Result<(), String> {
-    manager.send(&server, &command).map_err(|e| e.to_string())
+    let server = known.get(&server)?;
+    manager.send(&server, &command).map_err(explain)
 }
 
 #[tauri::command(async)]
-fn stop_server(manager: State<'_, Manager>, server: Server) -> Result<(), String> {
-    manager.stop(&server).map_err(|e| e.to_string())
+fn stop_server(
+    manager: State<'_, Manager>,
+    known: State<'_, Known>,
+    server: PathBuf,
+) -> Result<(), String> {
+    let server = known.get(&server)?;
+    manager.stop(&server).map_err(explain)
 }
 
 #[tauri::command(async)]
-fn kill_server(manager: State<'_, Manager>, server: Server) -> Result<(), String> {
-    manager.kill(&server).map_err(|e| e.to_string())
+fn kill_server(
+    manager: State<'_, Manager>,
+    known: State<'_, Known>,
+    server: PathBuf,
+) -> Result<(), String> {
+    let server = known.get(&server)?;
+    manager.kill(&server).map_err(explain)
 }
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
@@ -213,10 +335,11 @@ pub fn run() {
         }))
         .plugin(tauri_plugin_dialog::init())
         .manage(Manager::default())
+        .manage(Known::default())
         .manage(Background::default())
         .invoke_handler(tauri::generate_handler![
             load_settings,
-            set_servers_folder,
+            choose_folder,
             list_servers,
             server_states,
             launch_options,

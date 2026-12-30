@@ -76,7 +76,7 @@ test("waits until the other server closes, and starts once", async () => {
   await setState({ ...stopped });
   expect(start).toHaveBeenCalledTimes(2);
   expect(start).toHaveBeenLastCalledWith(two, [one, two], {});
-  expect(starting.waiting.value).toBeNull();
+  expect(starting.waiting.value.size).toBe(0);
 });
 
 test("a cancelled start does not happen when the other server closes", async () => {
@@ -84,7 +84,7 @@ test("a cancelled start does not happen when the other server closes", async () 
   start.mockResolvedValueOnce(portInUse);
   await starting.start(two);
   await starting.stopOtherAndStart();
-  starting.cancel();
+  starting.stopWaiting(two);
   await setState(stopped);
   expect(start).toHaveBeenCalledTimes(1);
 });
@@ -107,8 +107,8 @@ test("shows why it could not stop the other server, and does not wait", async ()
   stop.mockRejectedValueOnce("permission denied");
   await starting.start(two);
   await starting.stopOtherAndStart();
-  expect(starting.failure.value).toEqual({ path: two.path, text: "permission denied" });
-  expect(starting.waiting.value).toBeNull();
+  expect(starting.failure.value).toEqual({ path: two.path, error: "permission denied" });
+  expect(starting.waiting.value.size).toBe(0);
   expect(starting.busy.value).toBe(false);
 });
 
@@ -124,4 +124,23 @@ test("starts a server again after it closes, in the same port", async () => {
     port: 25570,
     allowLowMemory: true,
   });
+});
+
+test("a restart continues when the user starts another server or closes its question", async () => {
+  const { starting, setState } = setUp();
+  await starting.restart(one);
+  start.mockResolvedValueOnce(portInUse);
+  await starting.start(two);
+  starting.cancel();
+  expect(start).toHaveBeenCalledTimes(1);
+  await setState(stopped);
+  expect(start).toHaveBeenCalledTimes(2);
+  expect(start.mock.lastCall?.[0]).toBe(one);
+});
+
+test("does not wait for a server that Docker could not stop", async () => {
+  const { starting, setState } = setUp();
+  await starting.restart(one);
+  await setState({ ...running, error: "it failed" });
+  expect(starting.waiting.value.size).toBe(0);
 });

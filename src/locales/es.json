@@ -4,7 +4,7 @@
   "changeFolder": "Cambiar carpeta",
   "refresh": "Actualizar",
   "welcomeTitle": "¿Dónde guardas tus servers?",
-  "welcomeText": "Elige la carpeta que los contiene. La app solo la lee: no cambia nada.",
+  "welcomeText": "Elige la carpeta que los contiene. La app no cambia nada en ella hasta que tú se lo pidas.",
   "emptyTitle": "No hay servers en esta carpeta",
   "emptyText": "Cada server debe estar en su propia subcarpeta.",
   "loading": "Buscando servers",
@@ -78,7 +78,8 @@
     "otherPort": "Usar el puerto {port}",
     "lowMemory": "El server puede usar hasta {needed} de memoria y ahora hay {free} libres. El PC puede ir muy lento.",
     "anyway": "Encender igualmente",
-    "busy": "Hay una copia o una restauración en marcha. Espera a que termine."
+    "busy": "Hay una copia o una restauración en marcha. Espera a que termine.",
+    "worldInUse": "{name} usa el mismo mundo y está encendido. Dos servers a la vez dañan un mundo."
   },
   "launch": {
     "title": "Arranque",
@@ -138,7 +139,7 @@
   },
   "backups": {
     "create": "Hacer copia ahora",
-    "automatic": "Copias automáticas",
+    "automatic": "Copias automáticas de la app",
     "period": "Frecuencia",
     "never": "Desactivadas",
     "minutes": "Cada {minutes} minutos de juego",
@@ -168,8 +169,11 @@
       "cannotSave": "El server no ha podido guardar el mundo, así que no hay copia",
       "savingIsOff": "Atención: el server ya no guarda solo. Escribe save-on en su consola",
       "diskFull": "No queda espacio en el disco.",
-      "other": "Ha fallado"
-    }
+      "other": "Ha fallado",
+      "worldInUse": "Otro server con el mismo mundo está encendido",
+      "dockerClosed": "Docker está cerrado, y sin él la app no sabe si el server está apagado. Ábrelo y vuelve a intentarlo."
+    },
+    "otherProgram": "Este server también tiene copias de otro programa. Si ese programa las hace solo, no actives las de la app: dos copias a la vez pueden estropearse."
   },
   "work": {
     "backup": "Haciendo una copia",
@@ -234,10 +238,10 @@
     "allow-flight": "Permitir volar",
     "allow-flight-text": "El server no expulsa a quien vuela con un mod.",
     "enable-command-block": "Bloques de comandos",
-    "enable-command-block-text": "Los bloques de comandos del mundo funcionan."
+    "enable-command-block-text": "Los bloques de comandos del mundo funcionan.",
+    "notSure": "La app no puede saber si está apagado, así que no las cambia."
   },
   "players": {
-    "error": "Ha fallado",
     "startFirst": "Enciende el server desde la app, o con RCON, para cambiar estas listas.",
     "whitelist": "Whitelist",
     "whitelistText": "Los jugadores que pueden entrar cuando está activada.",
@@ -252,7 +256,9 @@
     "name": "Nombre del jugador",
     "nameHelp": "Hasta 16 letras, números o guiones bajos.",
     "add": "Añadir",
-    "remove": "Quitar a {name}"
+    "remove": "Quitar a {name}",
+    "notAdded": "El server no ha añadido a {name}. Comprueba el nombre, o mira su respuesta en la consola.",
+    "unreachable": "Las listas de este server están en un volumen de Docker, y la app no puede leerlas."
   },
   "java": {
     "asking": "Buscando una descarga oficial…",
@@ -262,5 +268,16 @@
     "none": "No hay una descarga oficial para este sistema. Instala Java a mano.",
     "retry": "Volver a intentarlo",
     "error": "No se ha podido descargar"
-  }
+  },
+  "errors": {
+    "busy": "El server está ocupado. Espera un momento.",
+    "unsupported": "La app no puede hacerlo con este server.",
+    "denied": "El server no acepta la contraseña de RCON o falta un permiso.",
+    "invalid": "El texto no es válido.",
+    "notFound": "No se encuentra.",
+    "timeout": "El server no ha contestado a tiempo.",
+    "closed": "El server se ha cerrado.",
+    "sameProject": "Otra carpeta usa el mismo nombre de proyecto de Docker, y Docker apagaría su server para encender este. Pon otro valor en `name` dentro del archivo Compose de este server."
+  },
+  "stopToChangeFolder": "Apaga los servers de la app para cambiar de carpeta."
 }

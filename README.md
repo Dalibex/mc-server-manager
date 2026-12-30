@@ -2,22 +2,22 @@
 
 A desktop app for Windows and Linux that manages the Minecraft servers on your computer, with or without Docker.
 
-> **Early development.** The app finds and lists your servers. It cannot start or stop them yet.
+> **Early development.** There is no published version yet. Keep your own copy of your worlds.
 
-## What works
+## What it does
 
-- Choose a folder and see the servers in it: type, Minecraft version and port.
-- Detect Docker servers that use the [`itzg/minecraft-server`](https://github.com/itzg/docker-minecraft-server) image, and servers without Docker.
-- Use the app in English or Spanish.
-
-The app only reads your server folders. It does not change them.
+- Finds the servers in a folder: Vanilla, Paper, Fabric, Forge and NeoForge, or Docker with the [`itzg/minecraft-server`](https://github.com/itzg/docker-minecraft-server) image.
+- Starts, stops and restarts them, and shows their state, players, memory and live console.
+- Creates backups by hand or on its own, checks each one in full, and restores them.
+- Chooses the memory and the right Java for each server, and downloads Java if it is missing.
+- Changes the options of the game, the whitelist, the operators and the banned players.
+- Speaks English and Spanish.
 
 ## Plan
 
-1. Start, stop and restart servers. Show their state and console.
-2. Make, check and restore backups.
-3. Manage players and settings.
-4. Tray icon, crash notices and sleep prevention.
+- Notices when a server closes by itself, and no sleep of the computer while a server is open.
+- Installers for Windows and Linux.
+- A version for the terminal, for Linux computers without a window.
 
 Mods and modpacks are out of scope. [Modrinth](https://modrinth.com) and CurseForge already do that well.
 

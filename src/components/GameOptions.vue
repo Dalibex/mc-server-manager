@@ -1,11 +1,19 @@
 <script setup lang="ts">
-import { computed, onMounted, ref, shallowRef, useId } from "vue";
+import { computed, onMounted, ref, shallowRef, useId, watch } from "vue";
 import { useI18n } from "vue-i18n";
-import { changeGameOptions, gameOptions, type GameOptions, type Server } from "../api";
+import {
+  changeGameOptions,
+  gameOptions,
+  type GameOptions,
+  type Server,
+  type ServerState,
+} from "../api";
+import { useErrorText } from "../errors";
 
-const { server, isOff } = defineProps<{ server: Server; isOff: boolean }>();
+const { server, state } = defineProps<{ server: Server; state: ServerState | undefined }>();
 const emit = defineEmits<{ changed: [] }>();
 const { t } = useI18n();
+const errorText = useErrorText();
 const id = useId();
 
 const NUMBERS = {
@@ -26,7 +34,8 @@ const draft = ref<GameOptions>({});
 const error = shallowRef<string | null>(null);
 const isSaved = shallowRef(false);
 
-const canChange = computed(() => isOff && server.runtime === "native");
+const isOff = computed(() => state?.state === "stopped");
+const canChange = computed(() => isOff.value && server.runtime === "native" && !state?.work);
 const has = (key: string) => saved.value?.[key] !== undefined;
 const numbers = computed(() =>
   Object.entries(NUMBERS).flatMap(([key, [min, max]]) => (has(key) ? [{ key, min, max }] : [])),
@@ -45,7 +54,9 @@ const choices = computed(() =>
 );
 const switches = computed(() => SWITCHES.filter(has));
 const changes = computed(() => {
-  const changed = Object.entries(draft.value).filter(([key, value]) => saved.value?.[key] !== value);
+  const changed = Object.entries(draft.value).filter(
+    ([key, value]) => saved.value?.[key] !== String(value),
+  );
   return Object.fromEntries(changed.map(([key, value]) => [key, String(value)]));
 });
 const hasChanges = computed(() => Object.keys(changes.value).length > 0);
@@ -61,7 +72,7 @@ async function run(action: () => Promise<void>) {
   try {
     await action();
   } catch (reason) {
-    error.value = String(reason);
+    error.value = errorText(reason);
   }
 }
 
@@ -74,6 +85,8 @@ const save = () =>
   });
 
 onMounted(() => run(load));
+// The server writes its file when it starts
+watch(isOff, () => run(load));
 </script>
 
 <template>
@@ -85,6 +98,9 @@ onMounted(() => run(load));
     <div>
       <h3 :id="`${id}-title`" class="font-medium">{{ t("game.title") }}</h3>
       <p v-if="server.runtime === 'docker'" class="text-sm text-muted">{{ t("game.docker") }}</p>
+      <p v-else-if="state?.state === 'unknown'" class="text-sm text-muted">
+        {{ t("game.notSure") }}
+      </p>
       <p v-else-if="!isOff" class="text-sm text-muted">{{ t("game.stopFirst") }}</p>
     </div>
     <p v-if="error" role="alert" class="break-words text-warn select-text">

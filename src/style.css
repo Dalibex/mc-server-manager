@@ -5,12 +5,13 @@
   --color-panel: #1e2126;
   --color-raised: #26292f;
   --color-line: #34383f;
+  --color-control: #747d8b;
   --color-text: #ecf0f3;
   --color-muted: #a3afbd;
   --color-brand: #1bd96a;
   --color-on-brand: #0b2a17;
   --color-warn: #ffb547;
-  --color-danger: #ff6b6b;
+  --color-danger: #ff8080;
 }
 
 :root {
@@ -27,11 +28,11 @@ body {
 }
 
 @utility field {
-  @apply rounded-lg border border-line bg-base px-3 py-2;
+  @apply rounded-lg border border-control bg-base px-3 py-2;
 }
 
 @utility btn {
-  @apply rounded-lg bg-raised px-4 py-2 font-medium transition-colors hover:bg-line disabled:opacity-60;
+  @apply rounded-lg bg-line px-4 py-2 font-medium transition-colors hover:bg-line/70 disabled:opacity-60;
 }
 
 @utility btn-brand {

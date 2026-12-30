@@ -51,7 +51,7 @@ pub fn read(data: &Path) -> io::Result<BTreeMap<String, String>> {
         if let Some((key, value)) = split(line)
             && kind(key).is_some()
         {
-            options.insert(key.to_owned(), unescape(value));
+            options.insert(key.to_owned(), properties::unescape(value));
         }
     }
     Ok(options)
@@ -66,7 +66,8 @@ pub fn write(data: &Path, changes: &BTreeMap<String, String>) -> io::Result<()> 
             return Err(io::Error::new(io::ErrorKind::InvalidInput, text));
         }
     }
-    let file = data.join(properties::FILE);
+    // A link must stay a link
+    let file = data.join(properties::FILE).canonicalize()?;
     let bytes = fs::read(&file)?;
     let mut result = Vec::with_capacity(bytes.len());
     for line in bytes.split_inclusive(|byte| *byte == b'\n') {
@@ -80,8 +81,25 @@ pub fn write(data: &Path, changes: &BTreeMap<String, String>) -> io::Result<()> 
         let end = line.iter().rposition(|byte| !b"\r\n".contains(byte));
         result.extend(&line[end.map_or(0, |last| last + 1)..]);
     }
-    let temporary = data.join(format!("{}.tmp", properties::FILE));
-    fs::write(&temporary, result)?;
+    let temporary = file.with_extension("properties.tmp");
+    // An earlier error can have left it, without permission to write in it
+    let _ = fs::remove_file(&temporary);
+    let result = replace(&file, &temporary, &result);
+    if result.is_err() {
+        let _ = fs::remove_file(&temporary);
+    }
+    result
+}
+
+fn replace(file: &Path, temporary: &Path, bytes: &[u8]) -> io::Result<()> {
+    let permissions = fs::metadata(file)?.permissions();
+    if permissions.readonly() {
+        return Err(io::ErrorKind::PermissionDenied.into());
+    }
+    // The file has the RCON password, so nobody else can read the new one either
+    fs::write(temporary, "")?;
+    fs::set_permissions(temporary, permissions)?;
+    fs::write(temporary, bytes)?;
     fs::rename(temporary, file)
 }
 
@@ -142,27 +160,6 @@ fn escape(value: &str) -> String {
     text
 }
 
-fn unescape(value: &str) -> String {
-    let mut units: Vec<u16> = Vec::new();
-    let mut letters = value.chars();
-    while let Some(letter) = letters.next() {
-        let letter = match letter {
-            '\\' => match letters.next() {
-                Some('u') => {
-                    let code: String = letters.by_ref().take(4).collect();
-                    units.push(u16::from_str_radix(&code, 16).unwrap_or(0xfffd));
-                    continue;
-                }
-                Some(letter) => letter,
-                None => break,
-            },
-            letter => letter,
-        };
-        units.extend_from_slice(letter.encode_utf16(&mut [0; 2]));
-    }
-    String::from_utf16_lossy(&units)
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -191,6 +188,23 @@ mod tests {
             b"#Minecraft\r\nmotd=\\u00a76A\\u00f1o \\\\ \\ud83d\\ude00\r\nlevel-name=mu\xf1eco\r\nrcon.password=secret\r\n#pvp=true\r\npvp=false"
         );
         assert_eq!(read(data.path()).unwrap()["motd"], motd);
+    }
+
+    #[test]
+    fn a_protected_file_stays_as_it_is() {
+        let data = tempfile::tempdir().unwrap();
+        let file = data.path().join("server.properties");
+        fs::write(&file, "motd=a\n").unwrap();
+        let writable = fs::metadata(&file).unwrap().permissions();
+        let mut protected = writable.clone();
+        protected.set_readonly(true);
+        fs::set_permissions(&file, protected).unwrap();
+        let change = changes(&[("motd", "b")]);
+        assert!(write(data.path(), &change).is_err());
+        assert_eq!(fs::read_dir(data.path()).unwrap().count(), 1);
+        fs::set_permissions(&file, writable).unwrap();
+        write(data.path(), &change).unwrap();
+        assert_eq!(fs::read_to_string(&file).unwrap(), "motd=b\n");
     }
 
     #[test]

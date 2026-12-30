@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, onScopeDispose, shallowRef, watch } from "vue";
+import { computed, onScopeDispose, shallowRef } from "vue";
 import { useI18n } from "vue-i18n";
 import { dockerUsage, type Server, type ServerState } from "../api";
 import { useGigabytes } from "../gigabytes";
@@ -17,20 +17,11 @@ const container = shallowRef<{ memoryMb: number | null; started: number } | null
 async function update() {
   now.value = Date.now();
   if (server.runtime !== "docker") return;
-  const path = server.path;
   const usage = await dockerUsage(server);
-  if (path !== server.path) return;
   container.value = { memoryMb: usage.memoryMb, started: Date.parse(usage.started) };
 }
 
 const polling = startPolling({ task: update, pause: 5000, isVisible: isWindowVisible });
-watch(
-  () => server.path,
-  () => {
-    container.value = null;
-    polling.now();
-  },
-);
 onScopeDispose(polling.stop);
 
 const memoryMb = computed(() => state.usage?.memoryMb ?? container.value?.memoryMb);

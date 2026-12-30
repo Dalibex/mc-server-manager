@@ -2,6 +2,7 @@
 import { computed, onMounted, shallowRef, useId, watch } from "vue";
 import { useI18n } from "vue-i18n";
 import * as api from "../api";
+import { useWorkErrorText } from "../errors";
 import { useGigabytes } from "../gigabytes";
 import AppDialog from "./AppDialog.vue";
 
@@ -11,6 +12,7 @@ const { server, state } = defineProps<{
 }>();
 const emit = defineEmits<{ changed: [] }>();
 const { t, d } = useI18n();
+const workErrorText = useWorkErrorText();
 const gigabytes = useGigabytes();
 const id = useId();
 
@@ -23,7 +25,9 @@ const settings = shallowRef<api.LaunchSettings | null>(null);
 const error = shallowRef<string | null>(null);
 const asked = shallowRef<{ action: "restore" | "delete"; backup: api.Backup } | null>(null);
 
-const isBusy = computed(() => Boolean(state?.work));
+/** From the click until the state of the server shows the work. */
+const isSending = shallowRef(false);
+const isBusy = computed(() => isSending.value || Boolean(state?.work));
 const canBackUp = computed(
   () =>
     !isBusy.value &&
@@ -32,6 +36,15 @@ const canBackUp = computed(
 );
 const canRestore = computed(
   () => !isBusy.value && server.data !== null && state?.state === "stopped",
+);
+const whyNot = computed(() => {
+  if (state?.state === "running") return t("backups.noCommands");
+  if (state?.state === "unknown" && state.reason.code === "hiddenJava") return t("reason.hiddenJava");
+  return t("backups.notNow");
+});
+/** Two programs that copy at once can spoil a backup, because each one turns saving on again. */
+const hasOtherProgram = computed(() =>
+  (backups.value ?? []).some(({ fileName }) => !fileName.startsWith("mcsm-")),
 );
 const total = computed(() => (backups.value ?? []).reduce((sum, backup) => sum + backup.size, 0));
 
@@ -44,31 +57,22 @@ function kind({ fileName }: api.Backup) {
   return fileName.startsWith("mcsm-") ? t("backups.kind.manual") : t("backups.kind.other");
 }
 
-async function run(action: () => Promise<void>) {
+async function run(action: () => Promise<void>, blocks = true) {
   error.value = null;
+  isSending.value = blocks;
   try {
     await action();
   } catch (reason) {
-    error.value = api.isWorkError(reason) ? workErrorText(reason) : String(reason);
+    error.value = workErrorText(reason);
   }
-}
-
-function workErrorText(reason: api.WorkError) {
-  return reason.code === "diskFull"
-    ? t("backups.error.diskFull")
-    : `${t(`backups.error.${reason.code}`)}: ${reason.detail}`;
+  isSending.value = false;
 }
 
 const load = () =>
   run(async () => {
-    const path = server.path;
-    const found = await api.listBackups(server);
-    const options = await api.launchOptions(server);
-    // The user can choose another server while the answer arrives
-    if (path !== server.path) return;
-    backups.value = found;
-    settings.value = options.settings;
-  });
+    backups.value = await api.listBackups(server);
+    settings.value = (await api.launchOptions(server)).settings;
+  }, false);
 
 const backUp = () =>
   run(async () => {
@@ -102,18 +106,13 @@ function confirm() {
 const valueOf = (event: Event) => Number((event.target as HTMLSelectElement).value);
 
 onMounted(load);
+// A backup that ends changes the list
 watch(
-  () => server.path,
-  () => {
-    backups.value = null;
-    settings.value = null;
-    void load();
+  () => Boolean(state?.work),
+  (isWorking) => {
+    if (!isWorking) void load();
   },
 );
-// A backup that ends changes the list
-watch(isBusy, (busy) => {
-  if (!busy) void load();
-});
 </script>
 
 <template>
@@ -127,7 +126,7 @@ watch(isBusy, (busy) => {
           {{ t("backups.create") }}
         </button>
         <p v-if="!isBusy && !canBackUp" class="text-sm text-muted">
-          {{ t(state?.state === "running" ? "backups.noCommands" : "backups.notNow") }}
+          {{ whyNot }}
         </p>
       </div>
       <p v-if="error" role="alert" class="break-words text-warn select-text">{{ error }}</p>
@@ -162,6 +161,7 @@ watch(isBusy, (busy) => {
           </div>
         </div>
         <p class="text-sm text-muted">{{ t("backups.automaticText") }}</p>
+        <p v-if="hasOtherProgram" class="text-sm text-warn">{{ t("backups.otherProgram") }}</p>
       </div>
 
       <p v-if="backups && !backups.length" class="text-muted">{{ t("backups.empty") }}</p>

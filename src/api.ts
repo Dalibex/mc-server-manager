@@ -1,6 +1,5 @@
 import { Channel, invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
-import { open } from "@tauri-apps/plugin-dialog";
 
 export interface Server {
   name: string;
@@ -54,8 +53,8 @@ export type ServerState = Status & {
 export type WorkKind = "backup" | "automaticBackup" | "restore";
 
 export type WorkError =
-  | { code: "diskFull" }
-  | { code: "cannotSave" | "savingIsOff" | "other"; detail: string };
+  | { code: "diskFull" | "dockerClosed" }
+  | { code: "cannotSave" | "savingIsOff" | "worldInUse" | "other"; detail: string };
 
 export const isWorkError = (value: unknown): value is WorkError =>
   typeof value === "object" && value !== null && "code" in value;
@@ -121,6 +120,7 @@ export interface StartRequest {
 export type StartProblem =
   | { kind: "alreadyRunning" | "busy" | "maybeRunning" | "noProgram" | "noDocker" | "needsEula" }
   | { kind: "noJava"; needed: number | null }
+  | { kind: "worldInUse"; server: string }
   | {
       kind: "portInUse";
       port: number;
@@ -133,21 +133,24 @@ export type StartProblem =
 export const loadSettings = () =>
   invoke<{ serversFolder: string | null }>("load_settings");
 
-export const setServersFolder = (folder: string) =>
-  invoke<Server[]>("set_servers_folder", { folder });
+/** Asks the user for the folder of the servers. */
+export const chooseFolder = () =>
+  invoke<{ folder: string; servers: Server[] } | null>("choose_folder");
 
-export const listServers = (folder: string) =>
-  invoke<Server[]>("list_servers", { folder });
+/** Looks for the servers in the folder that the user chose. */
+export const listServers = () => invoke<Server[]>("list_servers");
+
+const pathOf = (server: Server) => server.path;
 
 /** Returns one state for each server, in the same order. */
 export const serverStates = (servers: Server[]) =>
-  invoke<ServerState[]>("server_states", { servers });
+  invoke<ServerState[]>("server_states", { servers: servers.map(pathOf) });
 
 export const launchOptions = (server: Server) =>
-  invoke<LaunchOptions>("launch_options", { server });
+  invoke<LaunchOptions>("launch_options", { server: server.path });
 
 export const saveLaunchSettings = (server: Server, settings: LaunchSettings) =>
-  invoke<LaunchOptions>("save_launch_settings", { server, settings });
+  invoke<LaunchOptions>("save_launch_settings", { server: server.path, settings });
 
 export interface JavaRelease {
   version: string;
@@ -165,13 +168,13 @@ export function installJava(needed: number | null, onProgress: (bytes: number) =
   return invoke<void>("install_java", { needed, progress });
 }
 
-export const acceptEula = (server: Server) => invoke<void>("accept_eula", { server });
+export const acceptEula = (server: Server) => invoke<void>("accept_eula", { server: server.path });
 
 /** Returns what the user has to solve first, or nothing if the server starts. */
 export const startServer = (server: Server, servers: Server[], request: StartRequest) =>
-  invoke<StartProblem | null>("start_server", { server, servers, request });
+  invoke<StartProblem | null>("start_server", { server: server.path, servers: servers.map(pathOf), request });
 
-export const stopServer = (server: Server) => invoke<void>("stop_server", { server });
+export const stopServer = (server: Server) => invoke<void>("stop_server", { server: server.path });
 
 export interface ConsoleLines {
   /** With a different number, the lines replace the earlier ones. */
@@ -183,19 +186,19 @@ export interface ConsoleLines {
 
 /** Returns the new lines of the console, after the ones that the interface has. */
 export const consoleLines = (server: Server, id: number, number: number) =>
-  invoke<ConsoleLines>("console_lines", { server, id, number });
+  invoke<ConsoleLines>("console_lines", { server: server.path, id, number });
 
 /** Sends a command of the game. The answer arrives in the console. */
 export const sendCommand = (server: Server, command: string) =>
-  invoke<void>("send_command", { server, command });
+  invoke<void>("send_command", { server: server.path, command });
 
 /** The options of `server.properties`. Each version of the game has its own ones. */
 export type GameOptions = Partial<Record<string, string>>;
 
-export const gameOptions = (server: Server) => invoke<GameOptions>("game_options", { server });
+export const gameOptions = (server: Server) => invoke<GameOptions>("game_options", { server: server.path });
 
 export const changeGameOptions = (server: Server, changes: GameOptions) =>
-  invoke<void>("change_game_options", { server, changes });
+  invoke<void>("change_game_options", { server: server.path, changes });
 
 export interface PlayerLists {
   whitelist: string[];
@@ -203,28 +206,28 @@ export interface PlayerLists {
   banned: string[];
 }
 
-export const playerLists = (server: Server) => invoke<PlayerLists>("player_lists", { server });
+export const playerLists = (server: Server) => invoke<PlayerLists>("player_lists", { server: server.path });
 
 /** What a container uses. Docker needs one or two seconds to measure it. */
 export const dockerUsage = (server: Server) =>
-  invoke<{ memoryMb: number | null; started: string }>("docker_usage", { server });
+  invoke<{ memoryMb: number | null; started: string }>("docker_usage", { server: server.path });
 
-export const listBackups = (server: Server) => invoke<Backup[]>("list_backups", { server });
+export const listBackups = (server: Server) => invoke<Backup[]>("list_backups", { server: server.path });
 
 /** Starts a backup. The state of the server tells how it continues. */
-export const backUp = (server: Server) => invoke<void>("back_up", { server });
+export const backUp = (server: Server) => invoke<void>("back_up", { server: server.path });
 
 /** Starts to replace the world with the one of a backup. */
 export const restoreBackup = (server: Server, fileName: string) =>
-  invoke<void>("restore_backup", { server, fileName });
+  invoke<void>("restore_backup", { server: server.path, fileName });
 
 export const deleteBackup = (server: Server, fileName: string) =>
-  invoke<void>("delete_backup", { server, fileName });
+  invoke<void>("delete_backup", { server: server.path, fileName });
 
-export const forgetResult = (server: Server) => invoke<void>("forget_result", { server });
+export const forgetResult = (server: Server) => invoke<void>("forget_result", { server: server.path });
 
 /** Ends the process without saving the world. */
-export const killServer = (server: Server) => invoke<void>("kill_server", { server });
+export const killServer = (server: Server) => invoke<void>("kill_server", { server: server.path });
 
 /** Saves and closes the servers of the app, and then closes the app. */
 export const stopAndExit = () => invoke<void>("stop_and_exit");
@@ -238,4 +241,3 @@ export type NeedsApp = "servers" | "backups";
 export const onAskBeforeClosing = (ask: (reason: NeedsApp) => void) =>
   listen<NeedsApp>("ask-before-closing", (event) => ask(event.payload));
 
-export const askFolder = () => open({ directory: true });

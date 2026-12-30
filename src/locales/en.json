@@ -4,7 +4,7 @@
   "changeFolder": "Change folder",
   "refresh": "Refresh",
   "welcomeTitle": "Where do you keep your servers?",
-  "welcomeText": "Choose the folder that contains them. The app only reads it and changes nothing.",
+  "welcomeText": "Choose the folder that contains them. The app changes nothing in it until you ask.",
   "emptyTitle": "There are no servers in this folder",
   "emptyText": "Each server must be in its own subfolder.",
   "loading": "Looking for servers",
@@ -78,7 +78,8 @@
     "otherPort": "Use port {port}",
     "lowMemory": "The server can use up to {needed} of memory, and {free} are free now. The computer can become very slow.",
     "anyway": "Start anyway",
-    "busy": "A backup or a restore is in progress. Wait until it ends."
+    "busy": "A backup or a restore is in progress. Wait until it ends.",
+    "worldInUse": "{name} has the same world and is running. Two servers at once damage a world."
   },
   "launch": {
     "title": "Start options",
@@ -138,7 +139,7 @@
   },
   "backups": {
     "create": "Back up now",
-    "automatic": "Automatic backups",
+    "automatic": "Automatic backups of the app",
     "period": "Frequency",
     "never": "Off",
     "minutes": "Every {minutes} minutes of play",
@@ -168,8 +169,11 @@
       "cannotSave": "The server could not save its world, so there is no backup",
       "savingIsOff": "Attention: the server no longer saves by itself. Write save-on in its console",
       "diskFull": "The disk is full.",
-      "other": "It failed"
-    }
+      "other": "It failed",
+      "worldInUse": "Another server with the same world is running",
+      "dockerClosed": "Docker is closed, and without it the app does not know whether the server is stopped. Open it and try again."
+    },
+    "otherProgram": "This server also has backups of another program. If that program creates them by itself, keep the ones of the app off: two backups at once can spoil each other."
   },
   "work": {
     "backup": "Backing up",
@@ -234,10 +238,10 @@
     "allow-flight": "Allow flight",
     "allow-flight-text": "The server does not kick players who fly with a mod.",
     "enable-command-block": "Command blocks",
-    "enable-command-block-text": "The command blocks of the world work."
+    "enable-command-block-text": "The command blocks of the world work.",
+    "notSure": "The app cannot tell whether it is stopped, so it does not change them."
   },
   "players": {
-    "error": "It failed",
     "startFirst": "Start the server from the app, or with RCON, to change these lists.",
     "whitelist": "Whitelist",
     "whitelistText": "The players who can join when it is on.",
@@ -252,7 +256,9 @@
     "name": "Name of the player",
     "nameHelp": "Up to 16 letters, numbers or underscores.",
     "add": "Add",
-    "remove": "Remove {name}"
+    "remove": "Remove {name}",
+    "notAdded": "The server did not add {name}. Check the name, or read its answer in the console.",
+    "unreachable": "The lists of this server are in a Docker volume, and the app cannot read them."
   },
   "java": {
     "asking": "Looking for an official download…",
@@ -262,5 +268,16 @@
     "none": "There is no official download for this system. Install Java yourself.",
     "retry": "Try again",
     "error": "The download failed"
-  }
+  },
+  "errors": {
+    "busy": "The server is busy. Wait a moment.",
+    "unsupported": "The app cannot do this with this server.",
+    "denied": "The server does not accept the RCON password, or a permission is missing.",
+    "invalid": "The text is not valid.",
+    "notFound": "It was not found.",
+    "timeout": "The server did not answer in time.",
+    "closed": "The server has closed.",
+    "sameProject": "Another folder has the same Docker project name, and Docker would stop its server to start this one. Write another value in `name` in the Compose file of this server."
+  },
+  "stopToChangeFolder": "Stop the servers of the app to change the folder."
 }

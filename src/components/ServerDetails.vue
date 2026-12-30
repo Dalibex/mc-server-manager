@@ -2,6 +2,7 @@
 import { computed, shallowRef, useId } from "vue";
 import { useI18n } from "vue-i18n";
 import type { Server, ServerState } from "../api";
+import { useErrorText } from "../errors";
 import GameOptions from "./GameOptions.vue";
 import LaunchSettings from "./LaunchSettings.vue";
 import ServerBackups from "./ServerBackups.vue";
@@ -37,6 +38,7 @@ const emit = defineEmits<{
 }>();
 const { t } = useI18n();
 
+const errorText = useErrorText();
 const id = useId();
 const TABS = ["summary", "console", "players", "backups", "settings"] as const;
 /** It stays when the user chooses another server. */
@@ -59,7 +61,7 @@ const port = computed(() => state?.port ?? server.port);
 const isOff = computed(() => state?.state === "stopped");
 const reason = computed(() => (state && "reason" in state ? state.reason : null));
 const lastLines = computed(() =>
-  reason.value?.code === "closed" ? reason.value.detail : (state?.error ?? ""),
+  reason.value?.code === "closed" ? reason.value.detail : errorText(state?.error ?? ""),
 );
 const reasonText = computed(() => {
   if (!reason.value) return null;
@@ -74,14 +76,14 @@ const reasonText = computed(() => {
         <div class="min-w-0">
           <h2 class="text-2xl font-semibold break-words">{{ server.name }}</h2>
           <p class="text-muted">
-            <ServerStatus class="font-medium text-text" :status="state" />
+            <ServerStatus role="status" class="font-medium text-text" :status="state" />
             <template v-if="port"> · {{ t("port", { port }) }}</template>
           </p>
         </div>
         <ServerControls
-          v-if="state && !waitingFor"
+          v-if="state"
           :state="state"
-          :busy="busy"
+          :busy="busy || waitingFor !== null"
           @start="emit('start')"
           @stop="emit('stop')"
           @restart="emit('restart')"
@@ -114,15 +116,21 @@ const reasonText = computed(() => {
       :aria-labelledby="`${id}-${tab}`"
       class="flex flex-1 flex-col gap-5"
     >
-      <ServerConsole v-if="tab === 'console'" :server="server" :state="state" />
+      <ServerConsole
+        v-if="tab === 'console'"
+        :key="`console-${server.path}`"
+        :server="server"
+        :state="state"
+      />
       <ServerPlayers
         v-else-if="tab === 'players'"
-        :key="server.path"
+        :key="`players-${server.path}`"
         :server="server"
         :state="state"
       />
       <ServerBackups
         v-else-if="tab === 'backups'"
+        :key="`backups-${server.path}`"
         :server="server"
         :state="state"
         @changed="emit('changed')"
@@ -130,15 +138,15 @@ const reasonText = computed(() => {
       <template v-else-if="tab === 'settings'">
         <LaunchSettings
           v-if="server.runtime === 'native'"
-          :key="server.path"
+          :key="`launch-${server.path}`"
           :server="server"
           :is-on="!isOff"
         />
         <GameOptions
           v-if="server.data !== null"
-          :key="server.path"
+          :key="`game-${server.path}`"
           :server="server"
-          :is-off="isOff"
+          :state="state"
           @changed="emit('rescan')"
         />
       </template>
@@ -146,7 +154,12 @@ const reasonText = computed(() => {
         <p v-if="server.problem" class="rounded-xl border border-warn p-4 text-warn">
           {{ t("problem") }}: {{ server.problem }}
         </p>
-        <ServerUsage v-if="state?.state === 'running'" :server="server" :state="state" />
+        <ServerUsage
+          v-if="state?.state === 'running'"
+          :key="`usage-${server.path}`"
+          :server="server"
+          :state="state"
+        />
         <dl class="grid gap-3 sm:grid-cols-3">
           <div v-for="fact in facts" :key="fact.label" class="rounded-xl bg-raised p-4">
             <dt class="text-sm text-muted">{{ fact.label }}</dt>
