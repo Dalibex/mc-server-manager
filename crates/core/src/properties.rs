@@ -55,6 +55,10 @@ pub fn unescape(value: &str) -> String {
                     units.push(u16::from_str_radix(&code, 16).unwrap_or(0xfffd));
                     continue;
                 }
+                Some('n') => '\n',
+                Some('r') => '\r',
+                Some('t') => '\t',
+                Some('f') => '\u{c}',
                 Some(letter) => letter,
                 None => break,
             },

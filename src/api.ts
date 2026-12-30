@@ -241,6 +241,14 @@ export const onlinePlayers = (server: Server) =>
 export const playerSkin = (name: string, uuid: string | null) =>
   invoke<ArrayBuffer>("player_skin", { name, uuid });
 
+/** The PNG file of the picture of a server, which is empty if it has none. */
+export const serverIcon = (server: Server) =>
+  invoke<ArrayBuffer>("server_icon", { server: server.path });
+
+/** Opens `server.properties` in the text editor of the system. */
+export const openGameOptions = (server: Server) =>
+  invoke<void>("open_game_options", { server: server.path });
+
 /** What a container uses. Docker needs one or two seconds to measure it. */
 export const dockerUsage = (server: Server) =>
   invoke<{

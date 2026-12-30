@@ -301,6 +301,23 @@ async fn in_background<T: Send + 'static>(
         .map_err(|error| error.to_string())?
 }
 
+/// Returns the bytes of a PNG file, and none if the server has no icon.
+#[tauri::command(async)]
+fn server_icon(known: State<'_, Known>, server: PathBuf) -> Result<Response, String> {
+    let server = known.get(&server)?;
+    let data = server.data.ok_or("code:unsupported")?;
+    let icon = mcsm_core::server_icon(&data).map_err(explain)?;
+    Ok(Response::new(icon.unwrap_or_default()))
+}
+
+/// Opens `server.properties` in the text editor of the system.
+#[tauri::command(async)]
+fn open_game_options(known: State<'_, Known>, server: PathBuf) -> Result<(), String> {
+    let server = known.get(&server)?;
+    let data = server.data.ok_or("code:unsupported")?;
+    mcsm_core::open_file(&data).map_err(explain)
+}
+
 #[tauri::command(async)]
 fn docker_usage(
     manager: State<'_, Manager>,
@@ -432,6 +449,8 @@ pub fn run() {
             known_players,
             online_players,
             player_skin,
+            server_icon,
+            open_game_options,
             docker_usage,
             list_backups,
             back_up,
