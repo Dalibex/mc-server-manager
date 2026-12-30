@@ -2,7 +2,7 @@
 
 A desktop app for Windows and Linux that manages the Minecraft servers on your computer, with or without Docker.
 
-> **Early development.** There is no published version yet. Keep your own copy of your worlds.
+> **First version.** Download the installer for Windows or Linux from [the releases](https://github.com/Dalibex/mc-server-manager/releases). Keep your own copy of your worlds. The installers are not signed, so Windows can warn you before it opens the file.
 
 ## What it does
 
@@ -17,7 +17,6 @@ A desktop app for Windows and Linux that manages the Minecraft servers on your c
 ## Plan
 
 - Notices when a server closes by itself, and no sleep of the computer while a server is open.
-- Installers for Windows and Linux.
 - A version for the terminal, for Linux computers without a window.
 
 Mods and modpacks are out of scope. [Modrinth](https://modrinth.com) and CurseForge already do that well.

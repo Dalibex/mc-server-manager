@@ -4,6 +4,8 @@ This file lists the changes that a user of the app can notice. It follows [Keep 
 
 ## [Unreleased]
 
+## [0.1.0] - 2026-12-30
+
 ### Added
 
 - List of the Minecraft servers in a folder, with their type, version and port.
