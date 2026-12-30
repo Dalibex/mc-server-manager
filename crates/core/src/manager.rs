@@ -1,11 +1,11 @@
 use std::{
-    collections::{HashMap, VecDeque},
+    collections::HashMap,
     fs,
-    io::{self, BufRead, BufReader, Read, Write},
+    io::{self, Write},
     net::{Ipv4Addr, SocketAddr, TcpListener},
     path::{Path, PathBuf},
     process::{Child, ChildStdin, Command, Stdio},
-    sync::{Arc, Mutex, MutexGuard, PoisonError},
+    sync::{Mutex, MutexGuard, PoisonError},
     thread::{self, JoinHandle},
     time::{Duration, Instant},
 };
@@ -14,6 +14,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::{
     Runtime, Server,
+    console::{self, ConsoleLines, DockerLog, Log, LogFile, SharedLog},
     docker::Docker,
     launch::{self, LaunchOptions},
     ping,
@@ -23,12 +24,14 @@ use crate::{
     status::{Checked, Monitor, Reason, Status},
 };
 
-/// The lines of the console that the app keeps for each server.
-const LINES: usize = 1000;
 /// The lines that explain why a server closed.
 const LAST_LINES: usize = 15;
 /// A large modpack needs time to save, so the app waits before it offers to end the process.
 const SLOW_STOP: Duration = Duration::from_secs(3 * 60);
+/// The interface asks for the lines several times a second while it shows them.
+const UNUSED_LOG: Duration = Duration::from_secs(20);
+/// Some commands of large mods need time.
+const SLOW_COMMAND: Duration = Duration::from_secs(60);
 
 /// Starts and stops the servers. Without Docker, the ones that it starts are its children, and
 /// it reads their console. It can also see the ones that another program started.
@@ -55,13 +58,19 @@ struct Servers {
     errors: HashMap<PathBuf, String>,
     /// The open servers in the last check.
     open: HashMap<PathBuf, Open>,
+    /// The containers in the last check, open or not.
+    containers: HashMap<PathBuf, String>,
+    /// The consoles of the servers of the app that have closed.
+    old_logs: HashMap<PathBuf, SharedLog>,
+    docker_logs: HashMap<PathBuf, DockerLog>,
+    log_files: HashMap<PathBuf, LogFile>,
     exit: Exit,
 }
 
 struct Running {
     process: Child,
     console: ChildStdin,
-    lines: Arc<Mutex<VecDeque<String>>>,
+    log: SharedLog,
     readers: Vec<JoinHandle<()>>,
     port: u16,
     was_ready: bool,
@@ -341,6 +350,90 @@ impl Manager {
         }
     }
 
+    /// Returns the new lines of the console of a server, after the ones that the interface has.
+    pub fn console(&self, server: &Server, id: u64, number: u64) -> io::Result<ConsoleLines> {
+        let mut known = lock(&self.servers);
+        let known = &mut *known;
+        let path = &server.path;
+        if let Some(child) = known.children.get(path) {
+            return Ok(console::lock(&child.log).since(id, number));
+        }
+        if server.runtime == Runtime::Docker {
+            let Some(container) = known.containers.get(path) else {
+                return Ok(Log::default().since(0, 0));
+            };
+            // Docker closes the log when the container stops, so open it again after a start
+            let is_old = known
+                .docker_logs
+                .get_mut(path)
+                .is_none_or(|open| open.can_open_again() && known.open.contains_key(path));
+            if is_old {
+                let open = DockerLog::open(self.docker.logs(container))?;
+                known.docker_logs.insert(path.clone(), open);
+            }
+            let open = known
+                .docker_logs
+                .get_mut(path)
+                .ok_or(io::ErrorKind::NotFound)?;
+            open.used = Instant::now();
+            return Ok(console::lock(&open.log).since(id, number));
+        }
+        if let Some(log) = known.old_logs.get(path) {
+            return Ok(console::lock(log).since(id, number));
+        }
+        let file = known.log_files.entry(path.clone());
+        let file = file.or_insert_with(|| LogFile::new(path));
+        file.update()?;
+        Ok(file.log.since(id, number))
+    }
+
+    /// Sends a command of the user. The answer arrives in the console.
+    pub fn send(&self, server: &Server, command: &str) -> io::Result<()> {
+        let command = command.trim().trim_start_matches('/');
+        if command.is_empty() || command.contains(['\n', '\r']) || command.starts_with('-') {
+            return Err(io::ErrorKind::InvalidInput.into());
+        }
+        if command == "stop" {
+            return self.stop(server);
+        }
+        let path = &server.path;
+        let open = {
+            let mut known = lock(&self.servers);
+            if let Some(child) = known.children.get_mut(path) {
+                console::lock(&child.log).push_command(command, "");
+                return child.write(command);
+            }
+            known.open.get(path).cloned()
+        };
+        // The server can need seconds to answer
+        let answer = match open {
+            Some(Open {
+                control: Control::Rcon,
+                ..
+            }) => {
+                let rcon = Rcon::of(server).ok_or(io::ErrorKind::Unsupported)?;
+                rcon.run(command, SLOW_COMMAND)?
+            }
+            Some(Open {
+                control: Control::Docker,
+                container: Some(container),
+                ..
+            }) => {
+                let answer = self.docker.command(&container, command, SLOW_COMMAND);
+                answer.map_err(io::Error::other)?
+            }
+            _ => return Err(io::ErrorKind::Unsupported.into()),
+        };
+        let mut known = lock(&self.servers);
+        if let Some(file) = known.log_files.get_mut(path) {
+            file.log.push_command(command, &answer);
+        }
+        if let Some(open) = known.docker_logs.get(path) {
+            console::lock(&open.log).push_command(command, &answer);
+        }
+        Ok(())
+    }
+
     /// Whether a server of the app is still open. The ones with Docker do not need the app.
     pub fn has_children(&self) -> bool {
         let mut known = lock(&self.servers);
@@ -407,9 +500,13 @@ impl Servers {
             // Someone can also write `stop` in the game. That is not a failure.
             if !requested && !(exit.success() && child.was_ready) {
                 child.wait_for_lines();
-                self.failures.insert(path, child.last_lines());
+                self.failures.insert(path.clone(), child.last_lines());
             }
+            self.old_logs.insert(path, child.log);
         }
+
+        self.docker_logs
+            .retain(|_, open| open.used.elapsed() < UNUSED_LOG);
 
         let ended: Vec<_> = self
             .jobs
@@ -461,8 +558,13 @@ impl Servers {
             }
             _ => Control::None,
         };
+        match &found.container {
+            Some(container) => self.containers.insert(path.clone(), container.clone()),
+            None => self.containers.remove(path),
+        };
         if found.process.is_some() || control != Control::None {
             self.failures.remove(path);
+            self.old_logs.remove(path);
             let open = Open {
                 process: found.process,
                 container: found.container.clone(),
@@ -569,11 +671,10 @@ impl Servers {
             .stdout(Stdio::piped())
             .stderr(Stdio::piped())
             .spawn()?;
-        let lines = Arc::new(Mutex::new(VecDeque::new()));
-        // A server stops when nobody reads its output
+        let log = SharedLog::default();
         let readers = vec![
-            keep_lines(process.stdout.take(), &lines),
-            keep_lines(process.stderr.take(), &lines),
+            console::follow(process.stdout.take(), &log),
+            console::follow(process.stderr.take(), &log),
         ];
         let console = process.stdin.take().ok_or(io::ErrorKind::BrokenPipe)?;
         self.failures.remove(folder);
@@ -581,7 +682,7 @@ impl Servers {
         let running = Running {
             process,
             console,
-            lines,
+            log,
             readers,
             port,
             was_ready: false,
@@ -625,9 +726,13 @@ fn last_lines<'a>(lines: impl DoubleEndedIterator<Item = &'a str>) -> String {
 }
 
 impl Running {
-    fn stop(&mut self) -> io::Result<()> {
-        self.console.write_all(b"stop\n")?;
+    fn write(&mut self, command: &str) -> io::Result<()> {
+        self.console.write_all(format!("{command}\n").as_bytes())?;
         self.console.flush()
+    }
+
+    fn stop(&mut self) -> io::Result<()> {
+        self.write("stop")
     }
 
     /// The last lines can arrive after the process has ended.
@@ -641,29 +746,8 @@ impl Running {
     }
 
     fn last_lines(&self) -> String {
-        last_lines(lock(&self.lines).iter().map(String::as_str))
+        last_lines(console::lock(&self.log).iter())
     }
-}
-
-fn keep_lines(
-    stream: Option<impl Read + Send + 'static>,
-    lines: &Arc<Mutex<VecDeque<String>>>,
-) -> JoinHandle<()> {
-    let lines = Arc::clone(lines);
-    thread::spawn(move || {
-        let Some(stream) = stream else { return };
-        let mut stream = BufReader::new(stream);
-        let mut line = Vec::new();
-        while matches!(stream.read_until(b'\n', &mut line), Ok(length) if length > 0) {
-            let text = String::from_utf8_lossy(&line).trim_end().to_owned();
-            line.clear();
-            let mut lines = lock(&lines);
-            if lines.len() == LINES {
-                lines.pop_front();
-            }
-            lines.push_back(text);
-        }
-    })
 }
 
 fn wanted_port(server: &Server, request: &StartRequest) -> u16 {
@@ -750,6 +834,8 @@ fn is_in_use(port: u16) -> bool {
 
 #[cfg(test)]
 mod tests {
+    use std::io::Read;
+
     use super::*;
     use crate::{
         scan,
@@ -1133,6 +1219,39 @@ mod tests {
         assert!(start.is_err());
     }
 
+    #[test]
+    fn shows_the_console_and_sends_commands() {
+        let world = World::new();
+        let server = &world.servers[0];
+        let manager = Manager::default();
+        let text = |id, number| manager.console(server, id, number).unwrap();
+
+        // Closed, with the file of the last time
+        fs::create_dir(server.path.join("logs")).unwrap();
+        fs::write(server.path.join("logs/latest.log"), "old line\n").unwrap();
+        let old = text(0, 0);
+        assert_eq!(old.lines, ["old line"]);
+
+        world.spawn(&manager, world.port);
+        until(|| text(old.id, old.next).lines.contains(&"ready".to_owned()));
+        let before = text(0, 0);
+        assert_ne!(before.id, old.id);
+        manager.send(server, "/say hola ñ").unwrap();
+        until(|| {
+            let lines = text(before.id, before.next).lines;
+            lines == ["> say hola ñ", "command say hola ñ"]
+        });
+        for wrong in ["", " / ", "say\nstop", "--help"] {
+            assert!(manager.send(server, wrong).is_err());
+        }
+
+        // The console is still there after the server closes, which is not a failure
+        manager.send(server, "stop").unwrap();
+        until(|| world.first(&manager).status == Status::Stopped(None));
+        assert!(text(before.id, 0).lines.contains(&"saved".to_owned()));
+        assert!(manager.send(server, "list").is_err());
+    }
+
     /// A `docker` that writes what it receives in `calls.txt` and answers with the files next
     /// to it: `ps.txt`, and `error.txt` if it has to fail.
     struct FakeDocker(tempfile::TempDir);
@@ -1143,9 +1262,9 @@ mod tests {
             let docker = Self(folder);
             docker.answer("");
             #[cfg(windows)]
-            let script = "@echo off\r\nif \"%1\"==\"ps\" (type \"%~dp0ps.txt\" & exit /b 0)\r\n>>\"%~dp0calls.txt\" echo %*\r\nif exist \"%~dp0error.txt\" (type \"%~dp0error.txt\" 1>&2 & exit /b 1)\r\n";
+            let script = "@echo off\r\nif \"%1\"==\"ps\" (type \"%~dp0ps.txt\" & exit /b 0)\r\n>>\"%~dp0calls.txt\" echo %*\r\nif \"%1\"==\"logs\" echo from docker\r\nif exist \"%~dp0error.txt\" (type \"%~dp0error.txt\" 1>&2 & exit /b 1)\r\n";
             #[cfg(not(windows))]
-            let script = "#!/bin/sh\nhere=$(dirname \"$0\")\nif [ \"$1\" = ps ]; then cat \"$here/ps.txt\"; exit 0; fi\necho \"$*\" >> \"$here/calls.txt\"\nif [ -f \"$here/error.txt\" ]; then cat \"$here/error.txt\" >&2; exit 1; fi\n";
+            let script = "#!/bin/sh\nhere=$(dirname \"$0\")\nif [ \"$1\" = ps ]; then cat \"$here/ps.txt\"; exit 0; fi\necho \"$*\" >> \"$here/calls.txt\"\nif [ \"$1\" = logs ]; then echo from docker; fi\nif [ -f \"$here/error.txt\" ]; then cat \"$here/error.txt\" >&2; exit 1; fi\n";
             fs::write(docker.program(), script).unwrap();
             #[cfg(unix)]
             {
@@ -1215,7 +1334,15 @@ mod tests {
         // Docker keeps it open without the app
         assert!(!manager.has_children());
 
-        until(|| lock(&manager.servers).jobs.is_empty() || state().port.is_some());
+        until(|| lock(&manager.servers).jobs.is_empty());
+        let console = |id, number| manager.console(server, id, number).unwrap();
+        until(|| console(0, 0).lines == ["from docker"]);
+        let first = console(0, 0);
+        manager.send(server, "list all").unwrap();
+        let answer = console(first.id, first.next);
+        // This Docker ends at once, so the app opens the console again
+        assert!(answer.lines.contains(&"> list all".to_owned()) || answer.id != first.id);
+
         manager.stop(server).unwrap();
         manager.close_children();
         // The app waits until Docker has the order
@@ -1225,14 +1352,15 @@ mod tests {
         let calls = docker.calls();
         let calls: Vec<_> = calls.lines().map(str::trim).collect();
         let up = "compose --ansi never --progress plain up --detach";
+        let calls: Vec<_> = calls.iter().map(|call| call.replace('"', "")).collect();
+        assert_eq!(calls[..2], [up, up]);
+        assert!(calls.contains(&"logs --follow --tail 500 mc".to_owned()));
+        assert!(calls.contains(&"exec mc rcon-cli list all".to_owned()));
+        let last = &calls[calls.len() - 2..];
+        assert_eq!(last[0], "exec mc rcon-cli save-all flush");
         assert_eq!(
-            calls,
-            [
-                up,
-                up,
-                "exec mc rcon-cli save-all flush",
-                "compose --ansi never --progress plain stop --timeout 3600",
-            ]
+            last[1],
+            "compose --ansi never --progress plain stop --timeout 3600"
         );
     }
 }

@@ -1,0 +1,48 @@
+import { expect, test, vi } from "vitest";
+import { effectScope, shallowRef } from "vue";
+import * as api from "./api";
+import { kindOf, useConsole } from "./useConsole";
+
+vi.mock("@tauri-apps/api/core", () => ({ invoke: vi.fn() }));
+vi.mock("./windowVisible", () => ({ isWindowVisible: async () => true }));
+
+test("finds the level of a line, not of its text", () => {
+  expect(kindOf("[12:00:00] [Server thread/INFO]: ERROR in the name of a player")).toBe("normal");
+  expect(kindOf("[12:00:00] [Worker-1/WARN]: slow")).toBe("warning");
+  expect(kindOf("[30dic2026 12:00:00.000] [main/ERROR] [mixin/]: failed")).toBe("error");
+  expect(kindOf("> say ERROR")).toBe("command");
+});
+
+test("adds the new lines, and replaces them when the server or its console changes", async () => {
+  vi.useFakeTimers();
+  const server = (name: string) => ({ name, path: name }) as api.Server;
+  const current = shallowRef(server("one"));
+  const answers: api.ConsoleLines[] = [
+    { id: 1, lines: ["a", "b"], next: 2 },
+    { id: 1, lines: ["c"], next: 3 },
+    { id: 2, lines: ["new start"], next: 1 },
+  ];
+  const ask = vi.spyOn(api, "consoleLines").mockImplementation(async () => {
+    return answers.shift() ?? { id: 2, lines: [], next: 1 };
+  });
+  const scope = effectScope();
+  const { lines } = scope.run(() => useConsole(() => current.value))!;
+  const texts = () => lines.value.map((line) => line.text);
+
+  await vi.advanceTimersByTimeAsync(0);
+  expect(texts()).toEqual(["a", "b"]);
+  await vi.advanceTimersByTimeAsync(300);
+  expect(texts()).toEqual(["a", "b", "c"]);
+  expect(ask).toHaveBeenLastCalledWith(current.value, 1, 2);
+  expect(new Set(lines.value.map((line) => line.key)).size).toBe(3);
+  await vi.advanceTimersByTimeAsync(300);
+  expect(texts()).toEqual(["new start"]);
+
+  answers.push({ id: 9, lines: ["other server"], next: 1 });
+  current.value = server("two");
+  await vi.advanceTimersByTimeAsync(0);
+  expect(ask).toHaveBeenLastCalledWith(current.value, 0, 0);
+  expect(texts()).toEqual(["other server"]);
+  scope.stop();
+  vi.useRealTimers();
+});

@@ -107,5 +107,22 @@
     "seeServers": "See the servers",
     "tooltip": "MC Server Manager: a server is running",
     "open": "Open"
+  },
+  "tabs": {
+    "label": "Sections of the server",
+    "summary": "Summary",
+    "console": "Console"
+  },
+  "console": {
+    "label": "Console of {name}",
+    "empty": "This server has not written anything yet.",
+    "command": "Command",
+    "placeholder": "Write a command, for example: list",
+    "send": "Send",
+    "off": "Start the server to send commands.",
+    "readOnly": "Read only: this server was opened outside the app and has no RCON.",
+    "toEnd": "Go to the end",
+    "error": "The console could not be read",
+    "sendError": "The command could not be sent"
   }
 }

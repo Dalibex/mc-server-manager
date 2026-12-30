@@ -1,6 +1,7 @@
 //! Logic of the manager. It knows nothing about Tauri, so another front end can use it later.
 
 mod compose;
+mod console;
 mod detect;
 mod docker;
 mod java;
@@ -14,6 +15,7 @@ mod rcon;
 mod status;
 mod version;
 
+pub use console::ConsoleLines;
 pub use detect::{Loader, Runtime, Server, scan};
 pub use java::Java;
 pub use launch::{

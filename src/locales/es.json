@@ -107,5 +107,22 @@
     "seeServers": "Ver los servers",
     "tooltip": "MC Server Manager: hay un server encendido",
     "open": "Abrir"
+  },
+  "tabs": {
+    "label": "Secciones del server",
+    "summary": "Resumen",
+    "console": "Consola"
+  },
+  "console": {
+    "label": "Consola de {name}",
+    "empty": "Este server todavía no ha escrito nada.",
+    "command": "Comando",
+    "placeholder": "Escribe un comando, por ejemplo: list",
+    "send": "Enviar",
+    "off": "Enciende el server para enviar comandos.",
+    "readOnly": "Solo lectura: este server se abrió fuera de la app y no tiene RCON.",
+    "toEnd": "Ir al final",
+    "error": "No se ha podido leer la consola",
+    "sendError": "No se ha podido enviar"
   }
 }

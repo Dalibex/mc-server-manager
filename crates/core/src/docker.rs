@@ -74,9 +74,20 @@ impl Docker {
     pub fn stop(&self, folder: &Path, container: &str) -> Result<(), String> {
         // The image waits only one minute for the server, so save most of the world before.
         // Without RCON it fails, and the server still saves when it stops.
-        let save = ["exec", container, "rcon-cli", "save-all", "flush"];
-        let _ = self.run(None, save, Duration::from_secs(3 * 60));
+        let _ = self.command(container, "save-all flush", Duration::from_secs(3 * 60));
         self.compose(folder, &["stop", "--timeout", STOP_SECONDS])
+    }
+
+    /// Runs a command of the game and returns its answer. The image has RCON on by default.
+    pub fn command(&self, container: &str, text: &str, limit: Duration) -> Result<String, String> {
+        self.run(None, ["exec", container, "rcon-cli", text], limit)
+    }
+
+    /// The command that writes the console of a container until it stops.
+    pub fn logs(&self, container: &str) -> Command {
+        let mut command = Command::new(&self.0);
+        command.args(["logs", "--follow", "--tail", "500", container]);
+        command
     }
 
     /// Ends the process without saving.

@@ -1,8 +1,10 @@
 use std::{
-    collections::HashMap,
+    collections::{HashMap, HashSet},
     fs,
     net::{IpAddr, Ipv4Addr, SocketAddr},
     path::{Path, PathBuf},
+    thread,
+    time::Duration,
 };
 
 use serde::Serialize;
@@ -64,6 +66,8 @@ pub struct Checked {
 #[derive(Debug, Default)]
 pub struct Monitor {
     running: HashMap<PathBuf, Seen>,
+    /// The Java processes that did not show their folder.
+    hidden: HashSet<u32>,
 }
 
 #[derive(Debug)]
@@ -111,7 +115,7 @@ impl Monitor {
     ) -> Vec<Checked> {
         let uses = |runtime| servers.iter().any(|server| server.runtime == runtime);
         let java = if uses(Runtime::Native) {
-            java_processes()
+            java_processes(&mut self.hidden)
         } else {
             Ok(Vec::new())
         };
@@ -230,7 +234,8 @@ impl Monitor {
 }
 
 /// The number of each Java process and its working folder, if the app can read it.
-fn java_processes() -> Result<Vec<(u32, Option<PathBuf>)>, Status> {
+/// `hidden` has the processes that did not show it in the last check.
+fn java_processes(hidden: &mut HashSet<u32>) -> Result<Vec<(u32, Option<PathBuf>)>, Status> {
     let mut system =
         System::new().map_err(|error| Status::Unknown(Reason::Other(error.to_string())))?;
     let names = ProcessRefreshKind::nothing().without_tasks();
@@ -242,20 +247,32 @@ fn java_processes() -> Result<Vec<(u32, Option<PathBuf>)>, Status> {
         .map(|(id, _)| *id)
         .collect();
     java.sort_unstable();
-    // Only for Java, because the folder needs access to the memory of the process on Windows
-    let folders = names.with_cwd(UpdateKind::Always);
-    system.refresh_processes_specifics(ProcessesToUpdate::Some(&java), true, folders);
-    Ok(java
-        .iter()
-        .filter_map(|id| {
-            // A process that has just ended is no longer in the list
-            let process = system.process(*id)?;
-            // On Linux, it stays there without a folder until its parent notices the end
-            let ended = [ProcessStatus::Zombie, ProcessStatus::Dead].contains(&process.status());
-            (!ended).then(|| (id.as_u32(), process.cwd().map(Path::to_owned)))
-        })
-        .filter(|(id, folder)| folder.is_some() || !is_in_container(*id))
-        .collect())
+    let mut attempts = 0;
+    loop {
+        // Only for Java, because the folder needs access to the memory of the process on Windows
+        let folders = names.with_cwd(UpdateKind::Always);
+        system.refresh_processes_specifics(ProcessesToUpdate::Some(&java), true, folders);
+        let found: Vec<_> = java
+            .iter()
+            .filter_map(|id| {
+                // A process that has just ended is no longer in the list
+                let process = system.process(*id)?;
+                // On Linux, it stays there without a folder until its parent notices the end
+                let ended = [ProcessStatus::Zombie, ProcessStatus::Dead];
+                let folder = process.cwd().map(Path::to_owned);
+                (!ended.contains(&process.status())).then(|| (id.as_u32(), folder))
+            })
+            .filter(|(id, folder)| folder.is_some() || !is_in_container(*id))
+            .collect();
+        let without_folder = || found.iter().filter(|(_, folder)| folder.is_none());
+        // A process has no folder for a moment while it starts or ends
+        attempts += 1;
+        if attempts == 5 || without_folder().all(|(id, _)| hidden.contains(id)) {
+            *hidden = without_folder().map(|(id, _)| *id).collect();
+            return Ok(found);
+        }
+        thread::sleep(Duration::from_millis(100));
+    }
 }
 
 /// On Linux, the processes of the containers are also in the list of the computer.
@@ -368,8 +385,6 @@ pub(crate) mod tests {
         path::Path,
         process::{Child, Command, Stdio},
         sync::mpsc,
-        thread,
-        time::Duration,
     };
 
     use super::*;
@@ -382,9 +397,11 @@ pub(crate) mod tests {
         println!("ready");
         // It ends with `stop`, or when the test that started it ends
         for line in std::io::stdin().lines() {
-            if line.unwrap() == "stop" {
+            let line = line.unwrap();
+            if line == "stop" {
                 break;
             }
+            println!("command {line}");
         }
         thread::sleep(Duration::from_millis(300));
         println!("saved");
