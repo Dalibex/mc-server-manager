@@ -21,6 +21,7 @@ use crate::{
     launch::{self, LaunchOptions},
     options::{self, PlayerLists},
     ping::{self, Players},
+    players::{self, KnownPlayer},
     process::hide_window,
     properties,
     rcon::Rcon,
@@ -550,6 +551,32 @@ impl Manager {
         (is_open && is_alone).then(|| child.rcon.clone())?
     }
 
+    /// The connected players, also the ones who hide their name in the server list. The answer is
+    /// nothing if the server would write it in its console, between the other lines.
+    pub fn online_players(&self, server: &Server) -> io::Result<Option<Vec<KnownPlayer>>> {
+        // With the identifiers, the game gives the real names, without the titles of the teams
+        for command in ["list uuids", "list"] {
+            let Some(answer) = self.ask(server, command)? else {
+                return Ok(None);
+            };
+            if let Some(players) = players::online(&plain(&answer)) {
+                return Ok(Some(players));
+            }
+        }
+        Ok(None)
+    }
+
+    /// Runs a command only if its answer arrives on its own.
+    fn ask(&self, server: &Server, command: &str) -> io::Result<Option<String>> {
+        if let Some(rcon) = self.rcon_of_child(server) {
+            return rcon.try_run(command, SLOW_COMMAND);
+        }
+        match self.talk(server) {
+            None | Some(Talk::Console { .. }) => Ok(None),
+            Some(talk) => talk.run(command).map(Some),
+        }
+    }
+
     /// How to send commands to a server, if it is open and the app can.
     fn talk(&self, server: &Server) -> Option<Talk> {
         let known = lock(&self.servers);
@@ -597,6 +624,11 @@ impl Manager {
 
     pub fn player_lists(&self, server: &Server) -> io::Result<PlayerLists> {
         options::player_lists(server.data.as_ref().ok_or(io::ErrorKind::Unsupported)?)
+    }
+
+    /// The players that the server remembers, with the last one to leave first.
+    pub fn known_players(&self, server: &Server) -> io::Result<Vec<KnownPlayer>> {
+        players::known(server.data.as_ref().ok_or(io::ErrorKind::Unsupported)?)
     }
 
     /// What the container of an open server uses.

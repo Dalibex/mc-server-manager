@@ -129,7 +129,8 @@
     "console": "Consola",
     "players": "Jugadores",
     "backups": "Copias",
-    "settings": "Ajustes"
+    "settings": "Ajustes",
+    "access": "Acceso"
   },
   "console": {
     "label": "Consola de {name}",
@@ -268,7 +269,7 @@
     "enable-command-block-text": "Los bloques de comandos del mundo funcionan.",
     "notSure": "La app no puede saber si está apagado, así que no las cambia."
   },
-  "players": {
+  "access": {
     "startFirst": "Enciende el server desde la app, o con RCON, para cambiar estas listas.",
     "whitelist": "Whitelist",
     "whitelistText": "Los jugadores que pueden entrar cuando está activada.",
@@ -340,5 +341,42 @@
       "when": "Para cualquier server con Java 25 o superior."
     },
     "repeated": "Hay varios recolectores de memoria ({collectors}), y Java solo arranca con uno."
+  },
+  "players": {
+    "search": "Buscar un jugador",
+    "online": "Conectados ahora",
+    "before": "Han entrado antes",
+    "nobody": "No hay nadie conectado.",
+    "off": "El server no está encendido.",
+    "hidden": "Un jugador más, que oculta su nombre en las listas de servers. | {count} jugadores más, que ocultan su nombre en las listas de servers.",
+    "noneBefore": "El server todavía no recuerda a nadie.",
+    "noMatch": "Ningún jugador se llama así.",
+    "forgets": "El server olvida a quien lleva un mes sin entrar.",
+    "connected": "Conectado",
+    "lastSeen": "Última vez: {date}",
+    "neverJoined": "Nunca ha entrado en este mundo",
+    "operator": "Operador",
+    "banned": "Bloqueado",
+    "whitelisted": "En la whitelist",
+    "actions": "Acciones para {name}",
+    "kick": "Expulsar",
+    "ban": "Bloquear",
+    "pardon": "Desbloquear",
+    "op": "Hacer operador",
+    "deop": "Quitar operador",
+    "allow": "Añadir a la whitelist",
+    "disallow": "Quitar de la whitelist",
+    "more": "Mostrar {count} más",
+    "startFirst": "Enciende el server desde la app, o con RCON, para administrar a los jugadores.",
+    "unreachable": "Los jugadores de este server están en un volumen de Docker, y la app no puede leerlos.",
+    "showSkins": "Mostrar las skins",
+    "showSkinsText": "La app se las pide a Mojang con el nombre o el identificador de cada jugador, y las guarda en este PC. En un server que no comprueba las cuentas, un nombre puede mostrar la skin de otra persona.",
+    "kickTitle": "¿Expulsar a {name}?",
+    "kickText": "Puede volver a entrar enseguida.",
+    "banTitle": "¿Bloquear a {name}?",
+    "banText": "Sale del server y no puede volver a entrar hasta que lo desbloquees.",
+    "opTitle": "¿Hacer operador a {name}?",
+    "opText": "Los operadores pueden usar todos los comandos del juego, incluso apagar el server.",
+    "notTold": "El server no dice ahora quién está conectado. Puede estar ocupado o tener desactivada la opción enable-status."
   }
 }

@@ -141,7 +141,10 @@ export type StartProblem =
   | { kind: "lowMemory"; neededMb: number; freeMb: number };
 
 export const loadSettings = () =>
-  invoke<{ serversFolder: string | null }>("load_settings");
+  invoke<{ serversFolder: string | null; showSkins: boolean }>("load_settings");
+
+/** Whether the app may ask Mojang for the skins of the players. */
+export const changeShowSkins = (show: boolean) => invoke<void>("change_show_skins", { show });
 
 /** Asks the user for the folder of the servers. */
 export const chooseFolder = () =>
@@ -217,6 +220,26 @@ export interface PlayerLists {
 }
 
 export const playerLists = (server: Server) => invoke<PlayerLists>("player_lists", { server: server.path });
+
+export interface KnownPlayer {
+  name: string;
+  uuid: string | null;
+  /** In seconds since 1970. Without it, the player has not joined this world. */
+  lastSeen: number | null;
+}
+
+/** The players that the server remembers, with the last one to leave first. */
+export const knownPlayers = (server: Server) =>
+  invoke<KnownPlayer[]>("known_players", { server: server.path });
+
+/** Asks the server who is connected, also the players who hide their name in the server list. It is
+ * null if the app cannot ask without writing in the console of the server. */
+export const onlinePlayers = (server: Server) =>
+  invoke<KnownPlayer[] | null>("online_players", { server: server.path });
+
+/** The PNG file of a skin, which is empty if the player has none. */
+export const playerSkin = (name: string, uuid: string | null) =>
+  invoke<ArrayBuffer>("player_skin", { name, uuid });
 
 /** What a container uses. Docker needs one or two seconds to measure it. */
 export const dockerUsage = (server: Server) =>

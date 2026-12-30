@@ -11,12 +11,16 @@ use std::{
 
 use background::Background;
 use mcsm_core::{
-    Backup, ConsoleLines, DockerUsage, LaunchOptions, LaunchSettings, Manager, PlayerLists,
-    Release, Server, ServerState, StartProblem, StartRequest, WorkError, json_file,
+    Backup, ConsoleLines, DockerUsage, KnownPlayer, LaunchOptions, LaunchSettings, Manager,
+    PlayerLists, Release, Server, ServerState, Skins, StartProblem, StartRequest, WorkError,
+    json_file,
 };
 use serde::Serialize;
 use settings::Settings;
-use tauri::{AppHandle, Manager as _, RunEvent, State, WebviewWindow, WindowEvent, ipc::Channel};
+use tauri::{
+    AppHandle, Manager as _, RunEvent, State, WebviewWindow, WindowEvent,
+    ipc::{Channel, Response},
+};
 use tauri_plugin_dialog::DialogExt;
 
 /// The interface translates the codes. The system and Docker explain the other errors.
@@ -43,6 +47,15 @@ fn settings_file(app: &AppHandle) -> Result<PathBuf, String> {
 #[tauri::command(async)]
 fn load_settings(app: AppHandle) -> Result<Settings, String> {
     json_file::load(&settings_file(&app)?).map_err(explain)
+}
+
+/// Whether the app may ask Mojang for the skins of the players.
+#[tauri::command(async)]
+fn change_show_skins(app: AppHandle, show: bool) -> Result<(), String> {
+    let file = settings_file(&app)?;
+    let mut settings: Settings = json_file::load(&file).map_err(explain)?;
+    settings.show_skins = show;
+    json_file::save(&file, &settings).map_err(explain)
 }
 
 /// The servers that the core has found. The interface can only name one of them, so that an error
@@ -233,6 +246,62 @@ fn player_lists(
 }
 
 #[tauri::command(async)]
+fn known_players(
+    manager: State<'_, Manager>,
+    known: State<'_, Known>,
+    server: PathBuf,
+) -> Result<Vec<KnownPlayer>, String> {
+    let server = known.get(&server)?;
+    manager.known_players(&server).map_err(explain)
+}
+
+/// Returns the connected players, or nothing if the app cannot ask the server without writing in
+/// its console.
+#[tauri::command]
+async fn online_players(
+    app: AppHandle,
+    server: PathBuf,
+) -> Result<Option<Vec<KnownPlayer>>, String> {
+    in_background(move || {
+        let server = app.state::<Known>().get(&server)?;
+        let manager = app.state::<Manager>();
+        manager.online_players(&server).map_err(explain)
+    })
+    .await
+}
+
+/// Returns the bytes of a PNG file, and none if the player has no skin or the user turned them
+/// off.
+#[tauri::command]
+async fn player_skin(
+    app: AppHandle,
+    name: String,
+    uuid: Option<String>,
+) -> Result<Response, String> {
+    in_background(move || {
+        let settings: Settings = json_file::load(&settings_file(&app)?).map_err(explain)?;
+        let skin = if settings.show_skins {
+            let skins = app.state::<Skins>();
+            skins.get(&name, uuid.as_deref()).map_err(explain)?
+        } else {
+            None
+        };
+        Ok(Response::new(skin.unwrap_or_default()))
+    })
+    .await
+}
+
+/// For what can wait for a long time. The other commands share a few threads, one for each
+/// processor, and the window stops if all of them wait.
+async fn in_background<T: Send + 'static>(
+    task: impl FnOnce() -> Result<T, String> + Send + 'static,
+) -> Result<T, String> {
+    tauri::async_runtime::spawn_blocking(task)
+        .await
+        .map_err(|error| error.to_string())?
+}
+
+#[tauri::command(async)]
 fn docker_usage(
     manager: State<'_, Manager>,
     known: State<'_, Known>,
@@ -295,16 +364,6 @@ fn forget_result(
     Ok(())
 }
 
-/// For what can wait for a long time. The other commands share a few threads, one for each
-/// processor, and the window stops if all of them wait.
-async fn in_background<T: Send + 'static>(
-    task: impl FnOnce() -> Result<T, String> + Send + 'static,
-) -> Result<T, String> {
-    tauri::async_runtime::spawn_blocking(task)
-        .await
-        .map_err(|error| error.to_string())?
-}
-
 /// Returns the answer, or nothing if it arrives in the console.
 #[tauri::command]
 async fn send_command(
@@ -353,6 +412,7 @@ pub fn run() {
         .manage(Background::default())
         .invoke_handler(tauri::generate_handler![
             load_settings,
+            change_show_skins,
             choose_folder,
             list_servers,
             server_states,
@@ -369,6 +429,9 @@ pub fn run() {
             game_options,
             change_game_options,
             player_lists,
+            known_players,
+            online_players,
+            player_skin,
             docker_usage,
             list_backups,
             back_up,
@@ -381,6 +444,7 @@ pub fn run() {
         .setup(|app| {
             let folder = app.path().app_local_data_dir()?;
             app.state::<Manager>().set_java_folder(folder.join("java"));
+            app.manage(Skins::new(folder.join("skins")));
             background::watch_backups(app.handle().clone());
             Ok(())
         })

@@ -95,6 +95,13 @@ The log hides the two lines that the game writes for each RCON connection from t
 - **The app changes only those lines** and keeps the rest of the file as it is.
 - **The lists of players change through commands** of the running server, because the server finds the identifier of each player.
 
+## Players
+
+- **The names come from the server.** The connected ones are in the answer to the status request, and the others are in `usercache.json`, which forgets a player after one month. The time of the last visit is the date of the file of the player in the world.
+- **A player can hide from the server lists** with an option of the game. The answer to the status request then says `Anonymous Player`. Only in that case the app runs `list uuids`, at most every 30 seconds, through RCON or Docker. A server that the app started without RCON would write the answer in its console, so the app does not ask it.
+- **The skins come from Mojang.** The core asks for them, because the interface cannot reach the internet. We do not use other web services for them, because they would receive the names of the players.
+- **A server without account check invents the identifiers**, so the app looks for the skin by name. It can be the skin of another person with that name, and the app says so.
+
 ## Backups
 
 - **One method for all servers.** Backups are `.zip` files in the `backups` folder of the server. The app reads each one again in full before it reports success. It does not use the system `tar` command: on Windows, `tar.exe` 3.8.9 crashed on files that some mods create.

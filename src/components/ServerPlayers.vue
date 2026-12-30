@@ -1,76 +1,172 @@
 <script setup lang="ts">
 import { computed, onMounted, shallowRef, useId, watch } from "vue";
 import { useI18n } from "vue-i18n";
-import * as api from "../api";
+import { knownPlayers, type KnownPlayer, type Server, type ServerState } from "../api";
 import { useErrorText } from "../errors";
+import { changeSkins, showsSkins } from "../faces";
+import { listPlayers, matches, type ListedPlayer, type OnlinePlayer } from "../players";
+import { isPlayerName, usePlayerLists } from "../usePlayerLists";
+import AppDialog from "./AppDialog.vue";
+import PlayerRow from "./PlayerRow.vue";
 
-const { server, state } = defineProps<{
-  server: api.Server;
-  state: api.ServerState | undefined;
+const { server, state, online, onlineCount } = defineProps<{
+  server: Server;
+  state: ServerState | undefined;
+  /** The connected players whose name the app knows. */
+  online: readonly OnlinePlayer[];
+  /** How many there are, if the server tells it. */
+  onlineCount: number | null;
 }>();
-const { t } = useI18n();
+const { t, d } = useI18n();
 const errorText = useErrorText();
 const id = useId();
+const { lists, error, isBusy, canChange, has, add, remove, send } = usePlayerLists(
+  () => server,
+  () => state,
+);
 
-/** The commands of the game for each list. */
-const COMMANDS = {
-  whitelist: { add: "whitelist add", remove: "whitelist remove" },
-  operators: { add: "op", remove: "deop" },
-  banned: { add: "ban", remove: "pardon" },
-} as const;
-type ListName = keyof typeof COMMANDS;
-const LISTS: readonly ListName[] = ["whitelist", "operators", "banned"];
-
-const lists = shallowRef<api.PlayerLists | null>(null);
-const isWhitelistOn = shallowRef<boolean | null>(null);
-const names = shallowRef<Record<ListName, string>>({ whitelist: "", operators: "", banned: "" });
-const error = shallowRef<string | null>(null);
-const isBusy = shallowRef(false);
-
-const canChange = computed(() => state?.state === "running" && state.control !== "none");
+/** The rows that the list adds each time, because each one asks for a skin. */
+const PAGE = 30;
+const limit = shallowRef(PAGE);
+const search = shallowRef("");
+const known = shallowRef<readonly KnownPlayer[]>([]);
+const loadError = shallowRef<string | null>(null);
 
 async function load() {
   if (server.data === null) return;
-  lists.value = await api.playerLists(server);
-  const whitelist = (await api.gameOptions(server))["white-list"];
-  isWhitelistOn.value = whitelist === undefined ? null : whitelist === "true";
-}
-
-async function run(action: () => Promise<void>) {
-  error.value = null;
-  isBusy.value = true;
+  loadError.value = null;
   try {
-    await action();
+    known.value = await knownPlayers(server);
   } catch (reason) {
-    error.value = errorText(reason);
+    loadError.value = errorText(reason);
   }
-  isBusy.value = false;
+}
+onMounted(load);
+
+// The server remembers a player when they join, and writes the time when they leave
+watch(() => online.map(({ name }) => name).join(), load);
+
+const players = computed(() => listPlayers(online, known.value));
+const found = computed(() => players.value.filter((player) => matches(player, search.value)));
+const connected = computed(() => found.value.filter(({ isOnline }) => isOnline));
+const before = computed(() => found.value.filter(({ isOnline }) => !isOnline));
+const namedCount = computed(() => players.value.filter(({ isOnline }) => isOnline).length);
+const hidden = computed(() => Math.max(0, (onlineCount ?? 0) - namedCount.value));
+
+function detailOf({ isOnline, lastSeen }: ListedPlayer) {
+  if (isOnline) return t("players.connected");
+  return lastSeen === null
+    ? t("players.neverJoined")
+    : t("players.lastSeen", { date: d(lastSeen * 1000, "long") });
 }
 
-/** The server writes its files a moment after the command. */
-const send = (command: string) =>
-  run(async () => {
-    await api.sendCommand(server, command);
-    await new Promise((resolve) => setTimeout(resolve, 1000));
-    await load();
-  });
+const badgesOf = ({ name }: ListedPlayer) => [
+  ...(has("operators", name) ? [t("players.operator")] : []),
+  ...(has("banned", name) ? [t("players.banned")] : []),
+  ...(has("whitelist", name) ? [t("players.whitelisted")] : []),
+];
 
-async function add(list: ListName) {
-  const name = names.value[list].trim();
-  if (!name) return;
-  await send(`${COMMANDS[list].add} ${name}`);
-  if (error.value) return;
-  const isThere = lists.value?.[list].some((other) => other.toLowerCase() === name.toLowerCase());
-  if (isThere) names.value = { ...names.value, [list]: "" };
-  else error.value = t("players.notAdded", { name });
+type Asked = "kick" | "ban" | "op";
+/** What the user has to confirm. */
+const asked = shallowRef<{ action: Asked; name: string } | null>(null);
+
+function confirm() {
+  if (!asked.value) return;
+  const { action, name } = asked.value;
+  asked.value = null;
+  if (action === "kick") void send(`kick ${name}`);
+  else void add(action === "ban" ? "banned" : "operators", name);
 }
 
-onMounted(() => run(load));
-// The server creates its files the first time that it starts
-watch(
-  () => state?.state,
-  () => run(load),
-);
+interface Action {
+  /** It stays when the text changes, so the button keeps the focus. */
+  key: string;
+  text: string;
+  run: () => unknown;
+}
+
+function actionsOf({ name, isOnline }: ListedPlayer): Action[] {
+  // The name becomes part of a command
+  if (!canChange.value || !isPlayerName(name)) return [];
+  const ask = (action: Asked) => () => (asked.value = { action, name });
+  const kick = { key: "kick", text: t("players.kick"), run: ask("kick") };
+  const pairs = [
+    {
+      key: "ban",
+      list: "banned",
+      on: { text: t("players.ban"), run: ask("ban") },
+      off: { text: t("players.pardon"), run: () => remove("banned", name) },
+    },
+    {
+      key: "op",
+      list: "operators",
+      on: { text: t("players.op"), run: ask("op") },
+      off: { text: t("players.deop"), run: () => remove("operators", name) },
+    },
+    {
+      key: "whitelist",
+      list: "whitelist",
+      on: { text: t("players.allow"), run: () => add("whitelist", name) },
+      off: { text: t("players.disallow"), run: () => remove("whitelist", name) },
+    },
+  ] as const;
+  return [
+    ...(isOnline ? [kick] : []),
+    ...pairs.flatMap(({ key, list, on, off }) => {
+      if (lists.value) return [{ key, ...(has(list, name) ? off : on) }];
+      // Without the files of the server, the app does not know which one applies
+      return [
+        { key, ...on },
+        { key: `${key}-off`, ...off },
+      ];
+    }),
+  ];
+}
+
+/** The buttons stay enabled while a command runs, because a disabled one loses the focus. */
+function runAction(action: Action) {
+  if (!isBusy.value) action.run();
+}
+
+const groups = computed(() => {
+  const isSearching = search.value.trim() !== "";
+  const now = {
+    name: "online",
+    players: connected.value,
+    count: isSearching ? connected.value.length : (onlineCount ?? namedCount.value),
+    rest: 0,
+  };
+  const others = {
+    name: "before",
+    players: before.value.slice(0, limit.value),
+    count: before.value.length,
+    rest: Math.max(0, before.value.length - limit.value),
+  };
+  // The files are in a volume of Docker
+  return server.data === null ? [now] : [now, others];
+});
+
+function emptyText(group: string) {
+  if (search.value.trim()) return t("players.noMatch");
+  if (group === "before") return t("players.noneBefore");
+  if (state?.state !== "running") return t("players.off");
+  if (onlineCount === null) return t("players.notTold");
+  // The line below says how many there are
+  return onlineCount ? "" : t("players.nobody");
+}
+
+const skinsError = shallowRef<string | null>(null);
+async function switchSkins(event: Event) {
+  if (!(event.target instanceof HTMLInputElement)) return;
+  const box = event.target;
+  skinsError.value = null;
+  try {
+    await changeSkins(box.checked);
+  } catch (reason) {
+    box.checked = showsSkins.value;
+    skinsError.value = errorText(reason);
+  }
+}
 </script>
 
 <template>
@@ -78,73 +174,114 @@ watch(
     <p v-if="server.data === null" class="rounded-xl bg-raised p-4 text-muted">
       {{ t("players.unreachable") }}
     </p>
-    <p v-if="error" role="alert" class="break-words text-warn select-text">{{ error }}</p>
-    <p v-if="lists && !canChange" class="text-sm text-muted">
+    <p v-if="error ?? loadError" role="alert" class="break-words text-warn select-text">
+      {{ error ?? loadError }}
+    </p>
+
+    <input
+      v-model="search"
+      type="search"
+      class="field"
+      autocomplete="off"
+      spellcheck="false"
+      :aria-label="t('players.search')"
+      :placeholder="t('players.search')"
+    />
+    <p v-if="!canChange" class="text-sm text-muted">
       {{ t(state?.state === "starting" ? "wait" : "players.startFirst") }}
     </p>
 
-    <template v-if="lists">
-      <div
-        v-for="list in LISTS"
-        :key="list"
-        class="grid gap-3 rounded-xl bg-raised p-4"
-        role="group"
-        :aria-labelledby="`${id}-${list}`"
-      >
-        <div class="flex flex-wrap items-start justify-between gap-3">
-          <div>
-            <h3 :id="`${id}-${list}`" class="font-medium">{{ t(`players.${list}`) }}</h3>
-            <p class="text-sm text-muted">{{ t(`players.${list}Text`) }}</p>
-          </div>
-          <button
-            v-if="list === 'whitelist' && isWhitelistOn !== null"
-            type="button"
-            class="btn"
-            :disabled="!canChange || isBusy"
-            @click="send(isWhitelistOn ? 'whitelist off' : 'whitelist on')"
+    <section
+      v-for="group in groups"
+      :key="group.name"
+      class="grid gap-2"
+      :aria-labelledby="`${id}-${group.name}`"
+    >
+      <h3 :id="`${id}-${group.name}`" class="font-medium">
+        {{ t(`players.${group.name}`) }}
+        <span class="ml-1 text-sm font-normal text-muted tabular-nums">
+          {{ group.count }}
+        </span>
+      </h3>
+      <TransitionGroup v-if="group.players.length" name="list" tag="ul" class="relative grid gap-2">
+        <PlayerRow
+          v-for="player in group.players"
+          :key="player.name"
+          :name="player.name"
+          :uuid="player.uuid"
+          :detail="detailOf(player)"
+          :is-online="player.isOnline"
+          :badges="badgesOf(player)"
+        >
+          <div
+            v-if="canChange"
+            class="flex flex-wrap gap-1.5"
+            role="group"
+            :aria-label="t('players.actions', { name: player.name })"
           >
-            {{ t(isWhitelistOn ? "players.whitelistOff" : "players.whitelistOn") }}
-          </button>
-        </div>
-        <p v-if="list === 'whitelist' && isWhitelistOn === false" class="text-sm text-warn">
-          {{ t("players.whitelistIsOff") }}
-        </p>
-        <ul v-if="lists[list].length" class="flex flex-wrap gap-2">
-          <li
-            v-for="name in lists[list]"
-            :key="name"
-            class="flex items-center gap-2 rounded-lg bg-base py-1 pr-1 pl-3"
-          >
-            <span class="break-all">{{ name }}</span>
             <button
+              v-for="action in actionsOf(player)"
+              :key="action.key"
               type="button"
-              class="grid size-7 place-items-center rounded-md text-muted hover:bg-line hover:text-text disabled:opacity-60"
-              :disabled="!canChange || isBusy"
-              :aria-label="t('players.remove', { name })"
-              @click="send(`${COMMANDS[list].remove} ${name}`)"
+              class="chip aria-disabled:opacity-60"
+              :aria-disabled="isBusy"
+              @click="runAction(action)"
             >
-              <span aria-hidden="true">×</span>
+              {{ action.text }}
             </button>
-          </li>
-        </ul>
-        <p v-else class="text-sm text-muted">{{ t("players.empty") }}</p>
-        <form v-if="canChange" class="flex flex-wrap gap-2" @submit.prevent="add(list)">
-          <label :for="`${id}-${list}-name`" class="sr-only">{{ t("players.name") }}</label>
-          <input
-            :id="`${id}-${list}-name`"
-            v-model="names[list]"
-            type="text"
-            class="field min-w-0 flex-1"
-            autocomplete="off"
-            spellcheck="false"
-            maxlength="17"
-            pattern="[.*]?[A-Za-z0-9_]{1,16}"
-            :title="t('players.nameHelp')"
-            :placeholder="t('players.name')"
-          />
-          <button type="submit" class="btn" :disabled="isBusy">{{ t("players.add") }}</button>
-        </form>
+          </div>
+        </PlayerRow>
+      </TransitionGroup>
+      <p v-else-if="emptyText(group.name)" class="text-sm text-muted">{{ emptyText(group.name) }}</p>
+      <p v-if="group.name === 'online' && hidden" class="text-sm text-muted">
+        {{ t("players.hidden", hidden) }}
+      </p>
+      <button
+        v-if="group.rest"
+        type="button"
+        class="btn justify-self-start text-sm"
+        @click="limit += PAGE"
+      >
+        {{ t("players.more", { count: Math.min(PAGE, group.rest) }) }}
+      </button>
+      <p v-if="group.name === 'before' && before.length" class="text-sm text-muted">
+        {{ t("players.forgets") }}
+      </p>
+    </section>
+
+    <div class="flex items-start gap-3 rounded-xl bg-raised p-4">
+      <input
+        :id="`${id}-skins`"
+        type="checkbox"
+        class="mt-1 size-4"
+        :checked="showsSkins"
+        :aria-describedby="`${id}-skins-text`"
+        @change="switchSkins"
+      />
+      <div>
+        <label :for="`${id}-skins`">{{ t("players.showSkins") }}</label>
+        <p :id="`${id}-skins-text`" class="text-sm text-muted">{{ t("players.showSkinsText") }}</p>
+        <p v-if="skinsError" role="alert" class="text-sm text-warn">{{ skinsError }}</p>
       </div>
-    </template>
+    </div>
+
+    <AppDialog
+      v-if="asked"
+      :title="t(`players.${asked.action}Title`, { name: asked.name })"
+      @close="asked = null"
+    >
+      <p>{{ t(`players.${asked.action}Text`) }}</p>
+      <template #actions>
+        <button type="button" class="btn" autofocus @click="asked = null">{{ t("cancel") }}</button>
+        <button
+          type="button"
+          class="btn"
+          :class="{ 'text-danger': asked.action !== 'op' }"
+          @click="confirm"
+        >
+          {{ t(`players.${asked.action}`) }}
+        </button>
+      </template>
+    </AppDialog>
   </section>
 </template>

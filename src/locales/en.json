@@ -129,7 +129,8 @@
     "console": "Console",
     "players": "Players",
     "backups": "Backups",
-    "settings": "Settings"
+    "settings": "Settings",
+    "access": "Access"
   },
   "console": {
     "label": "Console of {name}",
@@ -268,7 +269,7 @@
     "enable-command-block-text": "The command blocks of the world work.",
     "notSure": "The app cannot tell whether it is stopped, so it does not change them."
   },
-  "players": {
+  "access": {
     "startFirst": "Start the server from the app, or with RCON, to change these lists.",
     "whitelist": "Whitelist",
     "whitelistText": "The players who can join when it is on.",
@@ -340,5 +341,42 @@
       "when": "For any server with Java 25 or later."
     },
     "repeated": "There are several garbage collectors ({collectors}), and Java only starts with one."
+  },
+  "players": {
+    "search": "Search a player",
+    "online": "Connected now",
+    "before": "Were here before",
+    "nobody": "Nobody is connected.",
+    "off": "The server is not running.",
+    "hidden": "One more player, who hides the name in the server lists. | {count} more players, who hide their names in the server lists.",
+    "noneBefore": "The server does not remember anybody yet.",
+    "noMatch": "No player has that name.",
+    "forgets": "The server forgets a player who has not come for a month.",
+    "connected": "Connected",
+    "lastSeen": "Last time: {date}",
+    "neverJoined": "Has never joined this world",
+    "operator": "Operator",
+    "banned": "Banned",
+    "whitelisted": "In the whitelist",
+    "actions": "Actions for {name}",
+    "kick": "Kick",
+    "ban": "Ban",
+    "pardon": "Unban",
+    "op": "Make operator",
+    "deop": "Remove operator",
+    "allow": "Add to whitelist",
+    "disallow": "Remove from whitelist",
+    "more": "Show {count} more",
+    "startFirst": "Start the server from the app, or with RCON, to manage the players.",
+    "unreachable": "The players of this server are in a volume of Docker, and the app cannot read them.",
+    "showSkins": "Show the skins",
+    "showSkinsText": "The app asks Mojang for them with the name or the identifier of each player, and keeps them on this computer. In a server without account check, a name can show the skin of somebody else.",
+    "kickTitle": "Kick {name}?",
+    "kickText": "They can join again at once.",
+    "banTitle": "Ban {name}?",
+    "banText": "They leave the server and cannot join again until you unban them.",
+    "opTitle": "Make {name} an operator?",
+    "opText": "Operators can use all the commands of the game, and even stop the server.",
+    "notTold": "The server does not say who is connected now. It can be busy, or have the option enable-status off."
   }
 }

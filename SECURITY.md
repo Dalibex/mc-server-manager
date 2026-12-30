@@ -16,6 +16,9 @@ Only the maintainer can read the report. The maintainer answers there, prepares 
 
 ## What the app can access
 
-The app reads the folder that you choose and saves its own settings. When you start a server, it runs Java or `docker compose` in the folder of that server. It uses the RCON password in `server.properties`, only on this computer, to talk to a server that another program started and to read the answer of each command. To show which servers are running, it lists the Java processes of the computer, runs `docker ps` and asks each running server for its status. It opens no network port. It connects to the internet only when a server needs a Java that is not installed: it asks `api.adoptium.net` which one to use, and downloads it from GitHub if you accept. It checks the SHA-256 of the file.
+The app reads the folder that you choose and saves its own settings. When you start a server, it runs Java or `docker compose` in the folder of that server. It uses the RCON password in `server.properties`, only on this computer, to talk to a server that another program started and to read the answer of each command. To show which servers are running, it lists the Java processes of the computer, runs `docker ps` and asks each running server for its status. It opens no network port. It connects to the internet in two cases:
+
+- **A server needs a Java that is not installed.** The app asks `api.adoptium.net` which one to use, and downloads it from GitHub if you accept. It checks the SHA-256 of the file.
+- **You open the players of a server.** The app sends the name or the UUID of each player on the screen to Mojang, at `api.minecraftservices.com` and `sessionserver.mojang.com`, and downloads the skins from `textures.minecraft.net`. It keeps each skin on this computer and asks again after 24 hours. You can turn the skins off in the same tab.
 
 A mod or a server file is code from another person, and it runs with your permissions. The app does not check whether that code is safe.
