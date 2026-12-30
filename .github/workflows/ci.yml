@@ -8,6 +8,10 @@ on:
 permissions:
   contents: read
 
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
 jobs:
   check:
     strategy:
@@ -15,21 +19,29 @@ jobs:
       matrix:
         os: [windows-latest, ubuntu-24.04]
     runs-on: ${{ matrix.os }}
+    timeout-minutes: 30
     steps:
-      - uses: actions/checkout@v4
-      - name: Install Linux libraries
+      - uses: actions/checkout@v7
+      - name: Install the libraries that Tauri needs on Linux
         if: runner.os == 'Linux'
         run: |
           sudo apt-get update
           sudo apt-get install -y libwebkit2gtk-4.1-dev librsvg2-dev libayatana-appindicator3-dev
-      - uses: pnpm/action-setup@v4
-      - uses: actions/setup-node@v4
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+      - uses: actions/setup-node@v7
         with:
           node-version: 24
           cache: pnpm
       - run: pnpm install --frozen-lockfile
-      - run: pnpm test
-      - run: pnpm build
-      - run: cargo fmt --all --check
-      - run: cargo clippy --workspace --all-targets --locked -- -D warnings
-      - run: cargo test --workspace --locked
+      - name: Test the interface
+        run: pnpm test
+      - name: Check types and build the interface
+        run: pnpm build
+      - name: Check the Rust format
+        run: cargo fmt --all --check
+      - name: Lint the Rust code
+        run: cargo clippy --workspace --all-targets --locked -- -D warnings
+      - name: Test the Rust code
+        run: cargo test --workspace --locked
+      - name: Build the app
+        run: pnpm tauri build --debug --no-bundle
