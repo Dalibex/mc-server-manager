@@ -2,6 +2,10 @@
 
 mod compose;
 mod detect;
+mod docker;
+mod ping;
 mod properties;
+mod status;
 
 pub use detect::{Loader, Runtime, Server, scan};
+pub use status::{Monitor, Reason, Status};
