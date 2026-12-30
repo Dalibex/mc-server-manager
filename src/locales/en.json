@@ -524,5 +524,7 @@
     "opTitle": "Make {name} an operator?",
     "opText": "Operators can use all the commands of the game, and even stop the server.",
     "notTold": "The server does not say who is connected now. It can be busy, or have the option enable-status off."
-  }
+  },
+  "refreshing": "Refreshing",
+  "refreshed": "Up to date"
 }

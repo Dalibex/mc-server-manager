@@ -15,6 +15,9 @@
   /* The two tell apart without seeing red or green */
   --color-chart-processor: #3987e5;
   --color-chart-memory: #d55181;
+
+  --ease-out: cubic-bezier(0.23, 1, 0.32, 1);
+  --ease-in-out: cubic-bezier(0.77, 0, 0.175, 1);
 }
 
 :root {
@@ -35,7 +38,7 @@ body {
 }
 
 @utility btn {
-  @apply rounded-lg bg-line px-4 py-2 font-medium transition-colors hover:bg-line/70 disabled:opacity-60;
+  @apply rounded-lg bg-line px-4 py-2 font-medium transition-[background-color,scale] duration-150 ease-out not-disabled:active:scale-[0.97] hover:bg-line/70 disabled:opacity-60;
 }
 
 @utility chip {
@@ -44,4 +47,181 @@ body {
 
 @utility btn-brand {
   @apply bg-brand text-on-brand hover:bg-brand/85;
+}
+
+/* Motion. The game runs on the same computer, so nothing moves without an end while the user only
+   looks: the endless ones are for a server that starts or stops, or for some work that goes on.
+   Only transform and opacity. */
+
+@keyframes appear {
+  from {
+    opacity: 0;
+    transform: translateY(6px);
+  }
+}
+
+@keyframes breathe {
+  50% {
+    opacity: 0.45;
+    transform: scale(0.92);
+  }
+}
+
+@keyframes ring {
+  from {
+    opacity: 0.6;
+  }
+  to {
+    opacity: 0;
+    transform: scale(3.5);
+  }
+}
+
+@keyframes turn {
+  to {
+    transform: rotate(1turn);
+  }
+}
+
+@keyframes slide {
+  from {
+    transform: translateX(-100%);
+  }
+  to {
+    transform: translateX(350%);
+  }
+}
+
+/* Something new: a tab, an answer, a skin */
+.appear {
+  animation: appear 220ms var(--ease-out);
+}
+
+/* The server is changing */
+.breathing {
+  animation: breathe 1.6s var(--ease-in-out) infinite;
+}
+
+/* The app looks for something */
+.turning {
+  animation: turn 700ms linear infinite;
+}
+
+/* The last measure of a chart */
+.live-dot::after {
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  background: currentcolor;
+  content: "";
+  opacity: 0;
+  animation: ring 900ms var(--ease-out);
+}
+
+.busy-track {
+  height: 2px;
+  overflow: hidden;
+  border-radius: 1px;
+  background: var(--color-line);
+  opacity: 0;
+  transition: opacity 200ms var(--ease-out);
+}
+
+.busy-track.is-busy {
+  opacity: 1;
+}
+
+.busy-track.is-busy::after {
+  display: block;
+  width: 30%;
+  height: 100%;
+  background: var(--color-warn);
+  content: "";
+  animation: slide 1.4s linear infinite;
+}
+
+/* Vue adds these classes. A row of a list, and a bar that comes from below. */
+.list-enter-active,
+.list-leave-active,
+.list-move,
+.rise-enter-active,
+.rise-leave-active {
+  transition:
+    transform 220ms var(--ease-out),
+    opacity 220ms var(--ease-out);
+}
+
+.list-leave-active {
+  position: absolute;
+  width: 100%;
+}
+
+.list-enter-from,
+.list-leave-to {
+  opacity: 0;
+}
+
+.rise-enter-from,
+.rise-leave-to {
+  opacity: 0;
+  transform: translateY(12px);
+}
+
+dialog[open] {
+  transition:
+    transform 220ms var(--ease-out),
+    opacity 220ms var(--ease-out);
+
+  @starting-style {
+    opacity: 0;
+    transform: scale(0.96);
+  }
+}
+
+dialog[open]::backdrop {
+  transition: opacity 220ms var(--ease-out);
+
+  @starting-style {
+    opacity: 0;
+  }
+}
+
+/* Windows and Linux have an option to turn the motion off. What fades still fades. */
+@media (prefers-reduced-motion: reduce) {
+  @keyframes appear {
+    from {
+      opacity: 0;
+    }
+  }
+
+  @keyframes breathe {
+    50% {
+      opacity: 0.6;
+    }
+  }
+
+  .live-dot::after,
+  .busy-track.is-busy::after {
+    animation: none;
+  }
+
+  .busy-track.is-busy::after {
+    width: 100%;
+  }
+
+  .rise-enter-from,
+  .rise-leave-to,
+  dialog[open] {
+    transform: none;
+  }
+
+  .list-move {
+    transition: none;
+  }
+
+  dialog[open] {
+    @starting-style {
+      transform: none;
+    }
+  }
 }
