@@ -1,0 +1,30 @@
+@import "tailwindcss";
+
+@theme {
+  --color-base: #16181c;
+  --color-panel: #1e2126;
+  --color-raised: #26292f;
+  --color-line: #34383f;
+  --color-text: #ecf0f3;
+  --color-muted: #a3afbd;
+  --color-brand: #1bd96a;
+  --color-on-brand: #0b2a17;
+  --color-warn: #ffb547;
+}
+
+body {
+  @apply bg-base text-text antialiased;
+}
+
+:focus-visible {
+  outline: 2px solid var(--color-brand);
+  outline-offset: 2px;
+}
+
+@utility btn {
+  @apply rounded-lg bg-raised px-4 py-2 font-medium transition-colors hover:bg-line disabled:opacity-60;
+}
+
+@utility btn-brand {
+  @apply bg-brand text-on-brand hover:bg-brand/85;
+}

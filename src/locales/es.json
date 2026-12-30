@@ -1,0 +1,27 @@
+{
+  "servers": "Servers",
+  "chooseFolder": "Elegir carpeta",
+  "changeFolder": "Cambiar carpeta",
+  "refresh": "Actualizar",
+  "welcomeTitle": "¿Dónde guardas tus servers?",
+  "welcomeText": "Elige la carpeta que los contiene. La app solo la lee: no cambia nada.",
+  "emptyTitle": "No hay servers en esta carpeta",
+  "emptyText": "Cada server debe estar en su propia subcarpeta.",
+  "loading": "Buscando servers",
+  "error": "No se ha podido leer la carpeta",
+  "type": "Tipo",
+  "version": "Versión de Minecraft",
+  "port": "Puerto",
+  "location": "Carpeta",
+  "unknown": "Desconocida",
+  "problem": "Este server tiene un archivo que no se puede leer",
+  "runtime": { "docker": "Docker", "native": "Sin Docker" },
+  "loader": {
+    "vanilla": "Vanilla",
+    "fabric": "Fabric",
+    "forge": "Forge",
+    "neoforge": "NeoForge",
+    "paper": "Paper",
+    "unknown": "Tipo desconocido"
+  }
+}

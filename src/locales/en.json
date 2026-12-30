@@ -1,0 +1,27 @@
+{
+  "servers": "Servers",
+  "chooseFolder": "Choose folder",
+  "changeFolder": "Change folder",
+  "refresh": "Refresh",
+  "welcomeTitle": "Where do you keep your servers?",
+  "welcomeText": "Choose the folder that contains them. The app only reads it and changes nothing.",
+  "emptyTitle": "There are no servers in this folder",
+  "emptyText": "Each server must be in its own subfolder.",
+  "loading": "Looking for servers",
+  "error": "The folder could not be read",
+  "type": "Type",
+  "version": "Minecraft version",
+  "port": "Port",
+  "location": "Folder",
+  "unknown": "Unknown",
+  "problem": "This server has a file that cannot be read",
+  "runtime": { "docker": "Docker", "native": "No Docker" },
+  "loader": {
+    "vanilla": "Vanilla",
+    "fabric": "Fabric",
+    "forge": "Forge",
+    "neoforge": "NeoForge",
+    "paper": "Paper",
+    "unknown": "Unknown type"
+  }
+}

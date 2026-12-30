@@ -1,0 +1,247 @@
+use std::{
+    fs, io,
+    path::{Path, PathBuf},
+};
+
+use serde::Serialize;
+
+use crate::{compose, properties};
+
+const DEFAULT_PORT: u16 = 25565;
+const COMPOSE_FILES: [&str; 4] = [
+    "compose.yaml",
+    "compose.yml",
+    "docker-compose.yaml",
+    "docker-compose.yml",
+];
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "lowercase")]
+pub enum Runtime {
+    Docker,
+    Native,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "lowercase")]
+pub enum Loader {
+    Vanilla,
+    Fabric,
+    Forge,
+    NeoForge,
+    Paper,
+    Unknown,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Server {
+    pub name: String,
+    pub path: PathBuf,
+    pub runtime: Runtime,
+    pub loader: Loader,
+    pub minecraft_version: Option<String>,
+    pub port: u16,
+    pub container: Option<String>,
+    /// Why the folder could not be read completely. The server is still listed.
+    pub problem: Option<String>,
+}
+
+/// Lists the servers in the direct subfolders of `root`. It only reads files.
+pub fn scan(root: &Path) -> io::Result<Vec<Server>> {
+    let mut servers: Vec<Server> = fs::read_dir(root)?
+        .filter_map(Result::ok)
+        .map(|entry| entry.path())
+        .filter(|path| path.is_dir())
+        .filter_map(|path| detect(&path))
+        .collect();
+    servers.sort_by_key(|server| server.name.to_lowercase());
+    Ok(servers)
+}
+
+fn detect(path: &Path) -> Option<Server> {
+    let compose_file = COMPOSE_FILES
+        .iter()
+        .map(|name| path.join(name))
+        .find(|file| file.is_file());
+    match compose_file {
+        Some(file) => detect_docker(path, &file),
+        None => detect_native(path),
+    }
+}
+
+fn detect_docker(path: &Path, file: &Path) -> Option<Server> {
+    let service = fs::read_to_string(file)
+        .map_err(|error| error.to_string())
+        .and_then(|text| compose::minecraft_service(&text));
+    let (service, problem) = match service {
+        Ok(service) => (service?, None),
+        Err(error) => (compose::MinecraftService::default(), Some(error)),
+    };
+    Some(Server {
+        name: folder_name(path),
+        path: path.to_owned(),
+        runtime: Runtime::Docker,
+        loader: match service.kind.as_deref().map(str::to_uppercase).as_deref() {
+            Some("FABRIC") => Loader::Fabric,
+            Some("FORGE") => Loader::Forge,
+            Some("NEOFORGE") => Loader::NeoForge,
+            Some("PAPER") => Loader::Paper,
+            Some("VANILLA") => Loader::Vanilla,
+            None if problem.is_none() => Loader::Vanilla,
+            _ => Loader::Unknown,
+        },
+        minecraft_version: service.version,
+        port: service.port.unwrap_or(DEFAULT_PORT),
+        container: service.container,
+        problem,
+    })
+}
+
+fn detect_native(path: &Path) -> Option<Server> {
+    let settings = path.join("server.properties");
+    if !settings.is_file() && !path.join("server.jar").is_file() {
+        return None;
+    }
+    // Lossy: old servers can have this file in Latin-1
+    let text = fs::read(&settings)
+        .map(|bytes| String::from_utf8_lossy(&bytes).into_owned())
+        .unwrap_or_default();
+    let (loader, minecraft_version) = native_loader(path);
+    Some(Server {
+        name: folder_name(path),
+        path: path.to_owned(),
+        runtime: Runtime::Native,
+        loader,
+        minecraft_version,
+        port: properties::get(&text, "server-port")
+            .and_then(|port| port.parse().ok())
+            .unwrap_or(DEFAULT_PORT),
+        container: None,
+        problem: None,
+    })
+}
+
+fn native_loader(path: &Path) -> (Loader, Option<String>) {
+    let libraries = path.join("libraries/net");
+    // Forge names its folder "<minecraft>-<forge>"
+    if let Some(version) = only_child(&libraries.join("minecraftforge/forge")) {
+        let minecraft = version.split_once('-').map(|(minecraft, _)| minecraft);
+        return (Loader::Forge, minecraft.map(str::to_owned));
+    }
+    let version = only_child(&path.join("versions"));
+    if libraries.join("neoforged/neoforge").is_dir() {
+        return (Loader::NeoForge, version);
+    }
+    if path.join(".fabric").is_dir() || libraries.join("fabricmc/fabric-loader").is_dir() {
+        return (Loader::Fabric, version);
+    }
+    if path.join("config/paper-global.yml").is_file() || path.join("paper.yml").is_file() {
+        return (Loader::Paper, version);
+    }
+    match version {
+        Some(version) => (Loader::Vanilla, Some(version)),
+        None => (Loader::Unknown, None),
+    }
+}
+
+/// The name of the only subfolder. With several, the version in use is not known.
+fn only_child(path: &Path) -> Option<String> {
+    let mut folders = fs::read_dir(path)
+        .ok()?
+        .filter_map(Result::ok)
+        .filter(|entry| entry.path().is_dir());
+    let first = folders.next()?;
+    folders
+        .next()
+        .is_none()
+        .then(|| first.file_name().to_string_lossy().into_owned())
+}
+
+fn folder_name(path: &Path) -> String {
+    path.file_name()
+        .map(|name| name.to_string_lossy().into_owned())
+        .unwrap_or_default()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn write(root: &Path, file: &str, text: &str) {
+        let file = root.join(file);
+        fs::create_dir_all(file.parent().unwrap()).unwrap();
+        fs::write(file, text).unwrap();
+    }
+
+    #[test]
+    fn lists_servers_by_name_and_ignores_other_folders() {
+        let root = tempfile::tempdir().unwrap();
+        write(root.path(), "zeta/server.properties", "server-port=25570");
+        write(
+            root.path(),
+            "Alfa/docker-compose.yml",
+            "services:\n  mc:\n    image: itzg/minecraft-server\n    environment: { TYPE: FABRIC, VERSION: '26.3' }\n",
+        );
+        write(root.path(), "backups/world.zip", "");
+        write(
+            root.path(),
+            "web/compose.yaml",
+            "services:\n  db:\n    image: postgres\n",
+        );
+        write(root.path(), "server.properties", "");
+
+        let servers = scan(root.path()).unwrap();
+
+        let names: Vec<_> = servers.iter().map(|server| server.name.as_str()).collect();
+        assert_eq!(names, ["Alfa", "zeta"]);
+        assert_eq!(servers[0].runtime, Runtime::Docker);
+        assert_eq!(servers[0].loader, Loader::Fabric);
+        assert_eq!(servers[0].minecraft_version.as_deref(), Some("26.3"));
+        assert_eq!(servers[1].runtime, Runtime::Native);
+        assert_eq!(servers[1].port, 25570);
+    }
+
+    #[test]
+    fn reads_the_loader_of_native_servers() {
+        let root = tempfile::tempdir().unwrap();
+        write(root.path(), "forge/server.properties", "");
+        write(
+            root.path(),
+            "forge/libraries/net/minecraftforge/forge/1.20.1-47.4.20/win_args.txt",
+            "",
+        );
+        write(root.path(), "vanilla/server.jar", "");
+        write(root.path(), "vanilla/versions/1.21.4/server.jar", "");
+        write(root.path(), "unsure/server.jar", "");
+        write(root.path(), "unsure/versions/1.21.4/a", "");
+        write(root.path(), "unsure/versions/1.21.5/a", "");
+
+        let servers = scan(root.path()).unwrap();
+
+        assert_eq!(servers[0].loader, Loader::Forge);
+        assert_eq!(servers[0].minecraft_version.as_deref(), Some("1.20.1"));
+        assert_eq!(servers[1].minecraft_version, None);
+        assert_eq!(servers[2].loader, Loader::Vanilla);
+        assert_eq!(servers[2].minecraft_version.as_deref(), Some("1.21.4"));
+    }
+
+    #[test]
+    fn keeps_a_server_with_a_broken_compose_file_and_says_why() {
+        let root = tempfile::tempdir().unwrap();
+        write(
+            root.path(),
+            "roto/docker-compose.yml",
+            "services: [unclosed",
+        );
+        let servers = scan(root.path()).unwrap();
+        assert!(servers[0].problem.is_some());
+        assert_eq!(servers[0].loader, Loader::Unknown);
+    }
+
+    #[test]
+    fn fails_when_the_folder_does_not_exist() {
+        let root = tempfile::tempdir().unwrap();
+        assert!(scan(&root.path().join("missing")).is_err());
+    }
+}

@@ -1,0 +1,103 @@
+<script setup lang="ts">
+import { computed, onMounted, ref } from "vue";
+import { useI18n } from "vue-i18n";
+import * as api from "./api";
+import ServerDetails from "./components/ServerDetails.vue";
+
+const { t } = useI18n();
+const folder = ref<string | null>(null);
+const servers = ref<api.Server[]>([]);
+const selectedPath = ref<string | null>(null);
+const loading = ref(true);
+const error = ref<string | null>(null);
+
+const selected = computed(
+  () =>
+    servers.value.find((server) => server.path === selectedPath.value) ??
+    servers.value[0],
+);
+
+async function run(action: () => Promise<void>) {
+  loading.value = true;
+  error.value = null;
+  try {
+    await action();
+  } catch (reason) {
+    error.value = String(reason);
+  } finally {
+    loading.value = false;
+  }
+}
+
+const refresh = () =>
+  run(async () => {
+    if (folder.value) servers.value = await api.listServers(folder.value);
+  });
+
+const chooseFolder = () =>
+  run(async () => {
+    const chosen = await api.askFolder();
+    if (!chosen) return;
+    servers.value = await api.setServersFolder(chosen);
+    folder.value = chosen;
+  });
+
+onMounted(() =>
+  run(async () => {
+    folder.value = (await api.loadSettings()).serversFolder;
+    if (folder.value) servers.value = await api.listServers(folder.value);
+  }),
+);
+</script>
+
+<template>
+  <div class="grid h-screen grid-cols-[15rem_minmax(0,1fr)]">
+    <aside class="flex min-h-0 flex-col gap-3 border-r border-line bg-panel p-3">
+      <h1 class="px-2 pt-1 text-sm font-medium text-muted">{{ t("servers") }}</h1>
+      <nav class="min-h-0 flex-1 space-y-1 overflow-y-auto">
+        <button
+          v-for="server in servers"
+          :key="server.path"
+          type="button"
+          class="block w-full rounded-lg px-3 py-2 text-left hover:bg-raised"
+          :class="{ 'bg-raised': server === selected }"
+          :aria-current="server === selected ? 'true' : undefined"
+          @click="selectedPath = server.path"
+        >
+          <span class="block truncate">{{ server.name }}</span>
+          <span class="block truncate text-xs text-muted">
+            {{ t(`loader.${server.loader}`) }} {{ server.minecraftVersion }}
+          </span>
+        </button>
+      </nav>
+      <div v-if="folder" class="grid gap-2">
+        <button type="button" class="btn" :disabled="loading" @click="refresh">
+          {{ t("refresh") }}
+        </button>
+        <button type="button" class="btn" :disabled="loading" @click="chooseFolder">
+          {{ t("changeFolder") }}
+        </button>
+      </div>
+    </aside>
+
+    <main class="min-w-0 overflow-y-auto p-6">
+      <p v-if="error" role="alert" class="mb-4 rounded-xl border border-warn p-4 text-warn">
+        {{ t("error") }}: {{ error }}
+      </p>
+      <p v-if="loading && !servers.length" class="text-muted">{{ t("loading") }}</p>
+      <ServerDetails v-else-if="selected" :server="selected" />
+      <section
+        v-else-if="!error || !folder"
+        class="mx-auto grid h-full max-w-md content-center justify-items-center gap-4 text-center"
+      >
+        <h2 class="text-2xl font-semibold">
+          {{ folder ? t("emptyTitle") : t("welcomeTitle") }}
+        </h2>
+        <p class="text-muted">{{ folder ? t("emptyText") : t("welcomeText") }}</p>
+        <button type="button" class="btn btn-brand" @click="chooseFolder">
+          {{ t("chooseFolder") }}
+        </button>
+      </section>
+    </main>
+  </div>
+</template>
