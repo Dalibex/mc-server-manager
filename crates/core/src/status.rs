@@ -17,6 +17,8 @@ pub enum Status {
     /// Players can join.
     Running,
     Starting,
+    /// The app asked it to save and close.
+    Stopping(Option<Reason>),
     Stopped(Option<Reason>),
     Unknown(Reason),
 }
@@ -26,6 +28,9 @@ pub enum Status {
 #[serde(tag = "code", content = "detail", rename_all = "camelCase")]
 pub enum Reason {
     NotResponding,
+    SlowStop,
+    /// It closed by itself. The text has the last lines of its console.
+    Closed(String),
     Paused,
     /// A Java process of another user, or of an administrator, hides its folder.
     HiddenJava,
@@ -39,6 +44,14 @@ pub enum Reason {
 
 /// Checks without an answer, in a row, before a server that was running counts as not responding.
 const SILENT_CHECKS: u32 = 3;
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Checked {
+    pub status: Status,
+    /// Its number tells one start from the next.
+    pub process: Option<u32>,
+    pub port: Option<u16>,
+}
 
 /// Finds out what each server is doing. It remembers which ones were running, because a server
 /// that does not answer can be one that starts or one that hangs.
@@ -82,8 +95,9 @@ enum Ready {
 }
 
 impl Monitor {
-    /// Returns one status for each server, in the same order.
-    pub fn check(&mut self, servers: &[Server]) -> Vec<Status> {
+    /// Looks at each server, and returns the results in the same order.
+    /// `ports` has the servers that do not use the port in their files.
+    pub fn check(&mut self, servers: &[Server], ports: &HashMap<PathBuf, u16>) -> Vec<Checked> {
         let uses = |runtime| servers.iter().any(|server| server.runtime == runtime);
         let java = if uses(Runtime::Native) {
             java_processes()
@@ -95,13 +109,14 @@ impl Monitor {
         } else {
             Ok(Vec::new())
         };
-        let found = servers
+        let found: Vec<_> = servers
             .iter()
             .map(|server| {
                 let found = match server.runtime {
-                    Runtime::Native => java
-                        .as_ref()
-                        .map(|java| find_java(server, java, self.running.get(&server.path))),
+                    Runtime::Native => java.as_ref().map(|java| {
+                        let seen = self.running.get(&server.path);
+                        find_java(server, java, seen, ports.get(&server.path).copied())
+                    }),
                     Runtime::Docker => containers
                         .as_ref()
                         .map(|containers| find_container(server, containers)),
@@ -110,7 +125,24 @@ impl Monitor {
                 (server.path.as_path(), found)
             })
             .collect();
+        let processes: Vec<_> = found
+            .iter()
+            .map(|(_, found)| match found {
+                Found::Process { id, door, .. } => {
+                    (Some(*id), door.map(|door| door.address.port()))
+                }
+                Found::Settled(_) => (None, None),
+            })
+            .collect();
         self.settle(found)
+            .into_iter()
+            .zip(processes)
+            .map(|(status, (process, port))| Checked {
+                status,
+                process,
+                port,
+            })
+            .collect()
     }
 
     fn settle(&mut self, found: Vec<(&Path, Found)>) -> Vec<Status> {
@@ -226,7 +258,12 @@ pub(crate) fn same_folder(one: &Path, other: &Path) -> bool {
     }
 }
 
-fn find_java(server: &Server, java: &[(u32, Option<PathBuf>)], seen: Option<&Seen>) -> Found {
+fn find_java(
+    server: &Server,
+    java: &[(u32, Option<PathBuf>)],
+    seen: Option<&Seen>,
+    port: Option<u16>,
+) -> Found {
     let is_here = |folder: &PathBuf| same_folder(folder, &server.path);
     if let Some((id, _)) = java
         .iter()
@@ -236,7 +273,7 @@ fn find_java(server: &Server, java: &[(u32, Option<PathBuf>)], seen: Option<&See
         let door = seen
             .filter(|seen| seen.process == *id)
             .and_then(|seen| seen.door)
-            .unwrap_or_else(|| Door::of(server));
+            .unwrap_or_else(|| Door::of(server, port));
         return Found::Process {
             id: *id,
             door: Some(door),
@@ -283,14 +320,14 @@ fn find_container(server: &Server, containers: &[docker::Container]) -> Found {
 
 impl Door {
     /// Reads where a server without Docker listens.
-    fn of(server: &Server) -> Self {
+    fn of(server: &Server, port: Option<u16>) -> Self {
         let text = properties::read(&server.path);
         let ip = properties::get(&text, "server-ip")
             .and_then(|ip| ip.parse().ok())
             .filter(|ip: &IpAddr| !ip.is_unspecified())
             .unwrap_or(IpAddr::V4(Ipv4Addr::LOCALHOST));
         Self {
-            address: SocketAddr::new(ip, properties::port(&text)),
+            address: SocketAddr::new(ip, port.unwrap_or_else(|| properties::port(&text))),
             hides_status: properties::get(&text, "enable-status") == Some("false"),
         }
     }
@@ -306,7 +343,7 @@ impl Door {
 }
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     use std::{
         fs,
         io::{Read, Write},
@@ -326,25 +363,38 @@ mod tests {
     #[ignore = "the other tests run it as a separate process"]
     fn pretend_to_be_java() {
         println!("ready");
-        // It ends when the test that started it ends
-        let _ = std::io::stdin().read(&mut [0]);
+        // It ends with `stop`, or when the test that started it ends
+        for line in std::io::stdin().lines() {
+            if line.unwrap() == "stop" {
+                break;
+            }
+        }
+        thread::sleep(Duration::from_millis(300));
+        println!("saved");
+    }
+
+    /// The command that runs a copy of this program with the name `java`.
+    pub(crate) fn fake_java(programs: &Path) -> Command {
+        let program = programs.join(format!("java{}", std::env::consts::EXE_SUFFIX));
+        if !program.exists() {
+            let this = std::env::current_exe().unwrap();
+            #[cfg(unix)]
+            std::os::unix::fs::symlink(this, &program).unwrap();
+            #[cfg(not(unix))]
+            fs::copy(this, &program).unwrap();
+        }
+        let mut command = Command::new(program);
+        command
+            .args(["--ignored", "--exact", "--nocapture"])
+            .arg("status::tests::pretend_to_be_java");
+        command
     }
 
     struct Java(Child);
 
     impl Java {
         fn start(folder: &Path, programs: &Path) -> Self {
-            let program = programs.join(format!("java{}", std::env::consts::EXE_SUFFIX));
-            if !program.exists() {
-                let this = std::env::current_exe().unwrap();
-                #[cfg(unix)]
-                std::os::unix::fs::symlink(this, &program).unwrap();
-                #[cfg(not(unix))]
-                fs::copy(this, &program).unwrap();
-            }
-            let mut child = Command::new(program)
-                .args(["--ignored", "--exact", "--nocapture"])
-                .arg("status::tests::pretend_to_be_java")
+            let mut child = fake_java(programs)
                 .current_dir(folder)
                 .stdin(Stdio::piped())
                 .stdout(Stdio::piped())
@@ -363,10 +413,10 @@ mod tests {
     }
 
     /// Answers like a Minecraft server until it is dropped.
-    struct Answers(Option<thread::JoinHandle<()>>, mpsc::Sender<()>);
+    pub(crate) struct Answers(Option<thread::JoinHandle<()>>, mpsc::Sender<()>);
 
     impl Answers {
-        fn on(listener: &TcpListener) -> Self {
+        pub(crate) fn on(listener: &TcpListener) -> Self {
             let listener = listener.try_clone().unwrap();
             listener.set_nonblocking(true).unwrap();
             let (stop, stopped) = mpsc::channel();
@@ -416,7 +466,11 @@ mod tests {
         }
         let servers = scan(root.path()).unwrap();
         let mut monitor = Monitor::default();
-        let mut check = || <[Status; 2]>::try_from(monitor.check(&servers)).unwrap();
+        let mut check = || {
+            let found = monitor.check(&servers, &HashMap::new());
+            <[Status; 2]>::try_from(Vec::from_iter(found.into_iter().map(|found| found.status)))
+                .unwrap()
+        };
         let silent = Status::Unknown(Reason::NotResponding);
         assert_eq!(check(), [Status::Stopped(None), Status::Stopped(None)]);
 
@@ -467,11 +521,12 @@ mod tests {
     }
 
     /// Waits for a program that needs time on a busy computer.
-    fn until(mut done: impl FnMut() -> bool) {
-        for _ in 0..20 {
+    pub(crate) fn until(mut done: impl FnMut() -> bool) {
+        for _ in 0..50 {
             if done() {
                 return;
             }
+            thread::sleep(Duration::from_millis(100));
         }
         panic!("it took too long");
     }
@@ -483,7 +538,7 @@ mod tests {
         fs::write(root.path().join("mc/server.jar"), "").unwrap();
         let server = &scan(root.path()).unwrap()[0];
         let judge = |java: &[(u32, Option<PathBuf>)]| {
-            Monitor::default().settle(vec![(&server.path, find_java(server, java, None))])
+            Monitor::default().settle(vec![(&server.path, find_java(server, java, None, None))])
         };
         let elsewhere = Some(root.path().to_owned());
         assert_eq!(judge(&[(7, elsewhere.clone())]), [Status::Stopped(None)]);

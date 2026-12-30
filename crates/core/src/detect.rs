@@ -5,8 +5,10 @@ use std::{
 
 use serde::{Deserialize, Serialize};
 
-use crate::{compose, properties};
+use crate::{compose, properties, version::numbers};
 
+pub const FORGE: &str = "libraries/net/minecraftforge/forge";
+pub const NEOFORGE: &str = "libraries/net/neoforged/neoforge";
 const COMPOSE_FILES: [&str; 4] = [
     "compose.yaml",
     "compose.yml",
@@ -14,7 +16,7 @@ const COMPOSE_FILES: [&str; 4] = [
     "docker-compose.yml",
 ];
 
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
 pub enum Runtime {
     Docker,
@@ -123,12 +125,12 @@ fn detect_native(path: &Path) -> Option<Server> {
 fn native_loader(path: &Path) -> (Loader, Option<String>) {
     let libraries = path.join("libraries/net");
     // Forge names its folder "<minecraft>-<forge>"
-    if let Some(version) = only_child(&libraries.join("minecraftforge/forge")) {
+    if let Some(version) = loader_version(path, FORGE) {
         let minecraft = version.split_once('-').map(|(minecraft, _)| minecraft);
         return (Loader::Forge, minecraft.map(str::to_owned));
     }
     let version = only_child(&path.join("versions"));
-    if libraries.join("neoforged/neoforge").is_dir() {
+    if loader_version(path, NEOFORGE).is_some() {
         return (Loader::NeoForge, version);
     }
     if path.join(".fabric").is_dir() || libraries.join("fabricmc/fabric-loader").is_dir() {
@@ -141,6 +143,27 @@ fn native_loader(path: &Path) -> (Loader, Option<String>) {
         Some(version) => (Loader::Vanilla, Some(version)),
         None => (Loader::Unknown, None),
     }
+}
+
+/// The version of a loader that a server uses, from the folders of its libraries.
+pub fn loader_version(server: &Path, loader: &str) -> Option<String> {
+    let mut versions: Vec<String> = fs::read_dir(server.join(loader))
+        .ok()?
+        .flatten()
+        .filter(|entry| entry.path().is_dir())
+        .filter_map(|entry| entry.file_name().into_string().ok())
+        .collect();
+    versions.sort_by_cached_key(|version| numbers(version));
+    // After an update, the old version is still there. The installer writes the new one in its script.
+    let scripts: String = ["run.bat", "run.sh"]
+        .iter()
+        .filter_map(|script| fs::read_to_string(server.join(script)).ok())
+        .collect();
+    versions
+        .iter()
+        .rfind(|version| scripts.contains(&format!("{loader}/{version}/")))
+        .or(versions.last())
+        .cloned()
 }
 
 /// The name of the only subfolder. With several, the version in use is not known.
@@ -211,6 +234,11 @@ mod tests {
             "forge/libraries/net/minecraftforge/forge/1.20.1-47.4.20/win_args.txt",
             "",
         );
+        // An update leaves the old version, and its number is lower even if its text is not
+        write(root.path(), "updated/server.properties", "");
+        for version in ["1.20.1-47.4.9", "1.20.1-47.4.10", "1.21.1-52.0.1"] {
+            write(root.path(), &format!("updated/{FORGE}/{version}/a"), "");
+        }
         write(root.path(), "vanilla/server.jar", "");
         write(root.path(), "vanilla/versions/1.21.4/server.jar", "");
         write(root.path(), "unsure/server.jar", "");
@@ -222,8 +250,13 @@ mod tests {
         assert_eq!(servers[0].loader, Loader::Forge);
         assert_eq!(servers[0].minecraft_version.as_deref(), Some("1.20.1"));
         assert_eq!(servers[1].minecraft_version, None);
-        assert_eq!(servers[2].loader, Loader::Vanilla);
-        assert_eq!(servers[2].minecraft_version.as_deref(), Some("1.21.4"));
+        assert_eq!(servers[2].minecraft_version.as_deref(), Some("1.21.1"));
+        assert_eq!(servers[3].loader, Loader::Vanilla);
+        assert_eq!(servers[3].minecraft_version.as_deref(), Some("1.21.4"));
+        let run = format!("java @{FORGE}/1.20.1-47.4.10/win_args.txt");
+        write(root.path(), "updated/run.bat", &run);
+        let version = loader_version(&root.path().join("updated"), FORGE);
+        assert_eq!(version.as_deref(), Some("1.20.1-47.4.10"));
     }
 
     #[test]

@@ -19,11 +19,14 @@
     "checking": "Comprobando",
     "running": "Encendido",
     "starting": "Arrancando",
+    "stopping": "Apagando",
     "stopped": "Apagado",
     "unknown": "Desconocido"
   },
   "reason": {
     "notResponding": "El server no responde. Puede que se esté apagando o que se haya bloqueado.",
+    "slowStop": "Lleva más de 3 minutos guardando y apagándose.",
+    "closed": "El server se ha cerrado solo. Estas son sus últimas líneas:",
     "paused": "El contenedor está en pausa en Docker.",
     "hiddenJava": "Hay un programa Java de otro usuario o abierto como administrador, y puede ser este server.",
     "brokenFile": "No se puede leer su archivo de Docker Compose.",
@@ -31,7 +34,11 @@
     "dockerStopped": "Docker no está en marcha.",
     "dockerSilent": "Docker no responde."
   },
-  "runtime": { "label": "Se ejecuta", "docker": "Con Docker", "native": "Sin Docker" },
+  "runtime": {
+    "label": "Se ejecuta",
+    "docker": "Con Docker",
+    "native": "Sin Docker"
+  },
   "loader": {
     "vanilla": "Vanilla",
     "fabric": "Fabric",
@@ -39,5 +46,63 @@
     "neoforge": "NeoForge",
     "paper": "Paper",
     "unknown": "Tipo desconocido"
+  },
+  "cancel": "Cancelar",
+  "turnOn": "Encender",
+  "turnOff": "Guardar y apagar",
+  "openedOutside": "Se abrió fuera de la app y no tiene RCON. Apágalo desde su ventana.",
+  "waitingFor": "Se encenderá cuando {name} termine de guardar y se apague.",
+  "actionFailed": "No se ha podido hacer",
+  "kill": {
+    "action": "Forzar cierre",
+    "title": "¿Forzar el cierre?",
+    "text": "Se perderá lo que el server aún no haya guardado, y el mundo puede quedar dañado.",
+    "wait": "Seguir esperando"
+  },
+  "start": {
+    "title": "Encender {name}",
+    "alreadyRunning": "Este server ya está encendido.",
+    "maybeRunning": "Hay un programa Java que la app no puede identificar, abierto como administrador o por otro usuario. Si es este server, encenderlo otra vez puede dañar el mundo.",
+    "noProgram": "La app no encuentra en la carpeta el archivo que inicia el server.",
+    "noJava": "Este server necesita Java {version} o superior, y no está instalado.",
+    "noJavaAtAll": "No hay ningún Java instalado.",
+    "needsEula": "Para encenderlo tienes que leer y aceptar el acuerdo de licencia de Minecraft:",
+    "acceptEula": "Aceptar y encender",
+    "portInUse": "{name} ya usa el puerto {port}.",
+    "portInUseByProgram": "Otro programa ya usa el puerto {port}.",
+    "cannotStopOther": "La app no puede apagarlo. Apágalo tú y vuelve a intentarlo.",
+    "stopOther": "Guardar y apagar el otro",
+    "otherPort": "Usar el puerto {port}",
+    "lowMemory": "El server puede usar hasta {needed} de memoria y ahora hay {free} libres. El PC puede ir muy lento.",
+    "anyway": "Encender igualmente"
+  },
+  "launch": {
+    "title": "Arranque",
+    "nextTime": "Los cambios se aplican la próxima vez que lo enciendas.",
+    "error": "No se han podido leer o guardar los ajustes",
+    "memory": "Memoria máxima",
+    "memoryFromFile": "de {file}",
+    "memoryFrom": {
+      "user": "elegida por ti",
+      "app": "propuesta por la app"
+    },
+    "resetMemory": "Volver a {memory}",
+    "java": "Java",
+    "automatic": "Automático",
+    "automaticVersion": "Automático ({version})",
+    "neededJava": "Esta versión de Minecraft necesita Java {version} o superior.",
+    "advanced": "Opciones avanzadas",
+    "extraArgs": "Opciones adicionales para Java"
+  },
+  "leave": {
+    "title": "Hay un server encendido",
+    "text": "Si lo dejas encendido, la app se queda junto al reloj hasta que se apague.",
+    "keep": "Dejar encendido",
+    "stop": "Guardar y apagar",
+    "stopping": "Guardando y apagando",
+    "stoppingText": "La app se cerrará sola cuando termine.",
+    "seeServers": "Ver los servers",
+    "tooltip": "MC Server Manager: hay un server encendido",
+    "open": "Abrir"
   }
 }

@@ -1,27 +1,29 @@
 import { onScopeDispose, readonly, shallowRef, watch, type Ref } from "vue";
 import { getCurrentWindow } from "@tauri-apps/api/window";
-import { serverStatuses, type Server, type Status } from "./api";
+import { serverStates, type Server, type ServerState } from "./api";
 import { startPolling } from "./polling";
 
-/** Keeps the status of each server up to date, by the path of the server. */
-export function useStatuses(servers: Readonly<Ref<Server[]>>) {
-  const statuses = shallowRef<ReadonlyMap<string, Status>>(new Map());
+/** Keeps the state of each server up to date, by the path of the server. */
+export function useStates(servers: Readonly<Ref<Server[]>>) {
+  const states = shallowRef<ReadonlyMap<string, ServerState>>(new Map());
 
   async function update() {
     const asked = servers.value;
     if (!asked.length) return;
-    let found: Status[];
+    let found: ServerState[];
     try {
-      found = await serverStatuses(asked);
+      found = await serverStates(asked);
     } catch (error) {
       found = asked.map(() => ({
         state: "unknown",
         reason: { code: "other", detail: String(error) },
+        port: null,
+        control: "none",
       }));
     }
     // The list can change while the answer arrives
     if (asked !== servers.value) return;
-    statuses.value = new Map(asked.map((server, index) => [server.path, found[index]]));
+    states.value = new Map(asked.map((server, index) => [server.path, found[index]]));
   }
 
   const polling = startPolling({
@@ -38,5 +40,5 @@ export function useStatuses(servers: Readonly<Ref<Server[]>>) {
     polling.stop();
   });
 
-  return readonly(statuses);
+  return { states: readonly(states), refreshStates: polling.now };
 }

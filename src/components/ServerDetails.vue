@@ -1,10 +1,22 @@
 <script setup lang="ts">
 import { computed } from "vue";
 import { useI18n } from "vue-i18n";
-import type { Server, Status } from "../api";
+import type { Server, ServerState } from "../api";
+import LaunchSettings from "./LaunchSettings.vue";
+import ServerControls from "./ServerControls.vue";
 import ServerStatus from "./ServerStatus.vue";
 
-const { server, status } = defineProps<{ server: Server; status: Status | undefined }>();
+const { server, state, busy } = defineProps<{
+  server: Server;
+  state: ServerState | undefined;
+  /** An action of the user is in progress. */
+  busy: boolean;
+  /** Why the last action of the user failed. */
+  failure: string | null;
+  /** The server that must close before this one starts. */
+  waitingFor: string | null;
+}>();
+const emit = defineEmits<{ start: []; stop: []; kill: []; cancel: [] }>();
 const { t } = useI18n();
 
 const facts = computed(() => [
@@ -13,21 +25,50 @@ const facts = computed(() => [
   { label: t("runtime.label"), value: t(`runtime.${server.runtime}`) },
 ]);
 
-const reason = computed(() => {
-  if (!status || !("reason" in status) || !status.reason) return null;
-  return status.reason.code === "other" ? status.reason.detail : t(`reason.${status.reason.code}`);
+const port = computed(() => state?.port ?? server.port);
+const isOn = computed(() => state !== undefined && state.state !== "stopped");
+const reason = computed(() => (state && "reason" in state ? state.reason : null));
+const lastLines = computed(() => (reason.value?.code === "closed" ? reason.value.detail : ""));
+const reasonText = computed(() => {
+  if (!reason.value) return null;
+  return reason.value.code === "other" ? reason.value.detail : t(`reason.${reason.value.code}`);
 });
 </script>
 
 <template>
   <article class="grid gap-5">
-    <header>
-      <h2 class="text-2xl font-semibold break-words">{{ server.name }}</h2>
-      <p class="text-muted">
-        <ServerStatus class="font-medium text-text" :status="status" />
-        <template v-if="server.port"> · {{ t("port", { port: server.port }) }}</template>
+    <header class="grid gap-3">
+      <div class="flex flex-wrap items-start justify-between gap-3">
+        <div class="min-w-0">
+          <h2 class="text-2xl font-semibold break-words">{{ server.name }}</h2>
+          <p class="text-muted">
+            <ServerStatus class="font-medium text-text" :status="state" />
+            <template v-if="port"> · {{ t("port", { port }) }}</template>
+          </p>
+        </div>
+        <ServerControls
+          v-if="state && server.runtime === 'native' && !waitingFor"
+          :state="state"
+          :busy="busy"
+          @start="emit('start')"
+          @stop="emit('stop')"
+          @kill="emit('kill')"
+        />
+      </div>
+      <p v-if="waitingFor" role="status" class="flex flex-wrap items-center gap-3 text-muted">
+        {{ t("waitingFor", { name: waitingFor }) }}
+        <button type="button" class="btn" @click="emit('cancel')">{{ t("cancel") }}</button>
       </p>
-      <p v-if="reason" class="mt-2 break-words text-muted select-text">{{ reason }}</p>
+      <p v-if="failure" role="alert" class="break-words text-warn select-text">
+        {{ t("actionFailed") }}: {{ failure }}
+      </p>
+      <p v-if="reasonText" class="break-words text-muted select-text">{{ reasonText }}</p>
+      <pre
+        v-if="lastLines"
+        class="max-h-60 overflow-auto rounded-xl bg-panel p-4 text-xs whitespace-pre-wrap break-words select-text"
+        tabindex="0"
+        >{{ lastLines }}</pre
+      >
     </header>
     <p v-if="server.problem" class="rounded-xl border border-warn p-4 text-warn">
       {{ t("problem") }}: {{ server.problem }}
@@ -38,6 +79,12 @@ const reason = computed(() => {
         <dd class="text-lg font-medium">{{ fact.value }}</dd>
       </div>
     </dl>
+    <LaunchSettings
+      v-if="server.runtime === 'native'"
+      :key="server.path"
+      :server="server"
+      :is-on="isOn"
+    />
     <div class="rounded-xl bg-raised p-4">
       <p class="text-sm text-muted">{{ t("location") }}</p>
       <p class="font-mono text-sm break-all select-text">{{ server.path }}</p>
