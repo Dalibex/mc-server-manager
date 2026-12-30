@@ -4,7 +4,12 @@ import { useI18n } from "vue-i18n";
 import { looksClosed, type ServerState } from "../api";
 import AppDialog from "./AppDialog.vue";
 
-const { state, busy } = defineProps<{ state: ServerState; busy: boolean }>();
+const { state, busy } = defineProps<{
+  state: ServerState;
+  /** The connected players. */
+  names: string;
+  busy: boolean;
+}>();
 const emit = defineEmits<{ start: []; stop: []; restart: []; kill: [] }>();
 const { t } = useI18n();
 
@@ -23,7 +28,6 @@ const canKill = computed(
 const isKnown = computed(() => state.state !== "unknown" || state.port !== null);
 
 const players = computed(() => state.players?.online ?? 0);
-const names = computed(() => state.players?.names.join(", ") ?? "");
 
 /** With players inside, the user confirms first. */
 function ask(action: "stop" | "restart") {

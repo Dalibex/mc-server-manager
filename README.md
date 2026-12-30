@@ -8,6 +8,7 @@ A desktop app for Windows and Linux that manages the Minecraft servers on your c
 
 - Finds the servers in a folder: Vanilla, Paper, Fabric, Forge and NeoForge, or Docker with the [`itzg/minecraft-server`](https://github.com/itzg/docker-minecraft-server) image.
 - Starts, stops and restarts them, and shows their state, CPU, memory and live console.
+- Shows the players of each server with their skins, and kicks them, bans them or makes them operators.
 - Creates backups by hand or on its own, checks each one in full, and restores them.
 - Chooses the memory and the right Java for each server, and downloads Java if it is missing.
 - Changes the options of the game, the whitelist, the operators and the banned players.

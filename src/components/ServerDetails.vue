@@ -4,8 +4,10 @@ import { useI18n } from "vue-i18n";
 import type { Server, ServerState } from "../api";
 import { useErrorText } from "../errors";
 import type { UsageHistory } from "../usage";
+import { useOnlinePlayers } from "../useOnlinePlayers";
 import GameOptions from "./GameOptions.vue";
 import LaunchSettings from "./LaunchSettings.vue";
+import ServerAccess from "./ServerAccess.vue";
 import ServerBackups from "./ServerBackups.vue";
 import ServerConsole from "./ServerConsole.vue";
 import ServerControls from "./ServerControls.vue";
@@ -43,13 +45,14 @@ const { t } = useI18n();
 
 const errorText = useErrorText();
 const id = useId();
-const TABS = ["summary", "console", "players", "backups", "settings"] as const;
+const TABS = ["summary", "console", "players", "access", "backups", "settings"] as const;
 /** It stays when the user chooses another server. */
 const tab = shallowRef<(typeof TABS)[number]>("summary");
 const tabTexts = computed(() => ({
   summary: t("tabs.summary"),
   console: t("tabs.console"),
   players: t("tabs.players"),
+  access: t("tabs.access"),
   backups: t("tabs.backups"),
   settings: t("tabs.settings"),
 }));
@@ -59,6 +62,11 @@ const facts = computed(() => [
   { label: t("version"), value: server.minecraftVersion ?? t("unknown") },
   { label: t("runtime.label"), value: t(`runtime.${server.runtime}`) },
 ]);
+const { online, count: onlineCount } = useOnlinePlayers(
+  () => server,
+  () => state,
+);
+const onlineNames = computed(() => online.value.map(({ name }) => name).join(", "));
 
 const port = computed(() => state?.port ?? server.port);
 const isOff = computed(() => state?.state === "stopped");
@@ -86,6 +94,7 @@ const reasonText = computed(() => {
         <ServerControls
           v-if="state"
           :state="state"
+          :names="onlineNames"
           :busy="busy || waitingFor !== null"
           @start="emit('start')"
           @stop="emit('stop')"
@@ -130,6 +139,14 @@ const reasonText = computed(() => {
         :key="`players-${server.path}`"
         :server="server"
         :state="state"
+        :online="online"
+        :online-count="onlineCount"
+      />
+      <ServerAccess
+        v-else-if="tab === 'access'"
+        :key="`access-${server.path}`"
+        :server="server"
+        :state="state"
       />
       <ServerBackups
         v-else-if="tab === 'backups'"
@@ -161,6 +178,7 @@ const reasonText = computed(() => {
           v-if="state?.state === 'running'"
           :key="`usage-${server.path}`"
           :state="state"
+          :names="onlineNames"
           :history="history"
         />
         <dl class="grid gap-3 sm:grid-cols-3">

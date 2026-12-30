@@ -3,6 +3,7 @@ import { computed, onMounted, ref, watchEffect } from "vue";
 import { useI18n } from "vue-i18n";
 import * as api from "./api";
 import { useErrorText } from "./errors";
+import { showsSkins } from "./faces";
 import ServerDetails from "./components/ServerDetails.vue";
 import ServerStatus from "./components/ServerStatus.vue";
 import LeaveDialog from "./components/LeaveDialog.vue";
@@ -79,7 +80,9 @@ const chooseFolder = () =>
 
 onMounted(() =>
   run(async () => {
-    folder.value = (await api.loadSettings()).serversFolder;
+    const settings = await api.loadSettings();
+    folder.value = settings.serversFolder;
+    showsSkins.value = settings.showSkins;
     if (folder.value) servers.value = await api.listServers();
   }),
 );

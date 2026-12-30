@@ -12,7 +12,9 @@ This file lists the changes that a user of the app can notice. It follows [Keep 
 - Start and stop of servers, with Docker and without Docker. The app saves the world before a server closes, and shows the last lines of a server that closes by itself.
 - Backups of the world, by hand and automatic, that the app checks in full. A restore saves the current world first.
 - Download of the Java that a server needs, from the Adoptium project.
-- Options of the game, whitelist, operators and banned players.
+- Options of the game.
+- Players of each server, connected or not, with their skins and a search. You can kick them, ban them or make them operators.
+- Whitelist, operators and banned players.
 - Restart of a server, its running time, and charts of its CPU and memory in the last 10 minutes.
 - Live console of each server. Your commands and their answers have their own panel, and the log has a search and a filter for warnings and errors.
 - Choice of the memory, the Java version and more options for Java, for each server. A guide explains some of those options and adds them for you.

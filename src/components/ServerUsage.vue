@@ -9,6 +9,8 @@ import UsageChart from "./UsageChart.vue";
 /** Only for a server that is running. */
 const { state, history } = defineProps<{
   state: ServerState;
+  /** The connected players. */
+  names: string;
   history: UsageHistory | undefined;
 }>();
 const { t, n } = useI18n();
@@ -30,7 +32,6 @@ const memoryTop = computed(() => {
 });
 
 const uptime = computed(() => (history ? durationText(now.value - history.started) : null));
-const names = computed(() => state.players?.names.join(", "));
 const percent = (value: number) => n(value / 100, "percent");
 </script>
 
