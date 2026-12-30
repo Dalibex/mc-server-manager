@@ -62,7 +62,7 @@ Only the maintainer does this.
    git push origin v0.2.0
    ```
 
-3. GitHub builds the installers for Windows and Linux and creates a draft release. Try them and publish the draft.
+3. GitHub builds the installers for Windows and Linux and creates a draft release, with the notes of that version from `CHANGELOG.md`. Try the installers and publish the draft.
 
 ## License
 
