@@ -115,6 +115,7 @@ onMounted(() =>
         @kill="starting.kill(selected)"
         @cancel="starting.cancel"
         @changed="refreshStates"
+        @rescan="refresh"
         @dismiss="dismiss(selected)"
       />
       <section

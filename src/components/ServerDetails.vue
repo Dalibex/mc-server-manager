@@ -2,10 +2,12 @@
 import { computed, shallowRef, useId } from "vue";
 import { useI18n } from "vue-i18n";
 import type { Server, ServerState } from "../api";
+import GameOptions from "./GameOptions.vue";
 import LaunchSettings from "./LaunchSettings.vue";
 import ServerBackups from "./ServerBackups.vue";
 import ServerConsole from "./ServerConsole.vue";
 import ServerControls from "./ServerControls.vue";
+import ServerPlayers from "./ServerPlayers.vue";
 import ServerStatus from "./ServerStatus.vue";
 import ServerUsage from "./ServerUsage.vue";
 import ServerWork from "./ServerWork.vue";
@@ -29,18 +31,22 @@ const emit = defineEmits<{
   cancel: [];
   /** Something changed, and the state must arrive now. */
   changed: [];
+  /** The files of the server changed. */
+  rescan: [];
   dismiss: [];
 }>();
 const { t } = useI18n();
 
 const id = useId();
-const TABS = ["summary", "console", "backups"] as const;
+const TABS = ["summary", "console", "players", "backups", "settings"] as const;
 /** It stays when the user chooses another server. */
 const tab = shallowRef<(typeof TABS)[number]>("summary");
 const tabTexts = computed(() => ({
   summary: t("tabs.summary"),
   console: t("tabs.console"),
+  players: t("tabs.players"),
   backups: t("tabs.backups"),
+  settings: t("tabs.settings"),
 }));
 
 const facts = computed(() => [
@@ -50,7 +56,7 @@ const facts = computed(() => [
 ]);
 
 const port = computed(() => state?.port ?? server.port);
-const isOn = computed(() => state !== undefined && state.state !== "stopped");
+const isOff = computed(() => state?.state === "stopped");
 const reason = computed(() => (state && "reason" in state ? state.reason : null));
 const lastLines = computed(() =>
   reason.value?.code === "closed" ? reason.value.detail : (state?.error ?? ""),
@@ -109,12 +115,33 @@ const reasonText = computed(() => {
       class="flex flex-1 flex-col gap-5"
     >
       <ServerConsole v-if="tab === 'console'" :server="server" :state="state" />
+      <ServerPlayers
+        v-else-if="tab === 'players'"
+        :key="server.path"
+        :server="server"
+        :state="state"
+      />
       <ServerBackups
         v-else-if="tab === 'backups'"
         :server="server"
         :state="state"
         @changed="emit('changed')"
       />
+      <template v-else-if="tab === 'settings'">
+        <LaunchSettings
+          v-if="server.runtime === 'native'"
+          :key="server.path"
+          :server="server"
+          :is-on="!isOff"
+        />
+        <GameOptions
+          v-if="server.data !== null"
+          :key="server.path"
+          :server="server"
+          :is-off="isOff"
+          @changed="emit('rescan')"
+        />
+      </template>
       <template v-else>
         <p v-if="server.problem" class="rounded-xl border border-warn p-4 text-warn">
           {{ t("problem") }}: {{ server.problem }}
@@ -126,12 +153,6 @@ const reasonText = computed(() => {
             <dd class="text-lg font-medium">{{ fact.value }}</dd>
           </div>
         </dl>
-        <LaunchSettings
-          v-if="server.runtime === 'native'"
-          :key="server.path"
-          :server="server"
-          :is-on="isOn"
-        />
         <div class="rounded-xl bg-raised p-4">
           <p class="text-sm text-muted">{{ t("location") }}</p>
           <p class="font-mono text-sm break-all select-text">{{ server.path }}</p>

@@ -70,6 +70,13 @@ With Docker, the app runs `docker compose up --detach` and `docker compose stop`
 
 The app keeps the last 2000 lines of each console. While the window is minimized it does not ask for them, and it shows them when the window opens again.
 
+## Options of the game
+
+- **The app shows a fixed list of options** of `server.properties`, and only the ones that the file has, because each version of the game has different ones. The RCON password never reaches the interface.
+- **Only for a closed server without Docker.** A running server writes its file again, and the Docker image creates it from the Compose file.
+- **The app changes only those lines** and keeps the rest of the file as it is.
+- **The lists of players change through commands** of the running server, because the server finds the identifier of each player.
+
 ## Backups
 
 - **One method for all servers.** Backups are `.zip` files in the `backups` folder of the server. The app reads each one again in full before it reports success. It does not use the system `tar` command: on Windows, `tar.exe` 3.8.9 crashed on files that some mods create.

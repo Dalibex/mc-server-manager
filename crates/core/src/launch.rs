@@ -88,7 +88,7 @@ pub fn load_settings(folder: &Path) -> io::Result<LaunchSettings> {
     json_file::load(&folder.join(SETTINGS_FILE))
 }
 
-pub fn options(server: &Server) -> io::Result<LaunchOptions> {
+pub fn launch_options(server: &Server) -> io::Result<LaunchOptions> {
     let settings = load_settings(&server.path)?;
     let (total_mb, _) = memory_of_computer()?;
     Ok(choose(server, settings, java::installed(), total_mb))

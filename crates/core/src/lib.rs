@@ -9,6 +9,7 @@ mod java;
 pub mod json_file;
 mod launch;
 mod manager;
+mod options;
 mod ping;
 mod process;
 mod properties;
@@ -23,13 +24,14 @@ pub use detect::{Loader, Runtime, Server, scan};
 pub use docker::DockerUsage;
 pub use java::Java;
 pub use launch::{
-    BackupSettings, LaunchOptions, LaunchSettings, Memory, MemorySource, accept_eula, options,
-    save_settings,
+    BackupSettings, LaunchOptions, LaunchSettings, Memory, MemorySource, accept_eula,
+    launch_options, save_settings,
 };
 pub use manager::{
     Closing, Control, Manager, NeedsApp, ServerState, StartProblem, StartRequest, WorkKind,
     WorkResult, WorkState,
 };
+pub use options::PlayerLists;
 pub use ping::Players;
 pub use status::{Reason, Status, Usage};
 pub use talk::WorkError;

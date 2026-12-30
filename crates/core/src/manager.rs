@@ -1,5 +1,5 @@
 use std::{
-    collections::HashMap,
+    collections::{BTreeMap, HashMap},
     fs, io,
     net::{Ipv4Addr, SocketAddr, TcpListener},
     path::{Path, PathBuf},
@@ -17,6 +17,7 @@ use crate::{
     console::{self, ConsoleLines, DockerLog, Log, LogFile, SharedLog},
     docker::{Docker, DockerUsage},
     launch::{self, LaunchOptions},
+    options::{self, PlayerLists},
     ping::{self, Players},
     process::hide_window,
     properties,
@@ -291,7 +292,7 @@ impl Manager {
         if lock(&self.servers).children.contains_key(&server.path) {
             return Ok(Some(StartProblem::AlreadyRunning));
         }
-        let options = launch::options(server)?;
+        let options = launch::launch_options(server)?;
         let Some(arguments) = launch::arguments(&server.path, &options, request.port) else {
             return Ok(Some(StartProblem::NoProgram));
         };
@@ -496,6 +497,29 @@ impl Manager {
             }),
             _ => None,
         }
+    }
+
+    /// The options of the game in the files of a server.
+    pub fn game_options(&self, server: &Server) -> io::Result<BTreeMap<String, String>> {
+        options::read(server.data.as_ref().ok_or(io::ErrorKind::Unsupported)?)
+    }
+
+    /// Only for a closed server without Docker. With Docker, the image writes the file again from
+    /// the Compose file.
+    pub fn change_game_options(
+        &self,
+        server: &Server,
+        changes: &BTreeMap<String, String>,
+    ) -> io::Result<()> {
+        let status = self.state_of(server).map(|state| state.status);
+        if server.runtime != Runtime::Native || !matches!(status, Some(Status::Stopped(_))) {
+            return Err(io::ErrorKind::ResourceBusy.into());
+        }
+        options::write(&server.path, changes)
+    }
+
+    pub fn player_lists(&self, server: &Server) -> io::Result<PlayerLists> {
+        options::player_lists(server.data.as_ref().ok_or(io::ErrorKind::Unsupported)?)
     }
 
     /// What the container of an open server uses.
@@ -1260,7 +1284,7 @@ mod tests {
 
         fn problem(&self, manager: &Manager, request: &StartRequest) -> Option<StartProblem> {
             let states = manager.check(&self.servers);
-            let options = launch::options(&self.servers[1]).unwrap();
+            let options = launch::launch_options(&self.servers[1]).unwrap();
             find_problem(
                 &self.servers[1],
                 &self.servers,
@@ -1376,7 +1400,7 @@ mod tests {
     fn checks_the_rest_before_a_start() {
         let world = World::new();
         let server = &world.servers[0];
-        let options = launch::options(server).unwrap();
+        let options = launch::launch_options(server).unwrap();
         let stopped = Manager::default().check(&world.servers);
         let free = TcpListener::bind("127.0.0.1:0").unwrap();
         let port = free.local_addr().unwrap().port();
@@ -1459,7 +1483,7 @@ mod tests {
     fn asks_before_a_start_when_a_hidden_process_can_be_the_server() {
         let world = World::new();
         let server = &world.servers[0];
-        let options = launch::options(server).unwrap();
+        let options = launch::launch_options(server).unwrap();
         let hidden = ServerState {
             status: Status::Unknown(Reason::HiddenJava),
             port: None,
@@ -1784,6 +1808,22 @@ mod tests {
         assert!(names.contains(&"world-1.zip".to_owned()), "it is not ours");
         let own = names.iter().filter(|name| name.starts_with(AUTOMATIC));
         assert_eq!(own.count(), 2);
+        manager.close_children();
+        until(|| manager.closing() == Closing::Done);
+    }
+
+    #[test]
+    fn changes_the_options_of_a_closed_server_only() {
+        let world = World::new();
+        let server = &world.servers[0];
+        let manager = Manager::default();
+        let port = |port: &str| BTreeMap::from([("server-port".to_owned(), port.to_owned())]);
+        manager.change_game_options(server, &port("25570")).unwrap();
+        assert_eq!(manager.game_options(server).unwrap(), port("25570"));
+
+        world.spawn(&manager, world.port);
+        assert!(manager.change_game_options(server, &port("1")).is_err());
+        assert_eq!(manager.game_options(server).unwrap(), port("25570"));
         manager.close_children();
         until(|| manager.closing() == Closing::Done);
     }
