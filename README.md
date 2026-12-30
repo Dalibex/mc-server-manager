@@ -12,7 +12,7 @@ A desktop app for Windows and Linux that manages the Minecraft servers on your c
 - Creates backups by hand or on its own, checks each one in full, and restores them.
 - Chooses the memory and the right Java for each server, and downloads Java if it is missing.
 - Changes the options of the game and the whitelist, and previews the message of the server.
-- Speaks English and Spanish.
+- Speaks English and Spanish, with a dark theme and a light one.
 
 ## Plan
 

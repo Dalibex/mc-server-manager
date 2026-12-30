@@ -28,14 +28,7 @@ function stop() {
   void run(stopAndExit);
 }
 
-const keep = () =>
-  run(() =>
-    keepInBackground({
-      tooltip: t("leave.tooltip"),
-      open: t("leave.open"),
-      quit: stopText.value,
-    }),
-  );
+const keep = () => run(keepInBackground);
 
 const listening = onAskBeforeClosing((why) => {
   error.value = null;

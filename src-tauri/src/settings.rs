@@ -2,19 +2,52 @@ use std::path::PathBuf;
 
 use serde::{Deserialize, Serialize};
 
-#[derive(Debug, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Default, PartialEq, Serialize, Deserialize)]
 #[serde(default, rename_all = "camelCase")]
 pub struct Settings {
     pub servers_folder: Option<PathBuf>,
-    /// Mojang receives the names or the identifiers of the players to find their skins.
-    pub show_skins: bool,
+    #[serde(flatten)]
+    pub preferences: Preferences,
 }
 
-impl Default for Settings {
+/// What the user chooses for the whole app.
+#[derive(Debug, PartialEq, Serialize, Deserialize)]
+#[serde(default, rename_all = "camelCase")]
+pub struct Preferences {
+    /// Mojang receives the names or the identifiers of the players to find their skins.
+    pub show_skins: bool,
+    pub theme: Theme,
+    pub language: Language,
+    /// The app goes on next to the clock after the window closes, also without servers.
+    pub stay_in_tray: bool,
+}
+
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum Theme {
+    #[default]
+    System,
+    Dark,
+    Light,
+}
+
+/// Only the interface uses it.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum Language {
+    #[default]
+    System,
+    En,
+    Es,
+}
+
+impl Default for Preferences {
     fn default() -> Self {
         Self {
-            servers_folder: None,
             show_skins: true,
+            theme: Theme::default(),
+            language: Language::default(),
+            stay_in_tray: false,
         }
     }
 }
@@ -35,17 +68,37 @@ mod tests {
 
         let settings = Settings {
             servers_folder: Some("servers".into()),
-            show_skins: false,
+            preferences: Preferences {
+                show_skins: false,
+                theme: Theme::Light,
+                language: Language::En,
+                stay_in_tray: true,
+            },
         };
         save(&file, &settings).unwrap();
         save(&file, &settings).unwrap();
         assert_eq!(load::<Settings>(&file).unwrap(), settings);
 
-        // From before the skins
+        // From before the preferences
         fs::write(&file, r#"{ "serversFolder": "servers" }"#).unwrap();
-        assert!(load::<Settings>(&file).unwrap().show_skins);
+        let old = load::<Settings>(&file).unwrap();
+        assert_eq!(old.servers_folder, Some("servers".into()));
+        assert_eq!(old.preferences, Preferences::default());
 
         fs::write(&file, "{").unwrap();
         assert!(load::<Settings>(&file).is_err());
+    }
+
+    /// `src/api.ts` repeats this shape by hand.
+    #[test]
+    fn the_interface_can_read_the_settings() {
+        let shape = serde_json::json!({
+            "serversFolder": null,
+            "showSkins": true,
+            "theme": "system",
+            "language": "system",
+            "stayInTray": false
+        });
+        assert_eq!(serde_json::to_value(Settings::default()).unwrap(), shape);
     }
 }

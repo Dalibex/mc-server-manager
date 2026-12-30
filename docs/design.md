@@ -73,7 +73,7 @@ Without Docker:
 - **A stop waits for the server to save.** After three minutes, the app offers to end the process, and asks first.
 - **A server from outside the app** can only be stopped through RCON.
 
-The servers are children of the app. When the user closes the window, the app asks what to do with the ones that it started: stop them, or leave them open. In the second case only the window closes, and an icon stays next to the clock. If the app fails, the servers continue, but the app can no longer write in their console.
+The servers are children of the app. When the user closes the window, the app asks what to do with the ones that it started: stop them, or leave them open. In the second case only the window closes, and an icon stays next to the clock until the servers close. With an option of the app, closing the window always leaves the icon, also without servers, and the app does not ask. If the app fails, the servers continue, but the app can no longer write in their console.
 
 With Docker, the app runs `docker compose up --detach` and `docker compose stop` in the folder of the server. Before a stop it saves the world with `rcon-cli`, because the image waits only `STOP_DURATION` for the server, 60 seconds by default. The app gives Docker one hour, so Docker does not end the process on its own. These servers continue without the app, so the app does not ask about them when its window closes.
 
@@ -117,6 +117,12 @@ The log hides the two lines that the game writes for each RCON connection from t
 - **Automatic backups count minutes with players.** They need the app, with its window or next to the clock. The app deletes only its own automatic backups.
 - **A failed backup is visible** in the window until the user reads it.
 - **A volume of Docker is out of reach.** The app needs a folder of the computer in `/data`.
+
+## Theme and language
+
+The user chooses the theme and the language, or leaves both to the system. The interface uses only the color names of `src/style.css`, and each theme gives them values. Text has a contrast of 4.5 or more in both themes. The console and the preview of the message are always dark, as in the game.
+
+The settings live in the core. The page also keeps the last theme and language in its own storage, only to paint the first frame with the right colors.
 
 ## Motion
 

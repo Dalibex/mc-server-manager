@@ -21,4 +21,6 @@ This file lists the changes that a user of the app can notice. It follows [Keep 
 - Choice of the memory, the Java version and more options for Java, for each server. A guide explains some of those options and adds them for you.
 - Icon for each type of server.
 - Servers can stay open after the window closes. The app waits next to the clock.
-- Interface in English and Spanish.
+- The app can always stay next to the clock when the window closes, to go on measuring the servers and making the backups.
+- Dark theme, light theme, or the one of the system.
+- Interface in English and Spanish, which you can choose.

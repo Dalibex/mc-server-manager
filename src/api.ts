@@ -140,11 +140,21 @@ export type StartProblem =
     }
   | { kind: "lowMemory"; neededMb: number; freeMb: number };
 
-export const loadSettings = () =>
-  invoke<{ serversFolder: string | null; showSkins: boolean }>("load_settings");
+/** What the user chooses for the whole app. */
+export interface Preferences {
+  /** Whether the app may ask Mojang for the skins of the players. */
+  showSkins: boolean;
+  theme: "system" | "dark" | "light";
+  language: "system" | "en" | "es";
+  /** The app goes on next to the clock after the window closes. */
+  stayInTray: boolean;
+}
 
-/** Whether the app may ask Mojang for the skins of the players. */
-export const changeShowSkins = (show: boolean) => invoke<void>("change_show_skins", { show });
+export const loadSettings = () =>
+  invoke<Preferences & { serversFolder: string | null }>("load_settings");
+
+export const savePreferences = (preferences: Preferences) =>
+  invoke<void>("save_preferences", { preferences });
 
 /** Asks the user for the folder of the servers. */
 export const chooseFolder = () =>
@@ -305,8 +315,15 @@ export const killServer = (server: Server) => invoke<void>("kill_server", { serv
 /** Saves and closes the servers of the app, and then closes the app. */
 export const stopAndExit = () => invoke<void>("stop_and_exit");
 
-export const keepInBackground = (texts: { tooltip: string; open: string; quit: string }) =>
-  invoke<void>("keep_in_background", { texts });
+export const keepInBackground = () => invoke<void>("keep_in_background");
+
+/** The texts of the icon next to the clock, for when there is no window. */
+export const setTrayTexts = (texts: {
+  serverIsOn: string;
+  open: string;
+  stopAndQuit: string;
+  quit: string;
+}) => invoke<void>("set_tray_texts", { texts });
 
 /** What ends when the app closes: servers, or only the automatic backups of others. */
 export type NeedsApp = "servers" | "backups";

@@ -1,5 +1,5 @@
-import { shallowRef } from "vue";
-import { changeShowSkins, playerSkin } from "./api";
+import { playerSkin } from "./api";
+import { changePreferences } from "./preferences";
 
 /** Mojang limits the requests, and a server can remember hundreds of players. */
 const AT_ONCE = 3;
@@ -43,12 +43,8 @@ export function skinOf(name: string, uuid: string | null): Promise<string | null
 
 export const forgetSkins = () => skins.clear();
 
-/** The choice of the user, for all the servers. The app reads it when it opens. */
-export const showsSkins = shallowRef(false);
-
 export async function changeSkins(show: boolean) {
-  await changeShowSkins(show);
+  await changePreferences({ showSkins: show });
   // The core gave no skin while they were off
   forgetSkins();
-  showsSkins.value = show;
 }
