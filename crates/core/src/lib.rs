@@ -6,6 +6,7 @@ mod console;
 mod detect;
 mod docker;
 mod history;
+mod icon;
 mod java;
 mod java_download;
 pub mod json_file;
@@ -14,6 +15,7 @@ mod manager;
 mod options;
 mod ping;
 mod players;
+mod png;
 mod process;
 mod properties;
 mod rcon;
@@ -27,6 +29,7 @@ pub use console::ConsoleLines;
 pub use detect::{Loader, Runtime, Server, scan};
 pub use docker::DockerUsage;
 pub use history::{Summary, UsageHistory, UsagePoint};
+pub use icon::{IconPlace, remove_server_icon, save_server_icon, server_icon};
 pub use java::Java;
 pub use java_download::Release;
 pub use launch::{
@@ -37,7 +40,7 @@ pub use manager::{
     Closing, Control, Manager, NeedsApp, ServerState, StartProblem, StartRequest, WorkKind,
     WorkResult, WorkState,
 };
-pub use options::{PlayerLists, open_file, server_icon};
+pub use options::{PlayerLists, open_file};
 pub use ping::Players;
 pub use players::KnownPlayer;
 pub use skins::Skins;

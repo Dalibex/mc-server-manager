@@ -1,17 +1,19 @@
 <script setup lang="ts">
 import { computed, shallowRef, useId } from "vue";
 import { useI18n } from "vue-i18n";
-import type { Server, ServerState } from "../api";
+import { looksClosed, type Server, type ServerState } from "../api";
 import { useErrorText } from "../errors";
 import type { Range } from "../usage";
 import { useOnlinePlayers } from "../useOnlinePlayers";
 import GameOptions from "./GameOptions.vue";
+import IconDialog from "./IconDialog.vue";
 import LaunchSettings from "./LaunchSettings.vue";
 import LoaderIcon from "./LoaderIcon.vue";
 import ServerAccess from "./ServerAccess.vue";
 import ServerBackups from "./ServerBackups.vue";
 import ServerConsole from "./ServerConsole.vue";
 import ServerControls from "./ServerControls.vue";
+import ServerIcon from "./ServerIcon.vue";
 import ServerPlayers from "./ServerPlayers.vue";
 import ServerStatus from "./ServerStatus.vue";
 import ServerUsage from "./ServerUsage.vue";
@@ -48,6 +50,7 @@ const TABS = ["summary", "console", "players", "access", "backups", "settings"] 
 /** It stays when the user chooses another server. */
 const tab = shallowRef<(typeof TABS)[number]>("summary");
 const range = shallowRef<Range>(10);
+const isChoosingIcon = shallowRef(false);
 const tabTexts = computed(() => ({
   summary: t("tabs.summary"),
   console: t("tabs.console"),
@@ -88,13 +91,31 @@ const reasonText = computed(() => {
     <header class="grid gap-3">
       <div class="flex flex-wrap items-start justify-between gap-3">
         <div class="flex min-w-0 items-center gap-4">
-          <span class="grid size-14 shrink-0 place-items-center rounded-xl bg-raised">
-            <LoaderIcon
-              :loader="server.loader"
-              class="size-10"
-              :class="{ breathing: isChanging }"
-            />
-          </span>
+          <button
+            type="button"
+            class="group relative grid size-14 shrink-0 place-items-center rounded-xl bg-raised transition-colors hover:bg-line disabled:hover:bg-raised"
+            :disabled="server.data === null"
+            :aria-label="t('icon.change')"
+            :title="server.data === null ? undefined : t('icon.change')"
+            @click="isChoosingIcon = true"
+          >
+            <ServerIcon :server="server" class="size-10" :class="{ breathing: isChanging }" />
+            <span
+              v-if="server.data !== null"
+              class="absolute -right-1.5 -bottom-1.5 grid size-6 place-items-center rounded-full border-2 border-base bg-line text-muted transition-colors group-hover:text-text"
+              aria-hidden="true"
+            >
+              <svg viewBox="0 0 16 16" class="size-3">
+                <path
+                  d="M2.500 13.500 3.200 10.500 10.800 2.900 13.100 5.200 5.500 12.800Z"
+                  fill="none"
+                  stroke="currentColor"
+                  stroke-width="1.800"
+                  stroke-linejoin="round"
+                />
+              </svg>
+            </span>
+          </button>
           <div class="min-w-0">
             <h2 class="text-2xl font-semibold break-words">{{ server.name }}</h2>
             <p class="text-muted">
@@ -133,6 +154,13 @@ const reasonText = computed(() => {
         >{{ lastLines }}</pre
       >
     </header>
+    <IconDialog
+      v-if="isChoosingIcon"
+      :key="`icon-${server.path}`"
+      :server="server"
+      :is-on="state !== undefined && !looksClosed(state)"
+      @close="isChoosingIcon = false"
+    />
     <ServerWork v-if="state" :key="`work-${server.path}`" :state="state" @dismiss="emit('dismiss')" />
     <TabList :id="id" v-model="tab" :names="TABS" :texts="tabTexts" :label="t('tabs.label')" />
     <div

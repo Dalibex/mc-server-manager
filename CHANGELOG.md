@@ -19,7 +19,7 @@ This file lists the changes that a user of the app can notice. It follows [Keep 
 - Restart of a server, its running time, and charts of its CPU and memory in the last 10 minutes, hour or day, with the average and the highest value.
 - Live console of each server. Your commands and their answers have their own panel, and the log has a search and a filter for warnings and errors.
 - Choice of the memory, the Java version and more options for Java, for each server. A guide explains some of those options and adds them for you.
-- Icon for each type of server.
+- Icon for each type of server, or one of your own that the game shows too.
 - Servers can stay open after the window closes. The app waits next to the clock.
 - The app can always stay next to the clock when the window closes, to go on measuring the servers and making the backups.
 - Dark theme, light theme, or the one of the system.

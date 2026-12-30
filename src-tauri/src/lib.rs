@@ -11,9 +11,9 @@ use std::{
 
 use background::Background;
 use mcsm_core::{
-    Backup, ConsoleLines, DockerUsage, KnownPlayer, LaunchOptions, LaunchSettings, Manager,
-    PlayerLists, Release, Server, ServerState, Skins, StartProblem, StartRequest, UsageHistory,
-    WorkError, json_file,
+    Backup, ConsoleLines, DockerUsage, IconPlace, KnownPlayer, LaunchOptions, LaunchSettings,
+    Manager, PlayerLists, Release, Server, ServerState, Skins, StartProblem, StartRequest,
+    UsageHistory, WorkError, json_file,
 };
 use serde::Serialize;
 use settings::{Preferences, Settings, Theme};
@@ -336,11 +336,28 @@ async fn in_background<T: Send + 'static>(
 
 /// Returns the bytes of a PNG file, and none if the server has no icon.
 #[tauri::command(async)]
-fn server_icon(known: State<'_, Known>, server: PathBuf) -> Result<Response, String> {
+fn server_icon(
+    known: State<'_, Known>,
+    server: PathBuf,
+    place: IconPlace,
+) -> Result<Response, String> {
     let server = known.get(&server)?;
     let data = server.data.ok_or("code:unsupported")?;
-    let icon = mcsm_core::server_icon(&data).map_err(explain)?;
+    let icon = mcsm_core::server_icon(&data, place).map_err(explain)?;
     Ok(Response::new(icon.unwrap_or_default()))
+}
+
+/// The interface makes the PNG file, of 64 by 64, from the image that the user chooses.
+#[tauri::command(async)]
+fn save_server_icon(known: State<'_, Known>, server: PathBuf, icon: Vec<u8>) -> Result<(), String> {
+    let data = known.get(&server)?.data.ok_or("code:unsupported")?;
+    mcsm_core::save_server_icon(&data, &icon).map_err(explain)
+}
+
+#[tauri::command(async)]
+fn remove_server_icon(known: State<'_, Known>, server: PathBuf) -> Result<(), String> {
+    let data = known.get(&server)?.data.ok_or("code:unsupported")?;
+    mcsm_core::remove_server_icon(&data).map_err(explain)
 }
 
 /// Opens `server.properties` in the text editor of the system.
@@ -494,6 +511,8 @@ pub fn run() {
             online_players,
             player_skin,
             server_icon,
+            save_server_icon,
+            remove_server_icon,
             open_game_options,
             docker_usage,
             usage_history,
