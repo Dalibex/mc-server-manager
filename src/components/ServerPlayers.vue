@@ -3,8 +3,9 @@ import { computed, onMounted, shallowRef, useId, watch } from "vue";
 import { useI18n } from "vue-i18n";
 import { knownPlayers, type KnownPlayer, type Server, type ServerState } from "../api";
 import { useErrorText } from "../errors";
-import { changeSkins, showsSkins } from "../faces";
+import { changeSkins } from "../faces";
 import { listPlayers, matches, type ListedPlayer, type OnlinePlayer } from "../players";
+import { preferences } from "../preferences";
 import { isPlayerName, usePlayerLists } from "../usePlayerLists";
 import AppDialog from "./AppDialog.vue";
 import PlayerRow from "./PlayerRow.vue";
@@ -163,7 +164,7 @@ async function switchSkins(event: Event) {
   try {
     await changeSkins(box.checked);
   } catch (reason) {
-    box.checked = showsSkins.value;
+    box.checked = preferences.value.showSkins;
     skinsError.value = errorText(reason);
   }
 }
@@ -254,7 +255,7 @@ async function switchSkins(event: Event) {
         :id="`${id}-skins`"
         type="checkbox"
         class="mt-1 size-4"
-        :checked="showsSkins"
+        :checked="preferences.showSkins"
         :aria-describedby="`${id}-skins-text`"
         @change="switchSkins"
       />

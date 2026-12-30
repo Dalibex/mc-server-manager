@@ -65,7 +65,7 @@ const answer = computed(() => {
     <div class="relative min-h-32 flex-1">
       <ol
         ref="output"
-        class="absolute inset-0 space-y-3 overflow-auto rounded-xl bg-panel p-4 font-mono text-xs leading-5 select-text"
+        class="always-dark absolute inset-0 space-y-3 overflow-auto rounded-xl bg-panel p-4 font-mono text-xs leading-5 select-text"
         tabindex="0"
         :aria-labelledby="`${id}-title`"
       >

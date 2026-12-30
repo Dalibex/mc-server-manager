@@ -16,10 +16,11 @@ use mcsm_core::{
     WorkError, json_file,
 };
 use serde::Serialize;
-use settings::Settings;
+use settings::{Preferences, Settings, Theme};
 use tauri::{
     AppHandle, Manager as _, RunEvent, State, WebviewWindow, WindowEvent,
     ipc::{Channel, Response},
+    window::Color,
 };
 use tauri_plugin_dialog::DialogExt;
 
@@ -49,13 +50,46 @@ fn load_settings(app: AppHandle) -> Result<Settings, String> {
     json_file::load(&settings_file(&app)?).map_err(explain)
 }
 
-/// Whether the app may ask Mojang for the skins of the players.
-#[tauri::command(async)]
-fn change_show_skins(app: AppHandle, show: bool) -> Result<(), String> {
-    let file = settings_file(&app)?;
+/// Two commands can change the file at once, and each one keeps what the other wrote.
+fn change_settings(app: &AppHandle, change: impl FnOnce(&mut Settings)) -> Result<(), String> {
+    static WRITING: Mutex<()> = Mutex::new(());
+    let _writing = WRITING.lock().unwrap_or_else(PoisonError::into_inner);
+    let file = settings_file(app)?;
     let mut settings: Settings = json_file::load(&file).map_err(explain)?;
-    settings.show_skins = show;
+    change(&mut settings);
     json_file::save(&file, &settings).map_err(explain)
+}
+
+/// The title bar and the color behind the page. The page follows them for the theme of the system.
+fn apply_theme(app: &AppHandle, theme: Theme) {
+    let theme = match theme {
+        Theme::System => None,
+        Theme::Dark => Some(tauri::Theme::Dark),
+        Theme::Light => Some(tauri::Theme::Light),
+    };
+    app.set_theme(theme);
+    for window in app.webview_windows().into_values() {
+        if let Some(theme) = theme.or_else(|| window.theme().ok()) {
+            paint_background(&window, theme);
+        }
+    }
+}
+
+/// The same color as `--color-base` in `src/style.css`. It shows before the page and around it.
+fn paint_background(window: &WebviewWindow, theme: tauri::Theme) {
+    let color = match theme {
+        tauri::Theme::Light => Color(242, 244, 247, 255),
+        _ => Color(22, 24, 28, 255),
+    };
+    let _ = window.set_background_color(Some(color));
+}
+
+#[tauri::command(async)]
+fn save_preferences(app: AppHandle, preferences: Preferences) -> Result<(), String> {
+    let theme = preferences.theme;
+    change_settings(&app, |settings| settings.preferences = preferences)?;
+    apply_theme(&app, theme);
+    Ok(())
 }
 
 /// The servers that the core has found. The interface can only name one of them, so that an error
@@ -99,10 +133,9 @@ fn choose_folder(
     };
     let folder = folder.into_path().map_err(|e| e.to_string())?;
     let servers = mcsm_core::scan(&folder).map_err(explain)?;
-    let file = settings_file(&app)?;
-    let mut settings: Settings = json_file::load(&file).map_err(explain)?;
-    settings.servers_folder = Some(folder.clone());
-    json_file::save(&file, &settings).map_err(explain)?;
+    change_settings(&app, |settings| {
+        settings.servers_folder = Some(folder.clone());
+    })?;
     known.replace(&servers);
     Ok(Some(Chosen { folder, servers }))
 }
@@ -280,7 +313,7 @@ async fn player_skin(
 ) -> Result<Response, String> {
     in_background(move || {
         let settings: Settings = json_file::load(&settings_file(&app)?).map_err(explain)?;
-        let skin = if settings.show_skins {
+        let skin = if settings.preferences.show_skins {
             let skins = app.state::<Skins>();
             skins.get(&name, uuid.as_deref()).map_err(explain)?
         } else {
@@ -440,7 +473,7 @@ pub fn run() {
         .manage(Background::default())
         .invoke_handler(tauri::generate_handler![
             load_settings,
-            change_show_skins,
+            save_preferences,
             choose_folder,
             list_servers,
             server_states,
@@ -470,7 +503,8 @@ pub fn run() {
             delete_backup,
             forget_result,
             background::stop_and_exit,
-            background::keep_in_background
+            background::keep_in_background,
+            background::set_tray_texts
         ])
         .setup(|app| {
             let folder = app.path().app_local_data_dir()?;
@@ -480,13 +514,23 @@ pub fn run() {
             app.manage(Skins::new(folder.join("skins")));
             background::watch_backups(app.handle().clone());
             background::watch_usage(app.handle().clone());
+            if let Ok(settings) = load_settings(app.handle().clone()) {
+                apply_theme(app.handle(), settings.preferences.theme);
+            }
             Ok(())
         })
-        .on_window_event(|window, event| {
-            if let WindowEvent::CloseRequested { api, .. } = event {
+        .on_window_event(|window, event| match event {
+            WindowEvent::CloseRequested { api, .. } => {
                 api.prevent_close();
                 background::ask_before_closing(window.clone());
             }
+            // The system changed, or the user chose another theme
+            WindowEvent::ThemeChanged(theme) => {
+                if let Some(window) = window.get_webview_window(window.label()) {
+                    paint_background(&window, *theme);
+                }
+            }
+            _ => {}
         })
         .build(tauri::generate_context!())
         .expect("error while building the application")

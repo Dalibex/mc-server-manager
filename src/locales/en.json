@@ -531,5 +531,20 @@
     "notTold": "The server does not say who is connected now. It can be busy, or have the option enable-status off."
   },
   "refreshing": "Refreshing",
-  "refreshed": "Up to date"
+  "refreshed": "Up to date",
+  "app": {
+    "settings": "App settings",
+    "theme": "Theme",
+    "themes": {
+      "system": "System",
+      "dark": "Dark",
+      "light": "Light"
+    },
+    "language": "Language",
+    "systemLanguage": "System",
+    "stayInTray": "Stay next to the clock when I close the window",
+    "stayInTrayText": "The app goes on measuring the servers and making the automatic backups, and your servers stay open. To close it, use the menu of its icon.",
+    "error": "The change could not be saved",
+    "close": "Close"
+  }
 }

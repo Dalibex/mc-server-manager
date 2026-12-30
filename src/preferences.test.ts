@@ -1,0 +1,50 @@
+import { beforeEach, expect, test, vi } from "vitest";
+import * as api from "./api";
+
+vi.mock("@tauri-apps/api/core", () => ({ invoke: vi.fn() }));
+
+const stored = new Map<string, string>();
+vi.stubGlobal("localStorage", {
+  getItem: (key: string) => stored.get(key) ?? null,
+  setItem: (key: string, value: string) => stored.set(key, value),
+});
+
+beforeEach(() => {
+  vi.resetModules();
+  stored.clear();
+});
+
+test("two quick changes keep both", async () => {
+  const saved: api.Preferences[] = [];
+  const { savePreferences } = await import("./api");
+  vi.mocked(await import("@tauri-apps/api/core")).invoke.mockImplementation(async (_, args) => {
+    await new Promise((resolve) => setTimeout(resolve, 1));
+    saved.push((args as { preferences: api.Preferences }).preferences);
+  });
+  expect(savePreferences).toBeTypeOf("function");
+  const { changePreferences, preferences } = await import("./preferences");
+  await Promise.all([changePreferences({ theme: "light" }), changePreferences({ language: "en" })]);
+  expect(saved[1]).toMatchObject({ theme: "light", language: "en" });
+  expect(preferences.value).toMatchObject({ theme: "light", language: "en" });
+});
+
+test("a change that fails does not stay, and the next one works", async () => {
+  const { invoke } = vi.mocked(await import("@tauri-apps/api/core"));
+  const { changePreferences, preferences } = await import("./preferences");
+  invoke.mockRejectedValueOnce("code:denied");
+  await expect(changePreferences({ stayInTray: true })).rejects.toBe("code:denied");
+  expect(preferences.value.stayInTray).toBe(false);
+  invoke.mockResolvedValue(undefined);
+  await changePreferences({ stayInTray: true });
+  expect(preferences.value.stayInTray).toBe(true);
+});
+
+test("starts with the last look, and ignores a strange one", async () => {
+  stored.set("last-look", "light xx");
+  const first = await import("./preferences");
+  expect(first.preferences.value).toMatchObject({ theme: "light", language: "system" });
+  vi.resetModules();
+  stored.set("last-look", "{");
+  const second = await import("./preferences");
+  expect(second.preferences.value.theme).toBe("system");
+});

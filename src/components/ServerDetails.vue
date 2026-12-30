@@ -128,7 +128,7 @@ const reasonText = computed(() => {
       <p v-if="reasonText" class="break-words text-muted select-text">{{ reasonText }}</p>
       <pre
         v-if="lastLines"
-        class="max-h-60 overflow-auto rounded-xl bg-panel p-4 text-xs whitespace-pre-wrap break-words select-text"
+        class="always-dark max-h-60 overflow-auto rounded-xl bg-panel p-4 text-xs whitespace-pre-wrap break-words select-text"
         tabindex="0"
         >{{ lastLines }}</pre
       >

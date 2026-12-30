@@ -20,7 +20,44 @@
   --ease-in-out: cubic-bezier(0.77, 0, 0.175, 1);
 }
 
+/* The names say what a color is for, and the dark theme gives the values above. `src-tauri` repeats
+   the base color for the window. */
+:root[data-theme="light"] {
+  --color-base: #f2f4f7;
+  --color-panel: #e7eaef;
+  --color-raised: #ffffff;
+  --color-line: #d3d9e1;
+  --color-control: #717b89;
+  --color-text: #1a1e24;
+  --color-muted: #525c69;
+  --color-brand: #096c34;
+  --color-on-brand: #ffffff;
+  --color-warn: #8a5200;
+  --color-danger: #b3261e;
+  --color-chart-processor: #2a78d6;
+  --color-chart-memory: #c23f6e;
+
+  color-scheme: light;
+}
+
 :root {
+  color-scheme: dark;
+}
+
+/* The console and the list of the game are dark in both themes */
+.always-dark {
+  --color-base: #16181c;
+  --color-panel: #1e2126;
+  --color-raised: #26292f;
+  --color-line: #34383f;
+  --color-control: #747d8b;
+  --color-text: #ecf0f3;
+  --color-muted: #a3afbd;
+  --color-brand: #1bd96a;
+  --color-warn: #ffb547;
+  --color-danger: #ff8080;
+
+  color: var(--color-text);
   color-scheme: dark;
 }
 

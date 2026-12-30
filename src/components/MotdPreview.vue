@@ -60,7 +60,7 @@ watch(
 </script>
 
 <template>
-  <div aria-hidden="true" class="flex max-w-lg gap-3 rounded-lg bg-base p-3 font-mono text-sm [font-variant-emoji:text]">
+  <div aria-hidden="true" class="always-dark flex max-w-lg gap-3 rounded-lg bg-base p-3 font-mono text-sm [font-variant-emoji:text]">
     <img v-if="icon" :src="icon" alt="" class="size-16 shrink-0" />
     <svg v-else viewBox="0 0 64 64" class="size-16 shrink-0 rounded bg-line text-muted">
       <path fill="currentColor" d="M16 20h32v10H16zm0 14h32v10H16z" />

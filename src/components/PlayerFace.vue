@@ -1,12 +1,13 @@
 <script setup lang="ts">
 import { shallowRef, watch } from "vue";
-import { showsSkins, skinOf } from "../faces";
+import { skinOf } from "../faces";
+import { preferences } from "../preferences";
 
 const { name, uuid } = defineProps<{ name: string; uuid: string | null }>();
 
 const skin = shallowRef<string | null>(null);
 watch(
-  () => [name, uuid, showsSkins.value] as const,
+  () => [name, uuid, preferences.value.showSkins] as const,
   async ([name, uuid, shows], _, onCleanup) => {
     let isOld = false;
     onCleanup(() => (isOld = true));

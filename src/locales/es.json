@@ -531,5 +531,20 @@
     "notTold": "El server no dice ahora quién está conectado. Puede estar ocupado o tener desactivada la opción enable-status."
   },
   "refreshing": "Actualizando",
-  "refreshed": "Actualizado"
+  "refreshed": "Actualizado",
+  "app": {
+    "settings": "Ajustes de la app",
+    "theme": "Tema",
+    "themes": {
+      "system": "Sistema",
+      "dark": "Oscuro",
+      "light": "Claro"
+    },
+    "language": "Idioma",
+    "systemLanguage": "Sistema",
+    "stayInTray": "Seguir junto al reloj al cerrar la ventana",
+    "stayInTrayText": "La app sigue midiendo los servers y haciendo las copias automáticas, y tus servers siguen encendidos. Para cerrarla del todo, usa el menú de su icono.",
+    "error": "No se ha podido guardar el cambio",
+    "close": "Cerrar"
+  }
 }

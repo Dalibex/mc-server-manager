@@ -3,6 +3,7 @@ import * as api from "./api";
 import { forgetSkins, imageOf, skinOf } from "./faces";
 
 vi.mock("@tauri-apps/api/core", () => ({ invoke: vi.fn() }));
+vi.mock("./preferences", () => ({ changePreferences: vi.fn() }));
 
 const bytes = (...list: number[]) => new Uint8Array(list).buffer;
 

@@ -3,10 +3,11 @@ import { computed, onMounted, ref, watchEffect } from "vue";
 import { useI18n } from "vue-i18n";
 import * as api from "./api";
 import { useErrorText } from "./errors";
-import { showsSkins } from "./faces";
+import { setPreferences, useLook } from "./preferences";
 import ServerDetails from "./components/ServerDetails.vue";
 import ServerStatus from "./components/ServerStatus.vue";
 import LeaveDialog from "./components/LeaveDialog.vue";
+import AppSettings from "./components/AppSettings.vue";
 import LoaderIcon from "./components/LoaderIcon.vue";
 import RefreshButton from "./components/RefreshButton.vue";
 import StartDialog from "./components/StartDialog.vue";
@@ -15,6 +16,7 @@ import { useStates } from "./useStates";
 
 const { t } = useI18n();
 const errorText = useErrorText();
+useLook();
 const folder = ref<string | null>(null);
 const servers = ref<api.Server[]>([]);
 /** The second half of a restart happens also while the window is minimized. */
@@ -86,7 +88,7 @@ onMounted(() =>
   run(async () => {
     const settings = await api.loadSettings();
     folder.value = settings.serversFolder;
-    showsSkins.value = settings.showSkins;
+    setPreferences(settings);
     if (folder.value) servers.value = await api.listServers();
   }),
 );
@@ -116,12 +118,20 @@ onMounted(() =>
           </span>
         </button>
       </nav>
-      <div v-if="folder" class="grid gap-2">
-        <RefreshButton :action="refreshAndTell" :disabled="loading" />
-        <button type="button" class="btn" :disabled="loading || hasOwnServers" @click="chooseFolder">
-          {{ t("changeFolder") }}
-        </button>
-        <p v-if="hasOwnServers" class="px-2 text-xs text-muted">{{ t("stopToChangeFolder") }}</p>
+      <div class="grid gap-2">
+        <template v-if="folder">
+          <RefreshButton :action="refreshAndTell" :disabled="loading" />
+          <button
+            type="button"
+            class="btn"
+            :disabled="loading || hasOwnServers"
+            @click="chooseFolder"
+          >
+            {{ t("changeFolder") }}
+          </button>
+          <p v-if="hasOwnServers" class="px-2 text-xs text-muted">{{ t("stopToChangeFolder") }}</p>
+        </template>
+        <AppSettings />
       </div>
     </aside>
 

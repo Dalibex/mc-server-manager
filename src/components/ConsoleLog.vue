@@ -78,7 +78,7 @@ watch(
     <div class="relative min-h-40 flex-1">
       <div
         ref="output"
-        class="absolute inset-0 overflow-auto rounded-xl bg-panel p-4 font-mono text-xs leading-5 select-text"
+        class="always-dark absolute inset-0 overflow-auto rounded-xl bg-panel p-4 font-mono text-xs leading-5 select-text"
         role="log"
         aria-live="off"
         tabindex="0"
