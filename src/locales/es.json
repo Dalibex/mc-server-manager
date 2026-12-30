@@ -11,11 +11,27 @@
   "error": "No se ha podido leer la carpeta",
   "type": "Tipo",
   "version": "Versión de Minecraft",
-  "port": "Puerto",
+  "port": "Puerto {port}",
   "location": "Carpeta",
   "unknown": "Desconocida",
   "problem": "Este server tiene un archivo que no se puede leer",
-  "runtime": { "docker": "Docker", "native": "Sin Docker" },
+  "state": {
+    "checking": "Comprobando",
+    "running": "Encendido",
+    "starting": "Arrancando",
+    "stopped": "Apagado",
+    "unknown": "Desconocido"
+  },
+  "reason": {
+    "notResponding": "El server no responde. Puede que se esté apagando o que se haya bloqueado.",
+    "paused": "El contenedor está en pausa en Docker.",
+    "hiddenJava": "Hay un programa Java de otro usuario o abierto como administrador, y puede ser este server.",
+    "brokenFile": "No se puede leer su archivo de Docker Compose.",
+    "dockerMissing": "Docker no está instalado.",
+    "dockerStopped": "Docker no está en marcha.",
+    "dockerSilent": "Docker no responde."
+  },
+  "runtime": { "label": "Se ejecuta", "docker": "Con Docker", "native": "Sin Docker" },
   "loader": {
     "vanilla": "Vanilla",
     "fabric": "Fabric",

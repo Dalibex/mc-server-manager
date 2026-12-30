@@ -3,6 +3,7 @@ use yaml_rust2::{Yaml, YamlLoader};
 /// What a Compose file says about its Minecraft server.
 #[derive(Debug, Default, PartialEq)]
 pub struct MinecraftService {
+    pub service: Option<String>,
     pub container: Option<String>,
     pub kind: Option<String>,
     pub version: Option<String>,
@@ -19,13 +20,14 @@ pub fn minecraft_service(text: &str) -> Result<Option<MinecraftService>, String>
         return Ok(None);
     };
     Ok(services
-        .values()
-        .find(|service| {
+        .iter()
+        .find(|(_, service)| {
             service["image"]
                 .as_str()
                 .is_some_and(|image| image.contains("itzg/minecraft-server"))
         })
-        .map(|service| MinecraftService {
+        .map(|(name, service)| MinecraftService {
+            service: name.as_str().map(str::to_owned),
             container: service["container_name"].as_str().map(str::to_owned),
             kind: environment(service, "TYPE"),
             version: environment(service, "VERSION"),

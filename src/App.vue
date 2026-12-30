@@ -3,10 +3,13 @@ import { computed, onMounted, ref } from "vue";
 import { useI18n } from "vue-i18n";
 import * as api from "./api";
 import ServerDetails from "./components/ServerDetails.vue";
+import ServerStatus from "./components/ServerStatus.vue";
+import { useStatuses } from "./useStatuses";
 
 const { t } = useI18n();
 const folder = ref<string | null>(null);
 const servers = ref<api.Server[]>([]);
+const statuses = useStatuses(servers);
 const selectedPath = ref<string | null>(null);
 const loading = ref(true);
 const error = ref<string | null>(null);
@@ -66,7 +69,8 @@ onMounted(() =>
         >
           <span class="block truncate">{{ server.name }}</span>
           <span class="block truncate text-xs text-muted">
-            {{ t(`loader.${server.loader}`) }} {{ server.minecraftVersion }}
+            <ServerStatus class="text-text" :status="statuses.get(server.path)" />
+            · {{ t(`loader.${server.loader}`) }} {{ server.minecraftVersion }}
           </span>
         </button>
       </nav>
@@ -85,7 +89,11 @@ onMounted(() =>
         {{ t("error") }}: {{ error }}
       </p>
       <p v-if="loading && !servers.length" class="text-muted">{{ t("loading") }}</p>
-      <ServerDetails v-else-if="selected" :server="selected" />
+      <ServerDetails
+        v-else-if="selected"
+        :server="selected"
+        :status="statuses.get(selected.path)"
+      />
       <section
         v-else-if="!error || !folder"
         class="mx-auto grid h-full max-w-md content-center justify-items-center gap-4 text-center"

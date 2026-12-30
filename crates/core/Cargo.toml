@@ -8,6 +8,7 @@ publish = false
 
 [dependencies]
 serde = { version = "1", features = ["derive"] }
+sysinfo = { version = "0.40", default-features = false, features = ["system"] }
 yaml-rust2 = "0.10"
 
 [dev-dependencies]

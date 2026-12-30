@@ -11,11 +11,27 @@
   "error": "The folder could not be read",
   "type": "Type",
   "version": "Minecraft version",
-  "port": "Port",
+  "port": "Port {port}",
   "location": "Folder",
   "unknown": "Unknown",
   "problem": "This server has a file that cannot be read",
-  "runtime": { "docker": "Docker", "native": "No Docker" },
+  "state": {
+    "checking": "Checking",
+    "running": "Running",
+    "starting": "Starting",
+    "stopped": "Stopped",
+    "unknown": "Unknown"
+  },
+  "reason": {
+    "notResponding": "The server does not respond. It may be stopping, or it may be frozen.",
+    "paused": "The container is paused in Docker.",
+    "hiddenJava": "A Java program of another user, or one opened as an administrator, may be this server.",
+    "brokenFile": "Its Docker Compose file cannot be read.",
+    "dockerMissing": "Docker is not installed.",
+    "dockerStopped": "Docker is not running.",
+    "dockerSilent": "Docker does not respond."
+  },
+  "runtime": { "label": "Runs", "docker": "With Docker", "native": "Without Docker" },
   "loader": {
     "vanilla": "Vanilla",
     "fabric": "Fabric",

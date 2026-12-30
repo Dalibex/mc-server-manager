@@ -3,11 +3,10 @@ use std::{
     path::{Path, PathBuf},
 };
 
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 
 use crate::{compose, properties};
 
-const DEFAULT_PORT: u16 = 25565;
 const COMPOSE_FILES: [&str; 4] = [
     "compose.yaml",
     "compose.yml",
@@ -15,14 +14,14 @@ const COMPOSE_FILES: [&str; 4] = [
     "docker-compose.yml",
 ];
 
-#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
 pub enum Runtime {
     Docker,
     Native,
 }
 
-#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
 pub enum Loader {
     Vanilla,
@@ -33,7 +32,7 @@ pub enum Loader {
     Unknown,
 }
 
-#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Server {
     pub name: String,
@@ -41,8 +40,11 @@ pub struct Server {
     pub runtime: Runtime,
     pub loader: Loader,
     pub minecraft_version: Option<String>,
-    pub port: u16,
+    /// The port on this computer. A Compose file can leave it out or hide it in a variable.
+    pub port: Option<u16>,
     pub container: Option<String>,
+    /// The name of the server in its Compose file.
+    pub service: Option<String>,
     /// Why the folder could not be read completely. The server is still listed.
     pub problem: Option<String>,
 }
@@ -92,21 +94,18 @@ fn detect_docker(path: &Path, file: &Path) -> Option<Server> {
             _ => Loader::Unknown,
         },
         minecraft_version: service.version,
-        port: service.port.unwrap_or(DEFAULT_PORT),
+        port: service.port,
         container: service.container,
+        service: service.service,
         problem,
     })
 }
 
 fn detect_native(path: &Path) -> Option<Server> {
-    let settings = path.join("server.properties");
-    if !settings.is_file() && !path.join("server.jar").is_file() {
+    if !path.join(properties::FILE).is_file() && !path.join("server.jar").is_file() {
         return None;
     }
-    // Lossy: old servers can have this file in Latin-1
-    let text = fs::read(&settings)
-        .map(|bytes| String::from_utf8_lossy(&bytes).into_owned())
-        .unwrap_or_default();
+    let text = properties::read(path);
     let (loader, minecraft_version) = native_loader(path);
     Some(Server {
         name: folder_name(path),
@@ -114,10 +113,9 @@ fn detect_native(path: &Path) -> Option<Server> {
         runtime: Runtime::Native,
         loader,
         minecraft_version,
-        port: properties::get(&text, "server-port")
-            .and_then(|port| port.parse().ok())
-            .unwrap_or(DEFAULT_PORT),
+        port: Some(properties::port(&text)),
         container: None,
+        service: None,
         problem: None,
     })
 }
@@ -199,7 +197,9 @@ mod tests {
         assert_eq!(servers[0].loader, Loader::Fabric);
         assert_eq!(servers[0].minecraft_version.as_deref(), Some("26.3"));
         assert_eq!(servers[1].runtime, Runtime::Native);
-        assert_eq!(servers[1].port, 25570);
+        assert_eq!(servers[1].port, Some(25570));
+        assert_eq!(servers[0].port, None);
+        assert_eq!(servers[0].service.as_deref(), Some("mc"));
     }
 
     #[test]

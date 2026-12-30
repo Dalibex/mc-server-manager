@@ -24,6 +24,26 @@ The app looks at the direct subfolders of the folder that the user chooses:
 
 A server with a file that cannot be read stays in the list, with the reason.
 
+## Status
+
+The app checks the status of all servers every 2 seconds, and stops while its window is minimized. Several servers can share one port, so an open port does not tell which server is running.
+
+| Server | How the app finds it |
+| --- | --- |
+| Without Docker | A Java process whose working folder is the folder of the server |
+| With Docker | A container created from the Compose file in that folder, in the output of `docker ps` |
+
+| Status | Meaning |
+| --- | --- |
+| Running | The server answers a [status request](https://minecraft.wiki/w/Java_Edition_protocol/Server_List_Ping), or Docker reports it as healthy. |
+| Starting | The process exists but has not answered yet. |
+| Stopped | There is no process, or Docker is closed. |
+| Unknown | The app cannot find out, or a server that was running left three checks in a row without an answer. The app gives the reason. |
+
+The app never shows a server as stopped when it cannot be sure. A Java process that hides its folder, or an error of Docker, makes the status unknown.
+
+A server without Docker that has `enable-status=false` never answers, so the app shows it as running when its port opens. That can happen before the world loads.
+
 ## Decisions for the next stages
 
 These points are agreed but not built.
