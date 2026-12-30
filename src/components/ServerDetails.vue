@@ -3,7 +3,7 @@ import { computed, shallowRef, useId } from "vue";
 import { useI18n } from "vue-i18n";
 import type { Server, ServerState } from "../api";
 import { useErrorText } from "../errors";
-import type { UsageHistory } from "../usage";
+import type { Range } from "../usage";
 import { useOnlinePlayers } from "../useOnlinePlayers";
 import GameOptions from "./GameOptions.vue";
 import LaunchSettings from "./LaunchSettings.vue";
@@ -21,8 +21,6 @@ import TabList from "./TabList.vue";
 const { server, state, busy } = defineProps<{
   server: Server;
   state: ServerState | undefined;
-  /** What it has used of the computer since it started. */
-  history: UsageHistory | undefined;
   /** An action of the user is in progress. */
   busy: boolean;
   /** Why the last action of the user failed. */
@@ -49,6 +47,7 @@ const id = useId();
 const TABS = ["summary", "console", "players", "access", "backups", "settings"] as const;
 /** It stays when the user chooses another server. */
 const tab = shallowRef<(typeof TABS)[number]>("summary");
+const range = shallowRef<Range>(10);
 const tabTexts = computed(() => ({
   summary: t("tabs.summary"),
   console: t("tabs.console"),
@@ -134,7 +133,7 @@ const reasonText = computed(() => {
         >{{ lastLines }}</pre
       >
     </header>
-    <ServerWork v-if="state" :state="state" @dismiss="emit('dismiss')" />
+    <ServerWork v-if="state" :key="`work-${server.path}`" :state="state" @dismiss="emit('dismiss')" />
     <TabList :id="id" v-model="tab" :names="TABS" :texts="tabTexts" :label="t('tabs.label')" />
     <div
       :id="`${id}-panel`"
@@ -190,11 +189,11 @@ const reasonText = computed(() => {
           {{ t("problem") }}: {{ server.problem }}
         </p>
         <ServerUsage
-          v-if="state?.state === 'running'"
           :key="`usage-${server.path}`"
+          v-model:range="range"
+          :server="server"
           :state="state"
           :names="onlineNames"
-          :history="history"
         />
         <dl class="grid gap-3 sm:grid-cols-3">
           <div v-for="fact in facts" :key="fact.label" class="rounded-xl bg-raised p-4">

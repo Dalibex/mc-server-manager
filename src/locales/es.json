@@ -229,8 +229,13 @@
     "limit": "límite: {memory}",
     "now": "ahora",
     "measuring": "Midiendo",
-    "summary": "{title}, últimos {minutes} min: ahora {now}, media {average}, máximo {highest}",
-    "minutesAgo": "hace {minutes} min"
+    "summary": "{title}, últimos {time}: ahora {now}, media {average}, máximo {highest}",
+    "title": "Uso del PC",
+    "range": "Tiempo que se muestra",
+    "average": "Media",
+    "highest": "Máximo",
+    "ago": "hace {time}",
+    "pastSummary": "{title}, últimos {time}: media {average}, máximo {highest}"
   },
   "game": {
     "title": "Opciones del juego",

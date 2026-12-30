@@ -1,59 +1,86 @@
-import { onScopeDispose, readonly, shallowRef, watch, type Ref } from "vue";
-import { dockerUsage, type Server, type ServerState } from "./api";
+import { computed, onScopeDispose, shallowRef, watch, type Ref } from "vue";
+import {
+  dockerUsage,
+  usageHistory,
+  type Server,
+  type ServerState,
+  type UsageHistory,
+} from "./api";
 import { startPolling } from "./polling";
-import { addSample, type UsageHistory } from "./usage";
+import type { Range } from "./usage";
 import { isWindowVisible } from "./windowVisible";
 
+/** How the server is now. The start is in milliseconds, and the processor in thousandths. */
+export interface Open {
+  started: number;
+  limitMb: number | null;
+  memoryMb: number | null;
+  cpuPermille: number | null;
+}
+
+/** The history, with the minutes that it covers. The range can be another one already. */
+export interface UsageView extends UsageHistory {
+  minutes: Range;
+}
+
 /**
- * Remembers what each open server uses, by its path. The states bring it for the servers without
- * Docker. Docker needs a second or two to measure a container, so it measures only the chosen one.
+ * What one server uses, and what it used before. The core measures the servers without Docker with
+ * each check. Docker needs a second or two, so it measures only the server on the screen.
  */
 export function useUsage(
-  states: Readonly<Ref<ReadonlyMap<string, ServerState>>>,
-  selected: Readonly<Ref<Server | undefined>>,
+  server: () => Server,
+  state: () => ServerState | undefined,
+  range: Readonly<Ref<Range>>,
 ) {
-  const histories = shallowRef<ReadonlyMap<string, UsageHistory>>(new Map());
+  const view = shallowRef<UsageView | null>(null);
+  const container = shallowRef<Open | null>(null);
+  const isRunning = () => state()?.state === "running";
 
-  watch(states, (states) => {
-    const next = new Map<string, UsageHistory>();
-    for (const [path, { usage, state }] of states) {
-      const history = histories.value.get(path);
-      if (usage) {
-        const sample = {
-          time: Date.now(),
-          memoryMb: usage.memoryMb,
-          cpu: usage.cpuPermille === null ? null : usage.cpuPermille / 10,
-          started: usage.started * 1000,
-          limitMb: usage.limitMb,
-        };
-        next.set(path, addSample(history, sample));
-      } else if (history && state !== "stopped") {
-        next.set(path, history);
-      }
-    }
-    histories.value = next;
-  });
-
-  async function measureContainer() {
-    const server = selected.value;
-    if (server?.runtime !== "docker" || states.value.get(server.path)?.state !== "running") return;
-    const usage = await dockerUsage(server);
-    // It can stop while Docker measures it
-    if (states.value.get(server.path)?.state !== "running") return;
-    const sample = {
-      time: Date.now(),
-      memoryMb: usage.memoryMb,
-      cpu: usage.cpuPermille === null ? null : usage.cpuPermille / 10,
-      started: Date.parse(usage.started),
-      limitMb: usage.memoryLimitMb,
-    };
-    const history = addSample(histories.value.get(server.path), sample);
-    histories.value = new Map(histories.value).set(server.path, history);
+  async function readHistory() {
+    const asked = server();
+    const minutes = range.value;
+    const history = await usageHistory(asked, minutes);
+    if (asked.path === server().path) view.value = { ...history, minutes };
   }
 
-  const polling = startPolling({ task: measureContainer, pause: 5000, isVisible: isWindowVisible });
-  watch(() => selected.value?.path, polling.now);
-  onScopeDispose(polling.stop);
+  async function measureContainer() {
+    const asked = server();
+    if (asked.runtime !== "docker" || !isRunning()) return;
+    // An old measure would look like the one of now
+    const usage = await dockerUsage(asked).catch(() => null);
+    if (asked.path !== server().path) return;
+    container.value = usage && {
+      started: Date.parse(usage.started),
+      limitMb: usage.memoryLimitMb,
+      memoryMb: usage.memoryMb,
+      cpuPermille: usage.cpuPermille,
+    };
+  }
 
-  return readonly(histories);
+  // Docker is slow, so the history does not wait for it
+  const reading = startPolling({ task: readHistory, pause: 2000, isVisible: isWindowVisible });
+  const measuring = startPolling({
+    task: measureContainer,
+    pause: 5000,
+    isVisible: isWindowVisible,
+  });
+  watch(range, reading.now);
+  watch([() => server().path, () => state()?.state], ([path], [before]) => {
+    if (path !== before) view.value = null;
+    // Another start, or another server
+    container.value = null;
+    reading.now();
+    measuring.now();
+  });
+  onScopeDispose(() => {
+    reading.stop();
+    measuring.stop();
+  });
+
+  const open = computed<Open | null>(() => {
+    if (!isRunning()) return null;
+    const usage = state()?.usage;
+    return usage ? { ...usage, started: usage.started * 1000 } : container.value;
+  });
+  return { view, open };
 }

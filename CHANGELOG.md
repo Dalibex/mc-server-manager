@@ -16,7 +16,7 @@ This file lists the changes that a user of the app can notice. It follows [Keep 
 - Editor for the message of the server, with colors, symbols and a preview.
 - Players of each server, connected or not, with their skins and a search. You can kick them, ban them or make them operators.
 - Whitelist, operators and banned players.
-- Restart of a server, its running time, and charts of its CPU and memory in the last 10 minutes.
+- Restart of a server, its running time, and charts of its CPU and memory in the last 10 minutes, hour or day, with the average and the highest value.
 - Live console of each server. Your commands and their answers have their own panel, and the log has a search and a filter for warnings and errors.
 - Choice of the memory, the Java version and more options for Java, for each server. A guide explains some of those options and adds them for you.
 - Icon for each type of server.

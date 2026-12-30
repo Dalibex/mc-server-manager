@@ -12,7 +12,6 @@ import RefreshButton from "./components/RefreshButton.vue";
 import StartDialog from "./components/StartDialog.vue";
 import { useStart } from "./useStart";
 import { useStates } from "./useStates";
-import { useUsage } from "./useUsage";
 
 const { t } = useI18n();
 const errorText = useErrorText();
@@ -33,8 +32,6 @@ const selected = computed(
     servers.value.find((server) => server.path === selectedPath.value) ??
     servers.value[0],
 );
-
-const histories = useUsage(states, selected);
 
 async function dismiss(server: api.Server) {
   await api.forgetResult(server);
@@ -137,7 +134,6 @@ onMounted(() =>
         v-else-if="selected"
         :server="selected"
         :state="states.get(selected.path)"
-        :history="histories.get(selected.path)"
         :busy="busy"
         :failure="failure?.path === selected.path ? errorText(failure.error) : null"
         :waiting-for="waitingFor"

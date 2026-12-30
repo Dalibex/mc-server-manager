@@ -68,6 +68,23 @@ pub fn watch_backups(app: AppHandle) {
     });
 }
 
+/// Measures the servers, also without a window, and keeps the result for the next time.
+pub fn watch_usage(app: AppHandle) {
+    const PAUSE: Duration = Duration::from_secs(5);
+    /// Five minutes
+    const SAVE_EVERY: u32 = 60;
+    thread::spawn(move || {
+        let servers = app.state::<Servers>();
+        loop {
+            for _ in 0..SAVE_EVERY {
+                thread::sleep(PAUSE);
+                servers.measure();
+            }
+            let _ = servers.save_usage();
+        }
+    });
+}
+
 /// Saves and closes the servers of the app, and then closes the app. A new start cancels it.
 #[tauri::command(async)]
 pub fn stop_and_exit(app: AppHandle, manager: State<'_, Servers>) {

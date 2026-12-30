@@ -5,6 +5,7 @@ mod compose;
 mod console;
 mod detect;
 mod docker;
+mod history;
 mod java;
 mod java_download;
 pub mod json_file;
@@ -25,6 +26,7 @@ pub use backup::{Backup, Stage};
 pub use console::ConsoleLines;
 pub use detect::{Loader, Runtime, Server, scan};
 pub use docker::DockerUsage;
+pub use history::{Summary, UsageHistory, UsagePoint};
 pub use java::Java;
 pub use java_download::Release;
 pub use launch::{
