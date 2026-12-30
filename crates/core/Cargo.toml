@@ -12,7 +12,7 @@ serde_json = "1"
 sha2 = "0.11"
 sysinfo = { version = "0.40", default-features = false, features = ["system"] }
 ureq = { version = "3.5", default-features = false, features = ["rustls"] }
-yaml-rust2 = "0.10"
+yaml-rust2 = "0.13"
 zip = { version = "9.10", default-features = false, features = ["deflate-flate2-zlib-rs"] }
 
 [target.'cfg(target_os = "linux")'.dependencies]
