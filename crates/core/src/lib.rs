@@ -6,6 +6,7 @@ mod console;
 mod detect;
 mod docker;
 mod java;
+mod java_download;
 pub mod json_file;
 mod launch;
 mod manager;
@@ -23,6 +24,7 @@ pub use console::ConsoleLines;
 pub use detect::{Loader, Runtime, Server, scan};
 pub use docker::DockerUsage;
 pub use java::Java;
+pub use java_download::Release;
 pub use launch::{
     BackupSettings, LaunchOptions, LaunchSettings, Memory, MemorySource, accept_eula,
     launch_options, save_settings,

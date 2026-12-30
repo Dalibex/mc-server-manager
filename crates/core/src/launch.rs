@@ -88,10 +88,16 @@ pub fn load_settings(folder: &Path) -> io::Result<LaunchSettings> {
     json_file::load(&folder.join(SETTINGS_FILE))
 }
 
-pub fn launch_options(server: &Server) -> io::Result<LaunchOptions> {
+/// `own_java` is the folder with the versions of Java that the app downloaded.
+pub fn launch_options(server: &Server, own_java: Option<&Path>) -> io::Result<LaunchOptions> {
     let settings = load_settings(&server.path)?;
     let (total_mb, _) = memory_of_computer()?;
-    Ok(choose(server, settings, java::installed(), total_mb))
+    Ok(choose(
+        server,
+        settings,
+        java::installed(own_java),
+        total_mb,
+    ))
 }
 
 pub fn save_settings(folder: &Path, settings: &LaunchSettings) -> io::Result<()> {

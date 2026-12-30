@@ -18,8 +18,25 @@ pub struct Java {
 }
 
 /// Lists the newest update of each installed version, from the oldest version to the newest.
-pub fn installed() -> Vec<Java> {
-    read_all(homes())
+/// `own` is the folder with the ones that the app downloaded.
+pub fn installed(own: Option<&Path>) -> Vec<Java> {
+    let mut homes = homes();
+    homes.extend(own.into_iter().flat_map(folders_in));
+    read_all(homes)
+}
+
+fn folders_in(parent: &Path) -> impl Iterator<Item = PathBuf> + use<> {
+    let folders = fs::read_dir(parent).into_iter().flatten().flatten();
+    folders.map(|entry| entry.path())
+}
+
+/// The version to download for a server. Temurin does not have all of them.
+pub fn to_download(needed: Option<u32>) -> u32 {
+    match needed {
+        Some(16) => 17,
+        Some(needed) => needed,
+        None => 25,
+    }
 }
 
 /// The oldest Java that a version of Minecraft accepts.
@@ -131,10 +148,7 @@ fn homes() -> Vec<PathBuf> {
         // From IntelliJ and SDKMAN
         parents.extend([user.join(".jdks"), user.join(".sdkman/candidates/java")]);
     }
-    for parent in parents {
-        let folders = fs::read_dir(parent).into_iter().flatten().flatten();
-        homes.extend(folders.map(|entry| entry.path()));
-    }
+    homes.extend(parents.iter().flat_map(|parent| folders_in(parent)));
     homes
 }
 
@@ -173,6 +187,7 @@ mod tests {
         assert_eq!(versions, ["1.8.0_392", "21.0.10", "26"]);
 
         let best = |needed| best(&installed, needed).map(|java| &java.version[..]);
+        assert_eq!(folders_in(root.path()).count(), 5);
         assert_eq!(best(Some(8)), Some("1.8.0_392"));
         assert_eq!(best(Some(17)), Some("21.0.10"));
         assert_eq!(best(Some(25)), Some("26"));

@@ -4,6 +4,7 @@ import { useI18n } from "vue-i18n";
 import type { Server, StartProblem, StartRequest } from "../api";
 import { useGigabytes } from "../gigabytes";
 import AppDialog from "./AppDialog.vue";
+import JavaDownload from "./JavaDownload.vue";
 
 const { server, servers, problem } = defineProps<{
   server: Server;
@@ -69,6 +70,12 @@ const text = computed(() => {
     <p v-if="problem.kind === 'portInUse' && other && problem.control === 'none'">
       {{ t("start.cannotStopOther") }}
     </p>
+
+    <JavaDownload
+      v-if="problem.kind === 'noJava'"
+      :needed="problem.needed"
+      @installed="emit('retry', {})"
+    />
 
     <template #actions>
       <button type="button" class="btn" autofocus @click="emit('close')">

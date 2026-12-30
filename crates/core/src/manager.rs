@@ -4,7 +4,7 @@ use std::{
     net::{Ipv4Addr, SocketAddr, TcpListener},
     path::{Path, PathBuf},
     process::{Child, ChildStdin, Command, Stdio},
-    sync::{Arc, Mutex, MutexGuard, PoisonError},
+    sync::{Arc, Mutex, MutexGuard, OnceLock, PoisonError},
     thread::{self, JoinHandle},
     time::{Duration, Instant, SystemTime, UNIX_EPOCH},
 };
@@ -16,6 +16,8 @@ use crate::{
     backup::{self, Backup, Progress, Stage},
     console::{self, ConsoleLines, DockerLog, Log, LogFile, SharedLog},
     docker::{Docker, DockerUsage},
+    java,
+    java_download::{self, Release},
     launch::{self, LaunchOptions},
     options::{self, PlayerLists},
     ping::{self, Players},
@@ -44,6 +46,8 @@ const UNUSED_LOG: Duration = Duration::from_secs(20);
 #[derive(Default)]
 pub struct Manager {
     docker: Docker,
+    /// Where the app downloads Java.
+    java_folder: OnceLock<PathBuf>,
     /// It can take seconds to look at the servers, so nothing else waits for it. A start holds
     /// it, so that two starts cannot happen at once. Take it before `servers`, never after.
     monitor: Mutex<Monitor>,
@@ -241,6 +245,27 @@ fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
 }
 
 impl Manager {
+    /// Where the app downloads Java, and looks for it.
+    pub fn set_java_folder(&self, folder: PathBuf) {
+        let _ = self.java_folder.set(folder);
+    }
+
+    /// How the app will start a server without Docker.
+    pub fn launch_options(&self, server: &Server) -> io::Result<LaunchOptions> {
+        launch::launch_options(server, self.java_folder.get().map(PathBuf::as_path))
+    }
+
+    /// The Java that the app can download for a server that needs a version.
+    pub fn find_java(&self, needed: Option<u32>) -> io::Result<Option<Release>> {
+        java_download::find(java::to_download(needed))
+    }
+
+    /// Downloads a Java to the folder of the app. It returns at the end.
+    pub fn install_java(&self, release: &Release, progress: &mut dyn FnMut(u64)) -> io::Result<()> {
+        let folder = self.java_folder.get().ok_or(io::ErrorKind::NotFound)?;
+        java_download::install(release, folder, progress).map(drop)
+    }
+
     /// Returns one state for each server, in the same order.
     pub fn check(&self, servers: &[Server]) -> Vec<ServerState> {
         lock(&self.servers).list = servers.to_vec();
@@ -292,7 +317,7 @@ impl Manager {
         if lock(&self.servers).children.contains_key(&server.path) {
             return Ok(Some(StartProblem::AlreadyRunning));
         }
-        let options = launch::launch_options(server)?;
+        let options = self.launch_options(server)?;
         let Some(arguments) = launch::arguments(&server.path, &options, request.port) else {
             return Ok(Some(StartProblem::NoProgram));
         };
@@ -1284,7 +1309,7 @@ mod tests {
 
         fn problem(&self, manager: &Manager, request: &StartRequest) -> Option<StartProblem> {
             let states = manager.check(&self.servers);
-            let options = launch::launch_options(&self.servers[1]).unwrap();
+            let options = launch::launch_options(&self.servers[1], None).unwrap();
             find_problem(
                 &self.servers[1],
                 &self.servers,
@@ -1400,7 +1425,7 @@ mod tests {
     fn checks_the_rest_before_a_start() {
         let world = World::new();
         let server = &world.servers[0];
-        let options = launch::launch_options(server).unwrap();
+        let options = launch::launch_options(server, None).unwrap();
         let stopped = Manager::default().check(&world.servers);
         let free = TcpListener::bind("127.0.0.1:0").unwrap();
         let port = free.local_addr().unwrap().port();
@@ -1483,7 +1508,7 @@ mod tests {
     fn asks_before_a_start_when_a_hidden_process_can_be_the_server() {
         let world = World::new();
         let server = &world.servers[0];
-        let options = launch::launch_options(server).unwrap();
+        let options = launch::launch_options(server, None).unwrap();
         let hidden = ServerState {
             status: Status::Unknown(Reason::HiddenJava),
             port: None,

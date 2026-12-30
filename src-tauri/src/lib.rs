@@ -1,15 +1,19 @@
 mod background;
 mod settings;
 
-use std::{collections::BTreeMap, path::PathBuf};
+use std::{
+    collections::BTreeMap,
+    path::PathBuf,
+    time::{Duration, Instant},
+};
 
 use background::Background;
 use mcsm_core::{
-    Backup, ConsoleLines, DockerUsage, LaunchOptions, LaunchSettings, Manager, PlayerLists, Server,
-    ServerState, StartProblem, StartRequest, WorkError, json_file,
+    Backup, ConsoleLines, DockerUsage, LaunchOptions, LaunchSettings, Manager, PlayerLists,
+    Release, Server, ServerState, StartProblem, StartRequest, WorkError, json_file,
 };
 use settings::Settings;
-use tauri::{AppHandle, Manager as _, RunEvent, State, WindowEvent};
+use tauri::{AppHandle, Manager as _, RunEvent, State, WindowEvent, ipc::Channel};
 
 fn settings_file(app: &AppHandle) -> Result<PathBuf, String> {
     let folder = app.path().app_config_dir().map_err(|e| e.to_string())?;
@@ -44,14 +48,45 @@ fn server_states(manager: State<'_, Manager>, servers: Vec<Server>) -> Vec<Serve
 }
 
 #[tauri::command(async)]
-fn launch_options(server: Server) -> Result<LaunchOptions, String> {
-    mcsm_core::launch_options(&server).map_err(|e| e.to_string())
+fn launch_options(manager: State<'_, Manager>, server: Server) -> Result<LaunchOptions, String> {
+    manager.launch_options(&server).map_err(|e| e.to_string())
+}
+
+/// Asks the Adoptium project for a Java that is enough for a server.
+#[tauri::command(async)]
+fn find_java(manager: State<'_, Manager>, needed: Option<u32>) -> Result<Option<Release>, String> {
+    manager.find_java(needed).map_err(|e| e.to_string())
+}
+
+/// Downloads that Java, and tells how many bytes have arrived.
+#[tauri::command(async)]
+fn install_java(
+    manager: State<'_, Manager>,
+    needed: Option<u32>,
+    progress: Channel<u64>,
+) -> Result<(), String> {
+    let release = manager.find_java(needed).map_err(|e| e.to_string())?;
+    let release = release.ok_or("there is no Java for this computer")?;
+    let mut last = Instant::now();
+    manager
+        .install_java(&release, &mut |done| {
+            // The interface does not need every block
+            if last.elapsed() > Duration::from_millis(100) {
+                last = Instant::now();
+                let _ = progress.send(done);
+            }
+        })
+        .map_err(|e| e.to_string())
 }
 
 #[tauri::command(async)]
-fn save_launch_settings(server: Server, settings: LaunchSettings) -> Result<LaunchOptions, String> {
+fn save_launch_settings(
+    manager: State<'_, Manager>,
+    server: Server,
+    settings: LaunchSettings,
+) -> Result<LaunchOptions, String> {
     mcsm_core::save_settings(&server.path, &settings).map_err(|e| e.to_string())?;
-    launch_options(server)
+    manager.launch_options(&server).map_err(|e| e.to_string())
 }
 
 #[tauri::command(async)]
@@ -186,6 +221,8 @@ pub fn run() {
             server_states,
             launch_options,
             save_launch_settings,
+            find_java,
+            install_java,
             accept_eula,
             start_server,
             stop_server,
@@ -205,6 +242,8 @@ pub fn run() {
             background::keep_in_background
         ])
         .setup(|app| {
+            let folder = app.path().app_local_data_dir()?;
+            app.state::<Manager>().set_java_folder(folder.join("java"));
             background::watch_backups(app.handle().clone());
             Ok(())
         })

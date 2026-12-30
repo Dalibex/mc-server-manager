@@ -1,4 +1,4 @@
-import { invoke } from "@tauri-apps/api/core";
+import { Channel, invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
 import { open } from "@tauri-apps/plugin-dialog";
 
@@ -148,6 +148,22 @@ export const launchOptions = (server: Server) =>
 
 export const saveLaunchSettings = (server: Server, settings: LaunchSettings) =>
   invoke<LaunchOptions>("save_launch_settings", { server, settings });
+
+export interface JavaRelease {
+  version: string;
+  /** In bytes. */
+  size: number;
+}
+
+/** Asks the Adoptium project for a Java that is enough for a server. */
+export const findJava = (needed: number | null) =>
+  invoke<JavaRelease | null>("find_java", { needed });
+
+/** Downloads that Java to the folder of the app, and tells how many bytes have arrived. */
+export function installJava(needed: number | null, onProgress: (bytes: number) => void) {
+  const progress = new Channel<number>(onProgress);
+  return invoke<void>("install_java", { needed, progress });
+}
 
 export const acceptEula = (server: Server) => invoke<void>("accept_eula", { server });
 
