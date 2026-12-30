@@ -2,7 +2,7 @@
 
 ## Supported versions
 
-There is no published release yet. Security fixes go to the latest code on `main`.
+Security fixes go to the latest release. Update the app before you report a problem.
 
 ## Report a vulnerability
 
