@@ -18,6 +18,7 @@ This file lists the changes that a user of the app can notice. It follows [Keep 
 
 ### Fixed
 
+- The arrow of the lists was too near the border.
 - The icons of the app for Vanilla, Forge, NeoForge, Paper and the gray one were small and in a corner when you gave them to a server. Choose the icon again to correct it.
 
 ## [0.1.0] - 2026-12-30
