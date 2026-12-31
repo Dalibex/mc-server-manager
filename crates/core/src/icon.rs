@@ -1,14 +1,10 @@
 //! The picture of a server. The game shows it in its list, and the app next to the name.
 
-use std::{
-    fs::{self, File},
-    io::{self, Read},
-    path::Path,
-};
+use std::{fs, io, path::Path};
 
 use serde::Deserialize;
 
-use crate::{png, properties};
+use crate::{files, png, properties};
 
 const FILE: &str = "server-icon.png";
 const LARGEST: u64 = 256 * 1024;
@@ -40,13 +36,13 @@ pub fn server_icon(data: &Path, place: IconPlace) -> io::Result<Option<Vec<u8>>>
             Err(_) => return Ok(None),
         },
     };
-    let file = match File::open(file) {
-        Err(error) if error.kind() == io::ErrorKind::NotFound => return Ok(None),
-        file => file?,
-    };
-    let mut bytes = Vec::new();
-    file.take(LARGEST + 1).read_to_end(&mut bytes)?;
-    Ok(is_icon(&bytes).then_some(bytes))
+    match files::read(&file, LARGEST) {
+        Ok(bytes) => Ok(is_icon(&bytes).then_some(bytes)),
+        Err(error) => match error.kind() {
+            io::ErrorKind::NotFound | io::ErrorKind::FileTooLarge => Ok(None),
+            _ => Err(error),
+        },
+    }
 }
 
 /// The game reads it when the server starts, so it can also change while the server is open.
@@ -54,7 +50,7 @@ pub fn save_server_icon(data: &Path, icon: &[u8]) -> io::Result<()> {
     let icon = Some(icon).filter(|icon| is_icon(icon)).and_then(png::sign);
     let icon = icon.ok_or(io::ErrorKind::InvalidInput)?;
     keep_theirs(data)?;
-    write(&data.join(FILE), &icon)
+    files::replace(&data.join(FILE), icon)
 }
 
 pub fn remove_server_icon(data: &Path) -> io::Result<()> {
@@ -71,7 +67,7 @@ fn keep_theirs(data: &Path) -> io::Result<()> {
     if !data.is_dir() {
         return Err(io::Error::other(NO_FOLDER));
     }
-    let theirs = match fs::read(data.join(FILE)) {
+    let theirs = match files::read(&data.join(FILE), files::LARGEST) {
         Err(error) if error.kind() == io::ErrorKind::NotFound => return Ok(()),
         bytes => bytes?,
     };
@@ -83,26 +79,16 @@ fn keep_theirs(data: &Path) -> io::Result<()> {
             1 => "server-icon.old.png".to_owned(),
             _ => format!("server-icon.old-{number}.png"),
         });
-        match fs::read(&copy) {
+        match files::read(&copy, files::LARGEST) {
             Ok(kept) if kept == theirs => return Ok(()),
             Ok(_) => {}
-            Err(error) if error.kind() == io::ErrorKind::NotFound => return write(&copy, &theirs),
+            Err(error) if error.kind() == io::ErrorKind::NotFound => {
+                return files::replace(&copy, theirs);
+            }
             Err(error) => return Err(error),
         }
     }
     Ok(())
-}
-
-/// Through a temporary file, so that a crash cannot leave half a picture.
-fn write(file: &Path, bytes: &[u8]) -> io::Result<()> {
-    let temporary = file.with_extension("png.tmp");
-    // An earlier error can have left it
-    let _ = fs::remove_file(&temporary);
-    let result = fs::write(&temporary, bytes).and_then(|()| fs::rename(&temporary, file));
-    if result.is_err() {
-        let _ = fs::remove_file(&temporary);
-    }
-    result
 }
 
 #[cfg(test)]

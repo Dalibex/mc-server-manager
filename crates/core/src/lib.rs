@@ -5,6 +5,7 @@ mod compose;
 mod console;
 mod detect;
 mod docker;
+mod files;
 mod game_items;
 mod history;
 mod icon;
