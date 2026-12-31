@@ -46,6 +46,10 @@ The app never shows a server as stopped when it cannot be sure. A Java process t
 
 A server without Docker that has `enable-status=false` never answers, so the app shows it as running when its port opens. That can happen before the world loads.
 
+## Time of a world
+
+The game counts in `level.dat` how long the world has run, so the total also has the time from before the user had the app. It is the time of the game: a server that pauses without players, or that is too slow, counts less than the clock. The date when a server closed is the one of the last line of its log, and without a log, the one of the last save.
+
 ## Use of the computer
 
 The app draws the CPU and the memory of a server in the last 10 minutes, the last hour or the last day, with the average and the highest value.

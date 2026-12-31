@@ -7,6 +7,7 @@ description = "Server detection and management logic, independent of the user in
 publish = false
 
 [dependencies]
+flate2 = "1"
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 sha2 = "0.11"
@@ -16,7 +17,6 @@ yaml-rust2 = "0.13"
 zip = { version = "9.10", default-features = false, features = ["deflate-flate2-zlib-rs"] }
 
 [target.'cfg(target_os = "linux")'.dependencies]
-flate2 = "1"
 tar = "0.4"
 
 [dev-dependencies]

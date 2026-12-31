@@ -16,7 +16,7 @@ use background::Background;
 use mcsm_core::{
     Backup, ConsoleLines, DockerUsage, IconPlace, KnownPlayer, LaunchOptions, LaunchSettings,
     Manager, PlayerLists, Release, Server, ServerState, Skins, StartProblem, StartRequest,
-    UsageHistory, WorkError, json_file,
+    UsageHistory, WorkError, WorldTimes, json_file,
 };
 use serde::Serialize;
 use settings::{Preferences, Settings, Theme};
@@ -394,6 +394,13 @@ fn open_game_options(known: State<'_, Known>, server: PathBuf) -> Result<(), Str
     mcsm_core::open_file(&data).map_err(explain)
 }
 
+/// How long the world of a server has run, and when it closed.
+#[tauri::command(async)]
+fn world_times(known: State<'_, Known>, server: PathBuf) -> Result<Option<WorldTimes>, String> {
+    let data = known.get(&server)?.data.ok_or("code:unsupported")?;
+    mcsm_core::world_times(&data).map_err(explain)
+}
+
 /// Opens the folder of the server in the file manager of the system.
 #[tauri::command(async)]
 fn open_folder(known: State<'_, Known>, server: PathBuf) -> Result<(), String> {
@@ -548,6 +555,7 @@ pub fn run() {
             game_items,
             open_game_options,
             open_folder,
+            world_times,
             docker_usage,
             usage_history,
             list_backups,

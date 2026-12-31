@@ -55,5 +55,10 @@ test("writes a time with seconds", () => {
   expect(durationText(65_000)).toBe("1 min 05 s");
   expect(durationText(2 * 3_600_000 + 9000)).toBe("2 h 00 min 09 s");
   expect(durationText(27 * 3_600_000)).toBe("1 d 03 h 00 min 00 s");
+  const day = 24 * 3_600_000;
+  const years = (amount: number) => `${amount} years`;
+  expect(durationText(364 * day, years)).toBe("364 d 00 h 00 min 00 s");
+  expect(durationText((2 * 365 + 3) * day + 5000, years)).toBe("2 years 3 d 00 h 00 min 05 s");
+  expect(durationText(365 * day, years)).toBe("1 years 0 s");
   expect([rangeText(10), rangeText(60), rangeText(1440)]).toEqual(["10 min", "1 h", "24 h"]);
 });

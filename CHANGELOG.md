@@ -10,6 +10,7 @@ This file lists the changes that a user of the app can notice. It follows [Keep 
 - The log of the console shows what your commands write in green, and a filter shows only those lines.
 - Any frequency and number of automatic backups, with the space that they will take.
 - The side panel can collapse to its icons, and its border moves to change the width.
+- When each server closed, and how long its world has run in total.
 - The menu of the hidden icon shows your servers with the color of their state, and starts, saves, backs up and stops them.
 - Windows waits until the servers have saved when you shut down the computer or sign out.
 - Choice of the part of an image that becomes the icon of a server.
