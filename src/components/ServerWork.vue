@@ -33,6 +33,12 @@ const step = computed(() => {
   return stage ? `${t(`work.${kind}`)}: ${t(`work.${stage}`)}` : t(`work.${kind}`);
 });
 const error = computed(() => state.result?.error ?? null);
+const needsDockerClosed = computed(
+  () =>
+    state.work?.kind === "backup" &&
+    state.state === "stopped" &&
+    state.reason?.code === "dockerStopped",
+);
 </script>
 
 <template>
@@ -57,6 +63,7 @@ const error = computed(() => state.result?.error ?? null);
       />
       <div v-else class="work-wait" />
     </div>
+    <p v-if="needsDockerClosed" class="text-sm text-warn">{{ t("backups.keepDockerClosed") }}</p>
   </div>
   <div
     v-else-if="state.result"

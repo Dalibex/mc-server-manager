@@ -50,6 +50,8 @@ pub enum WorkError {
     WorldInUse(String),
     /// Without Docker, the app does not know whether the server is open.
     DockerClosed,
+    /// Docker opened, or somebody wrote in the world, during a copy that needs both quiet.
+    WorldChanged,
     /// The server does not save by itself since the backup. It is the most urgent one.
     SavingIsOff(String),
     DiskFull,

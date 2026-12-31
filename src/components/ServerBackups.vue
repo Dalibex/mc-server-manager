@@ -43,8 +43,16 @@ const canBackUp = computed(
     server.data !== null &&
     (state?.state === "stopped" || (state?.state === "running" && state.control !== "none")),
 );
+/** The container cannot run, but it can start by itself when Docker opens. */
+const isDockerClosed = computed(
+  () => state?.state === "stopped" && state.reason?.code === "dockerStopped",
+);
 const canRestore = computed(
-  () => !isBusy.value && server.data !== null && state?.state === "stopped",
+  () =>
+    !isBusy.value &&
+    server.data !== null &&
+    state?.state === "stopped" &&
+    !isDockerClosed.value,
 );
 const whyNot = computed(() => {
   if (state?.state === "running") return t("backups.noCommands");
@@ -218,7 +226,7 @@ watch(
           </li>
         </ul>
         <p v-if="!canRestore && !isBusy" class="text-sm text-muted">
-          {{ t("backups.stopToRestore") }}
+          {{ t(isDockerClosed ? "backups.openDockerToRestore" : "backups.stopToRestore") }}
         </p>
       </template>
     </template>
@@ -232,6 +240,7 @@ watch(
       <p class="font-medium text-text">
         {{ newest ? t("backups.createSize", { size: size(newest.size) }) : t("backups.createFirst") }}
       </p>
+      <p v-if="isDockerClosed" class="text-warn">{{ t("backups.keepDockerClosed") }}</p>
       <template #actions>
         <button type="button" class="btn" autofocus @click="isAskingToBackUp = false">
           {{ t("cancel") }}

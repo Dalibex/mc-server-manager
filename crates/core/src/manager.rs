@@ -13,7 +13,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::{
     Runtime, Server,
-    backup::{self, Backup, Progress, Stage},
+    backup::{self, Backup, Progress, Snapshot, Stage},
     console::{self, ConsoleLines, DockerLog, Log, LogFile, SharedLog},
     docker::{self, Container, Docker, DockerUsage},
     history::{History, UsageHistory, UsagePoint},
@@ -778,13 +778,12 @@ impl Manager {
         let data = server.data.clone();
         let data = data.ok_or_else(|| WorkError::Other(reason.into()))?;
         let (servers, states) = self.look(monitor, server);
-        // A container can start by itself when Docker opens
+        // The container can be running
         if servers.iter().zip(&states).any(|(other, state)| {
             other.path == server.path
                 && matches!(
                     state.status,
-                    Status::Stopped(Some(Reason::DockerStopped))
-                        | Status::Unknown(Reason::DockerMissing | Reason::DockerSilent)
+                    Status::Unknown(Reason::DockerMissing | Reason::DockerSilent)
                 )
         }) {
             return Err(WorkError::DockerClosed);
@@ -888,6 +887,7 @@ impl Manager {
         } else {
             (WorkKind::Backup, MANUAL)
         };
+        let closed_docker = is_docker_closed(&status).then(|| self.docker.clone());
         let folder = backups_folder(server);
         let settings = launch::load_settings(&server.path)
             .unwrap_or_default()
@@ -908,9 +908,14 @@ impl Manager {
                 Some(talk) => talk.while_saved(&folder.join(MARKER_FILE), create),
                 None => backup::recover(&data)
                     .map_err(WorkError::from)
-                    .and_then(|_| create()),
+                    .and_then(|_| match &closed_docker {
+                        Some(docker) => while_docker_is_closed(docker, &data, &world, create),
+                        None => create(),
+                    }),
             };
-            if let (Err(WorkError::CannotSave(_)), Some(file)) = (&result, created) {
+            if let (Err(WorkError::CannotSave(_) | WorkError::WorldChanged), Some(file)) =
+                (&result, created)
+            {
                 // It looks like a good one, but the server wrote its world in the middle
                 fs::remove_file(file)?;
             }
@@ -932,6 +937,10 @@ impl Manager {
         let file = self.find_backup(server, file_name)?;
         let mut monitor = lock(&self.monitor);
         let (status, data) = self.look_at_world(&mut monitor, server)?;
+        // A container can start by itself when Docker opens, and write in a world that is half new
+        if is_docker_closed(&status) {
+            return Err(WorkError::DockerClosed);
+        }
         if !matches!(status, Status::Stopped(_)) || world_is_locked(&data) {
             return Err(WorkError::Other("the server must be stopped".into()));
         }
@@ -1573,6 +1582,31 @@ fn date_in_name(seconds: u64) -> String {
     let year = year_of_era + era * 400 + u64::from(month <= 2);
     let (hour, minute, second) = (time / 3600, time / 60 % 60, time % 60);
     format!("{year:04}{month:02}{day:02}-{hour:02}{minute:02}{second:02}")
+}
+
+fn is_docker_closed(status: &Status) -> bool {
+    *status == Status::Stopped(Some(Reason::DockerStopped))
+}
+
+/// Copies the world of a container while Docker is closed. The container can start by itself when
+/// Docker opens. On Linux it can even go on without Docker, so a change in the world counts too.
+fn while_docker_is_closed(
+    docker: &Docker,
+    data: &Path,
+    world: &str,
+    create: impl FnOnce() -> Result<(), WorkError>,
+) -> Result<(), WorkError> {
+    let before = Snapshot::of(data, world)?;
+    create()?;
+    let is_closed = docker
+        .containers()
+        .is_err_and(|status| is_docker_closed(&status));
+    let is_same = Snapshot::of(data, world).is_ok_and(|after| after == before);
+    if is_closed && is_same {
+        Ok(())
+    } else {
+        Err(WorkError::WorldChanged)
+    }
 }
 
 /// Windows does not let anyone read a file that the game has locked. Two processes damage a world.
@@ -2480,9 +2514,9 @@ mod tests {
             let docker = Self(folder, server.to_owned());
             docker.answer("");
             #[cfg(windows)]
-            let script = "@echo off\r\nif \"%1\"==\"ps\" (type \"%~dp0ps.txt\" & exit /b 0)\r\n>>\"%~dp0calls.txt\" echo %*\r\nif \"%1\"==\"inspect\" (type \"%~dp0started.txt\" & exit /b 0)\r\nif \"%1\"==\"stats\" (type \"%~dp0stats.txt\" & exit /b 0)\r\nif \"%1\"==\"logs\" echo from docker\r\nif \"%2\"==\"config\" (echo {\"name\":\"mc\"} & exit /b 0)\r\nif \"%3\"==\"rcon-cli\" echo Saved the game\r\nif exist \"%~dp0error.txt\" (type \"%~dp0error.txt\" 1>&2 & exit /b 1)\r\n";
+            let script = "@echo off\r\nif \"%1\"==\"ps\" if exist \"%~dp0closed.txt\" (type \"%~dp0closed.txt\" 1>&2 & (if exist \"%~dp0opens.txt\" del \"%~dp0closed.txt\") & exit /b 1)\r\nif \"%1\"==\"ps\" (type \"%~dp0ps.txt\" & exit /b 0)\r\n>>\"%~dp0calls.txt\" echo %*\r\nif \"%1\"==\"inspect\" (type \"%~dp0started.txt\" & exit /b 0)\r\nif \"%1\"==\"stats\" (type \"%~dp0stats.txt\" & exit /b 0)\r\nif \"%1\"==\"logs\" echo from docker\r\nif \"%2\"==\"config\" (echo {\"name\":\"mc\"} & exit /b 0)\r\nif \"%3\"==\"rcon-cli\" echo Saved the game\r\nif exist \"%~dp0error.txt\" (type \"%~dp0error.txt\" 1>&2 & exit /b 1)\r\n";
             #[cfg(not(windows))]
-            let script = "#!/bin/sh\nhere=$(dirname \"$0\")\nif [ \"$1\" = ps ]; then cat \"$here/ps.txt\"; exit 0; fi\necho \"$*\" >> \"$here/calls.txt\"\nif [ \"$1\" = inspect ]; then cat \"$here/started.txt\"; exit 0; fi\nif [ \"$1\" = stats ]; then cat \"$here/stats.txt\"; exit 0; fi\nif [ \"$1\" = logs ]; then echo from docker; fi\nif [ \"$2\" = config ]; then echo '{\"name\":\"mc\"}'; exit 0; fi\nif [ \"$3\" = rcon-cli ]; then echo Saved the game; fi\nif [ -f \"$here/error.txt\" ]; then cat \"$here/error.txt\" >&2; exit 1; fi\n";
+            let script = "#!/bin/sh\nhere=$(dirname \"$0\")\nif [ \"$1\" = ps ] && [ -f \"$here/closed.txt\" ]; then cat \"$here/closed.txt\" >&2; [ -f \"$here/opens.txt\" ] && rm \"$here/closed.txt\"; exit 1; fi\nif [ \"$1\" = ps ]; then cat \"$here/ps.txt\"; exit 0; fi\necho \"$*\" >> \"$here/calls.txt\"\nif [ \"$1\" = inspect ]; then cat \"$here/started.txt\"; exit 0; fi\nif [ \"$1\" = stats ]; then cat \"$here/stats.txt\"; exit 0; fi\nif [ \"$1\" = logs ]; then echo from docker; fi\nif [ \"$2\" = config ]; then echo '{\"name\":\"mc\"}'; exit 0; fi\nif [ \"$3\" = rcon-cli ]; then echo Saved the game; fi\nif [ -f \"$here/error.txt\" ]; then cat \"$here/error.txt\" >&2; exit 1; fi\n";
             fs::write(docker.program(), script).unwrap();
             #[cfg(unix)]
             {
@@ -2512,6 +2546,15 @@ mod tests {
                 format!("mc\t{state}\t\tmc\t{}\n", self.1.display())
             };
             fs::write(self.0.path().join("ps.txt"), line).unwrap();
+        }
+
+        /// Docker is closed. With `opens`, somebody opens it after the first question.
+        fn close(&self, opens: bool) {
+            let error = "Cannot connect to the Docker daemon. Is the docker daemon running?\n";
+            fs::write(self.0.path().join("closed.txt"), error).unwrap();
+            if opens {
+                fs::write(self.0.path().join("opens.txt"), "").unwrap();
+            }
         }
 
         fn calls(&self) -> String {
@@ -2548,6 +2591,72 @@ mod tests {
         });
         assert!(matches!(result, Err(WorkError::SavingIsOff(_))));
         assert!(marker.exists());
+    }
+
+    #[test]
+    fn backs_up_while_docker_is_closed_but_not_if_it_opens_in_the_middle() {
+        let root = tempfile::tempdir().unwrap();
+        let folder = root.path().join("mc server");
+        let world = folder.join("data/world");
+        fs::create_dir_all(&world).unwrap();
+        fs::write(world.join("level.dat"), "level").unwrap();
+        let compose =
+            "services: { mc: { image: itzg/minecraft-server, volumes: ['./data:/data'] } }";
+        fs::write(folder.join("compose.yaml"), compose).unwrap();
+        let servers = scan(root.path()).unwrap();
+        let server = &servers[0];
+        let docker = FakeDocker::new(&folder);
+        let manager = Manager {
+            docker: Docker::at(&docker.program()),
+            ..Default::default()
+        };
+        let result = || {
+            until(|| manager.check(&servers)[0].result.is_some());
+            let result = manager.check(&servers).remove(0).result.unwrap();
+            manager.forget_result(server);
+            result.error
+        };
+
+        docker.close(false);
+        manager.back_up(server, false).unwrap();
+        assert_eq!(result(), None);
+        let backups = manager.backups(server).unwrap();
+        assert_eq!(backups.len(), 1);
+        // It replaces the world, so a container that starts would do more harm
+        assert_eq!(
+            manager.restore(server, &backups[0].file_name),
+            Err(WorkError::DockerClosed)
+        );
+
+        docker.close(true);
+        manager.back_up(server, false).unwrap();
+        assert_eq!(result(), Some(WorkError::WorldChanged));
+        assert_eq!(manager.backups(server).unwrap(), backups);
+    }
+
+    #[test]
+    fn a_world_that_changes_while_docker_is_closed_has_no_good_backup() {
+        let data = tempfile::tempdir().unwrap();
+        let world = data.path().join("world");
+        fs::create_dir(&world).unwrap();
+        fs::write(world.join("level.dat"), "level").unwrap();
+        let fake = FakeDocker::new(data.path());
+        fake.close(false);
+        let docker = Docker::at(&fake.program());
+        let copy = |create: &mut dyn FnMut()| {
+            while_docker_is_closed(&docker, data.path(), "world", || {
+                create();
+                Ok(())
+            })
+        };
+        assert_eq!(copy(&mut || {}), Ok(()));
+        // The game writes this file when it opens the world. On Linux, a container can go on
+        // without Docker.
+        let lock = world.join("session.lock");
+        assert_eq!(
+            copy(&mut || fs::write(&lock, "").unwrap()),
+            Err(WorkError::WorldChanged)
+        );
     }
 
     #[test]
