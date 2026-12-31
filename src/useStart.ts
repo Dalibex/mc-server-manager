@@ -37,7 +37,7 @@ export function useStart({ servers, states, refresh }: Options) {
   const restarting = shallowRef<ReadonlySet<string>>(new Set());
   /** The ones that have got the order to start again. The next states already know it. */
   const restarted = new Set<string>();
-  function setRestarting({ path }: Server, isRestarting: boolean) {
+  function setRestarting(path: string, isRestarting: boolean) {
     const next = new Set(restarting.value);
     if (isRestarting) next.add(path);
     else next.delete(path);
@@ -112,9 +112,9 @@ export function useStart({ servers, states, refresh }: Options) {
   const restart = (server: Server) =>
     run(server, async () => {
       const port = states.value.get(server.path)?.port ?? undefined;
-      setRestarting(server, true);
+      setRestarting(server.path, true);
       await stopServer(server).catch((error: unknown) => {
-        setRestarting(server, false);
+        setRestarting(server.path, false);
         throw error;
       });
       const request = { port: port === server.port ? undefined : port, allowLowMemory: true };
@@ -153,11 +153,7 @@ export function useStart({ servers, states, refresh }: Options) {
   }
 
   watch(states, () => {
-    for (const path of restarted) {
-      const server = servers.value.find((one) => one.path === path);
-      if (server) setRestarting(server, false);
-      else restarted.delete(path);
-    }
+    for (const path of restarted) setRestarting(path, false);
     for (const { server, request, other } of waiting.value.values()) {
       const state = states.value.get(other);
       if (!state) continue;
@@ -165,7 +161,7 @@ export function useStart({ servers, states, refresh }: Options) {
       else if (state.error !== null) {
         // Docker could not stop it, and the state of that server explains why
         stopWaiting(server);
-        setRestarting(server, false);
+        setRestarting(server.path, false);
         const name = servers.value.find(({ path }) => path === other)?.name ?? other;
         if (other !== server.path) setFailure(server, { error: t("start.otherNotStopped", { name }) });
       }
@@ -189,7 +185,7 @@ export function useStart({ servers, states, refresh }: Options) {
     /** The user does not want the start that waits. */
     stopWaiting(server: Server) {
       stopWaiting(server);
-      setRestarting(server, false);
+      setRestarting(server.path, false);
     },
     stopAllWaiting,
     /** The user has read why the last action failed. */

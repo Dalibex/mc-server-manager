@@ -59,7 +59,7 @@ function setUp() {
     states.value = new Map([[one.path, state]]);
     await nextTick();
   };
-  return { starting, setState };
+  return { starting, servers, setState };
 }
 
 beforeEach(() => {
@@ -149,6 +149,16 @@ test("a restart lasts until the states know that the server starts again", async
   expect(isRestarting()).toBe(true);
   await setState({ ...running, state: "starting" });
   expect(isRestarting()).toBe(false);
+});
+
+test("a restart ends also if the server is not in the list any more", async () => {
+  const { starting, servers, setState } = setUp();
+  await starting.restart(one);
+  await setState(stopped);
+  await new Promise((resolve) => setTimeout(resolve));
+  servers.value = [two];
+  await setState(running);
+  expect(starting.restarting.value.size).toBe(0);
 });
 
 test("a restart ends if the user cancels it or the server cannot stop", async () => {

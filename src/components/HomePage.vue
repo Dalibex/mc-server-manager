@@ -70,7 +70,8 @@ const isReady = computed(() => items.value.some(({ state }) => state));
 const summary = computed(() => {
   if (!isReady.value) return "";
   const { running, playing, areAllOff } = summaryOf(items.value.map(({ state }) => state));
-  if (areAllOff) return t("home.allOff");
+  // In a restart, the server is off only for a moment
+  if (areAllOff && !restarting.size) return t("home.allOff");
   const texts = running ? [t("home.running", running)] : [];
   if (playing) texts.push(t("home.playing", playing));
   return texts.join(", ");
@@ -95,8 +96,11 @@ onBeforeUpdate(() => {
   focused = [...cards, ...rows].find(([, row]) => row.$el.contains(active))?.[0] ?? focused;
 });
 onUpdated(() => {
-  if (focused !== null && document.activeElement === document.body) {
+  const isLost = () => document.activeElement === document.body;
+  if (focused !== null && isLost()) {
     (cards.get(focused) ?? rows.get(focused))?.focus();
+    // With Docker, the new button comes some seconds later
+    if (isLost()) return;
   }
   focused = null;
 });
