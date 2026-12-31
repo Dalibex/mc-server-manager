@@ -632,7 +632,7 @@
     "error": "No se ha podido guardar el cambio",
     "close": "Cerrar",
     "findUpdates": "Mantener la app actualizada",
-    "findUpdatesText": "Al abrirse y una vez al día, la app pregunta a GitHub si hay una versión nueva. Si la encuentra al abrirse y no hay servers encendidos, la instala.",
+    "findUpdatesText": "Al abrirse y una vez al día, la app pregunta a GitHub si hay una versión nueva. Si la encuentra al abrirse y no hay servers de la app encendidos, la instala.",
     "findUpdatesTextOther": "Al abrirse y una vez al día, la app pregunta a GitHub si hay una versión nueva. Te avisa cuando la hay.",
     "version": "Versión {version}"
   },

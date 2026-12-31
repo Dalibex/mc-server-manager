@@ -3,6 +3,7 @@ import { computed, onMounted, onUnmounted, ref, watch, watchEffect } from "vue";
 import { useI18n } from "vue-i18n";
 import * as api from "./api";
 import { useErrorText } from "./errors";
+import { downloadedBytes } from "./javaDownload";
 import { setPreferences, useLook } from "./preferences";
 import ServerDetails from "./components/ServerDetails.vue";
 import LeaveDialog from "./components/LeaveDialog.vue";
@@ -63,6 +64,7 @@ const cannotClose = computed(
     isWaiting.value ||
     busy.value ||
     hasDrafts.value ||
+    downloadedBytes.value !== null ||
     [...states.value.values()].some((state) => state.work),
 );
 

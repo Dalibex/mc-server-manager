@@ -8,7 +8,12 @@ vi.mock("@tauri-apps/api/event", () => ({ listen: vi.fn() }));
 afterEach(() => vi.restoreAllMocks());
 
 const wait = () => new Promise((resolve) => setTimeout(resolve));
-const status = (next: string | null, isInstalling = false) => ({ current: "0.3.0", next, isInstalling });
+const status = (next: string | null, failure: string | null = null) => ({
+  current: "0.3.0",
+  next,
+  isInstalling: false,
+  failure,
+});
 
 function open() {
   let change = () => {};
@@ -60,11 +65,25 @@ test("says why it could not install, until the next try", async () => {
   expect(update.failure.value).toBeNull();
 });
 
+test("says why the app could not install it alone", async () => {
+  vi.spyOn(api, "updateStatus").mockResolvedValue(status("0.4.0", "blocked by the system"));
+  const { failure } = open();
+  await wait();
+  expect(failure.value).toEqual({ error: "blocked by the system" });
+});
+
 test("a double click installs once", async () => {
-  vi.spyOn(api, "updateStatus").mockResolvedValue(status("0.4.0", true));
-  const install = vi.spyOn(api, "installUpdate").mockResolvedValue();
+  vi.spyOn(api, "updateStatus").mockResolvedValue(status("0.4.0"));
+  let end = () => {};
+  const slow = new Promise<void>((resolve) => (end = resolve));
+  const install = vi.spyOn(api, "installUpdate").mockReturnValue(slow);
   const update = open();
   await wait();
-  await update.install();
-  expect(install).not.toHaveBeenCalled();
+  void update.install();
+  void update.install();
+  expect(install).toHaveBeenCalledTimes(1);
+  end();
+  await wait();
+  void update.install();
+  expect(install).toHaveBeenCalledTimes(2);
 });

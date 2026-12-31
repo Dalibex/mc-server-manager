@@ -413,6 +413,8 @@ export interface UpdateStatus {
   /** The new version that is ready to install. */
   next: string | null;
   isInstalling: boolean;
+  /** Why the last try failed, also when the app tried alone. */
+  failure: string | null;
 }
 export const updateStatus = () => invoke<UpdateStatus>("update_status");
 export const onUpdateChange = (look: () => void) => listen("update-changed", look);

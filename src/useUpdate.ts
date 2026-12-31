@@ -1,11 +1,14 @@
-import { onScopeDispose, readonly, shallowRef } from "vue";
+import { computed, onScopeDispose, readonly, shallowRef } from "vue";
 import { installUpdate, onUpdateChange, updateStatus, type UpdateStatus } from "./api";
 
 /** The version of the app, and the new one when it is ready. The core looks for it. */
 export function useUpdate() {
   const status = shallowRef<UpdateStatus | null>(null);
-  /** Why the last try failed. */
-  const failure = shallowRef<{ error: unknown } | null>(null);
+  /** Why the core refused the last try. */
+  const refusal = shallowRef<{ error: unknown } | null>(null);
+  const failure = computed(
+    () => refusal.value ?? (status.value?.failure ? { error: status.value.failure } : null),
+  );
 
   let turn = 0;
   async function look() {
@@ -18,11 +21,15 @@ export function useUpdate() {
   onScopeDispose(async () => (await listening)());
   void look();
 
+  /** The status arrives a bit later than a double click. */
+  let isAsking = false;
   async function install() {
-    if (status.value?.isInstalling) return;
-    failure.value = null;
-    await installUpdate().catch((error: unknown) => (failure.value = { error }));
+    if (isAsking || status.value?.isInstalling) return;
+    isAsking = true;
+    refusal.value = null;
+    await installUpdate().catch((error: unknown) => (refusal.value = { error }));
+    isAsking = false;
   }
 
-  return { status: readonly(status), failure: readonly(failure), install };
+  return { status: readonly(status), failure, install };
 }

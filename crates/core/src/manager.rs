@@ -3,7 +3,10 @@ use std::{
     fs, io,
     path::{Path, PathBuf},
     process::{Child, ChildStdin, Command, Stdio},
-    sync::{Arc, Mutex, MutexGuard, OnceLock, PoisonError, Weak},
+    sync::{
+        Arc, Mutex, MutexGuard, OnceLock, PoisonError, Weak,
+        atomic::{AtomicUsize, Ordering},
+    },
     thread::{self, JoinHandle},
     time::{Duration, Instant, SystemTime, UNIX_EPOCH},
 };
@@ -59,6 +62,8 @@ pub struct Manager {
     docker: Docker,
     /// Where the app downloads Java.
     java_folder: OnceLock<PathBuf>,
+    /// How many downloads go on.
+    java_downloads: AtomicUsize,
     /// It can take seconds to look at the servers, so nothing else waits for it. A start holds
     /// it, so that two starts cannot happen at once. Take it before `servers`, never after.
     monitor: Mutex<Monitor>,
@@ -371,7 +376,10 @@ impl Manager {
     /// Downloads a Java to the folder of the app. It returns at the end.
     pub fn install_java(&self, release: &Release, progress: &mut dyn FnMut(u64)) -> io::Result<()> {
         let folder = self.java_folder.get().ok_or(io::ErrorKind::NotFound)?;
-        java_download::install(release, folder, progress).map(drop)
+        self.java_downloads.fetch_add(1, Ordering::SeqCst);
+        let result = java_download::install(release, folder, progress).map(drop);
+        self.java_downloads.fetch_sub(1, Ordering::SeqCst);
+        result
     }
 
     /// Returns one state for each server, in the same order.
@@ -1267,7 +1275,10 @@ impl Manager {
     /// Asks all the servers of the app to save and close, because the app closes too.
     pub fn close_children(&self) {
         let mut known = lock(&self.servers);
-        known.exit = Exit::Waiting(Instant::now());
+        // The app already ends, and nothing may begin again
+        if known.exit != Exit::Now {
+            known.exit = Exit::Waiting(Instant::now());
+        }
         known.stop_children();
     }
 
@@ -1304,14 +1315,22 @@ impl Manager {
     pub fn close_for_update(&self) -> bool {
         let mut known = lock(&self.servers);
         known.notice_ends();
-        let is_free = !known.is_shutting_down
-            && known.exit == Exit::No
-            && !known.is_busy()
-            && !known.is_waiting_for_a_stop();
+        let is_free = known.exit == Exit::No
+            && !known.is_waiting_for_a_stop()
+            && self.java_downloads.load(Ordering::SeqCst) == 0
+            && known.can_end();
         if is_free {
             known.exit = Exit::Now;
         }
         is_free
+    }
+
+    /// Whether the app can still end some moments after `close_for_update`. The computer can have
+    /// begun to shut down.
+    pub fn can_still_update(&self) -> bool {
+        let mut known = lock(&self.servers);
+        known.notice_ends();
+        known.exit == Exit::Now && known.can_end()
     }
 
     /// The update could not begin, so the app goes on.
@@ -1408,6 +1427,10 @@ impl Servers {
     }
 
     /// The servers of the app, the works and the orders to Docker that have not ended.
+    fn can_end(&self) -> bool {
+        !self.is_shutting_down && !self.is_busy()
+    }
+
     fn is_busy(&self) -> bool {
         !self.children.is_empty() || !self.jobs.is_empty() || !self.work.is_empty()
     }
@@ -3244,10 +3267,19 @@ mod tests {
         assert!(manager.back_up(server, false).is_err());
         let start = manager.start(server, &world.servers, &StartRequest::default());
         assert!(start.is_err());
-        // The user presses the button again
+        // The user presses the button again, or closes the window
         assert!(!manager.close_for_update());
+        manager.close_children();
+        assert!(manager.can_still_update());
+        let start = manager.start(server, &world.servers, &StartRequest::default());
+        assert!(start.is_err());
+        // The computer shuts down before the installer opens
+        manager.begin_shutdown();
+        assert!(!manager.can_still_update());
+        manager.cancel_shutdown();
 
         manager.cancel_update();
+        assert!(!manager.can_still_update());
         world.spawn(&manager, world.port);
         assert!(!manager.close_for_update());
         manager.close_children();

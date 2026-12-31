@@ -53,7 +53,12 @@ const failed = computed(() =>
     >
       {{ failed }}
     </p>
-    <AppDialog v-if="status.isInstalling" :title="t('update.installing')">
+    <!-- It ends by itself, so Escape has nothing to close -->
+    <AppDialog
+      v-if="status.isInstalling"
+      :title="t('update.installing')"
+      @cancel="(event: Event) => event.preventDefault()"
+    >
       <p>{{ t("update.installingText", { version: status.next }) }}</p>
       <div class="busy-track is-busy" aria-hidden="true" />
     </AppDialog>

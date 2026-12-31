@@ -6,7 +6,7 @@ This file lists the changes that a user of the app can notice. It follows [Keep 
 
 ### Added
 
-- The app keeps itself up to date. It looks for a new version when it opens and once a day. It installs it when it opens if no server is running, or when you press the button. You can turn this off in the settings.
+- The app keeps itself up to date. It looks for a new version when it opens and once a day. It installs it when it opens if no server of the app is running, or when you press the button. You can turn this off in the settings.
 - The version of the app, in the title bar and in the settings.
 
 ## [0.2.0] - 2026-12-31

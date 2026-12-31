@@ -94,10 +94,15 @@ fn show_version(window: &WebviewWindow) {
 #[tauri::command(async)]
 fn save_preferences(app: AppHandle, preferences: Preferences) -> Result<(), String> {
     let theme = preferences.theme;
-    if !preferences.find_updates {
-        app.state::<Updates>().forget(&app);
+    let finds_updates = preferences.find_updates;
+    let mut found_updates = finds_updates;
+    change_settings(&app, |settings| {
+        found_updates = settings.preferences.find_updates;
+        settings.preferences = preferences;
+    })?;
+    if finds_updates != found_updates {
+        app.state::<Updates>().change(&app);
     }
-    change_settings(&app, |settings| settings.preferences = preferences)?;
     apply_theme(&app, theme);
     Ok(())
 }
@@ -611,7 +616,10 @@ pub fn run() {
         .on_window_event(|window, event| match event {
             WindowEvent::CloseRequested { api, .. } => {
                 api.prevent_close();
-                background::ask_before_closing(window.clone());
+                // The app ends by itself in a moment, and opens again
+                if !window.state::<Updates>().is_installing() {
+                    background::ask_before_closing(window.clone());
+                }
             }
             // The system changed, or the user chose another theme
             WindowEvent::ThemeChanged(theme) => {
