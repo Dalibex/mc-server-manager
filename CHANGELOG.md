@@ -13,6 +13,7 @@ This file lists the changes that a user of the app can notice. It follows [Keep 
 ### Changed
 
 - A command with no answer says what happened, such as "Sent to the chat" after `say`.
+- In Spanish, the hardcore mode has the name that players use.
 
 ### Fixed
 
