@@ -163,9 +163,9 @@
     "text": {
       "servers": "Si cierras la app, antes guarda el mundo y apaga el server. También puedes dejarlo encendido, y la app se queda en los iconos ocultos hasta que se apague.",
       "backups": "Tu server sigue encendido sin la app, pero sus copias automáticas solo se hacen con ella abierta. Puede quedarse en los iconos ocultos.",
-      "tray": "Están en la barra de tareas, en la flecha que hay junto al reloj. Desde ahí la app sigue cuidando tus servers y haciendo las copias automáticas, y puedes volver a abrirla. Para que no lo haga, cámbialo en Ajustes de la app.",
+      "tray": "Están en la barra de tareas, en la flecha que hay junto al reloj. Desde ahí la app sigue cuidando tus servers y haciendo las copias automáticas, y puedes volver a abrirla. Para que no lo haga, cámbialo en Ajustes.",
       "unsaved": "Las opciones de algún server tienen cambios que no has guardado. Si cierras la app, se pierden.",
-      "trayOther": "Su icono está con los demás iconos del sistema. Desde ahí la app sigue cuidando tus servers y haciendo las copias automáticas, y puedes volver a abrirla. Para que no lo haga, cámbialo en Ajustes de la app."
+      "trayOther": "Su icono está con los demás iconos del sistema. Desde ahí la app sigue cuidando tus servers y haciendo las copias automáticas, y puedes volver a abrirla. Para que no lo haga, cámbialo en Ajustes."
     },
     "drafts": "Hay opciones con cambios sin guardar. Si cierras la app, se pierden.",
     "restarting": "Un server se está reiniciando. Si cierras la app, se queda apagado.",
@@ -644,7 +644,7 @@
   "refreshing": "Actualizando",
   "refreshed": "Actualizado",
   "app": {
-    "settings": "Ajustes de la app",
+    "settings": "Ajustes",
     "theme": "Tema",
     "themes": {
       "system": "Sistema",
