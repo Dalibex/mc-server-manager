@@ -15,7 +15,10 @@ export function useUpdate() {
     const mine = ++turn;
     // Without an answer, the app works the same
     const found = await updateStatus().catch(() => null);
-    if (mine === turn) status.value = found;
+    if (mine !== turn) return;
+    // The refusal was about the version of before
+    if (found?.next !== status.value?.next) refusal.value = null;
+    status.value = found;
   }
   const listening = onUpdateChange(() => void look());
   onScopeDispose(async () => (await listening)());

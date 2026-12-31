@@ -616,8 +616,9 @@ pub fn run() {
         .on_window_event(|window, event| match event {
             WindowEvent::CloseRequested { api, .. } => {
                 api.prevent_close();
-                // The app ends by itself in a moment, and opens again
-                if !window.state::<Updates>().is_installing() {
+                // The app ends by itself in a moment, and opens again. On Linux, it can wait for a
+                // password for a long time.
+                if !(cfg!(windows) && window.state::<Updates>().is_installing()) {
                     background::ask_before_closing(window.clone());
                 }
             }

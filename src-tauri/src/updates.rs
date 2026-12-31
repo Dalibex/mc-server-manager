@@ -70,6 +70,14 @@ impl<T> Found<T> {
     /// Keeps what a look has found. `changes` is from before it.
     fn arrive(&mut self, changes: usize, ready: Option<Arc<T>>, now: SystemTime, pause: Duration) {
         if self.changes == changes {
+            let is_same = match (&self.ready, &ready) {
+                (Some(before), Some(now)) => Arc::ptr_eq(before, now),
+                _ => false,
+            };
+            // The error was about the version of before
+            if !is_same {
+                self.failure = None;
+            }
             self.ready = ready;
             self.last = Some((now, pause));
         }
@@ -327,6 +335,20 @@ mod tests {
         assert!(!found.is_time(now));
         found.change();
         assert_eq!(found.ready, None);
+    }
+
+    #[test]
+    fn an_error_goes_away_with_its_version() {
+        let now = SystemTime::now();
+        let mut found = found(None);
+        let first = Arc::new("0.4.0");
+        found.arrive(0, Some(first.clone()), now, EVERY);
+        found.failure = Some("blocked".into());
+        // The app looks again, and it is still the last one
+        found.arrive(0, Some(first), now, EVERY);
+        assert!(found.failure.is_some());
+        found.arrive(0, Some(Arc::new("0.4.1")), now, EVERY);
+        assert_eq!(found.failure, None);
     }
 
     #[test]

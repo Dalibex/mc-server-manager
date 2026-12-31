@@ -1426,11 +1426,11 @@ impl Servers {
         failures.any(|time| time >= moment)
     }
 
-    /// The servers of the app, the works and the orders to Docker that have not ended.
     fn can_end(&self) -> bool {
         !self.is_shutting_down && !self.is_busy()
     }
 
+    /// The servers of the app, the works and the orders to Docker that have not ended.
     fn is_busy(&self) -> bool {
         !self.children.is_empty() || !self.jobs.is_empty() || !self.work.is_empty()
     }

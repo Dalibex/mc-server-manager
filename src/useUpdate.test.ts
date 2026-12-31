@@ -65,6 +65,21 @@ test("says why it could not install, until the next try", async () => {
   expect(update.failure.value).toBeNull();
 });
 
+test("an error goes away with its version", async () => {
+  const ask = vi.spyOn(api, "updateStatus").mockResolvedValue(status("0.4.0"));
+  vi.spyOn(api, "installUpdate").mockRejectedValue("code:busy");
+  const { failure, install, change } = open();
+  await wait();
+  await install();
+  change();
+  await wait();
+  expect(failure.value).toEqual({ error: "code:busy" });
+  ask.mockResolvedValue(status("0.4.1"));
+  change();
+  await wait();
+  expect(failure.value).toBeNull();
+});
+
 test("says why the app could not install it alone", async () => {
   vi.spyOn(api, "updateStatus").mockResolvedValue(status("0.4.0", "blocked by the system"));
   const { failure } = open();
