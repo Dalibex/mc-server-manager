@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed, nextTick, shallowRef, useId, useTemplateRef, watch } from "vue";
 import { useI18n } from "vue-i18n";
+import { silenceOf } from "../commandAnswer";
 import { useErrorText } from "../errors";
 import type { SentCommand } from "../useCommands";
 
@@ -46,11 +47,15 @@ watch(
   { immediate: true },
 );
 
+const silenceText = (command: string, isGuess: boolean) =>
+  t(`console.silence.${silenceOf(command, isGuess)}`);
+
 /** The last answer, for people who cannot see the list. */
 const answer = computed(() => {
-  const result = sent[sent.length - 1]?.result;
-  if (result?.kind === "failed") return errorText(result.error);
-  return result?.kind === "answered" ? result.answer || t("console.noAnswer") : "";
+  const last = sent[sent.length - 1];
+  if (last?.result.kind === "failed") return errorText(last.result.error);
+  if (last?.result.kind !== "answered") return "";
+  return last.result.answer || silenceText(last.command, last.result.isGuess);
 });
 </script>
 
@@ -87,7 +92,9 @@ const answer = computed(() => {
           <p v-else-if="one.result.answer" class="whitespace-pre-wrap break-words">
             {{ one.result.answer }}
           </p>
-          <p v-else class="text-muted">{{ t("console.noAnswer") }}</p>
+          <p v-else class="text-muted">
+            {{ silenceText(one.command, one.result.isGuess) }}
+          </p>
           <p
             v-if="one.result.kind === 'answered' && one.result.isGuess && one.result.answer"
             class="text-muted"

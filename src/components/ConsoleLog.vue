@@ -7,8 +7,14 @@ const { lines, label } = defineProps<{ lines: readonly ConsoleLine[]; label: str
 const { t } = useI18n();
 const id = useId();
 
-const COLORS = { command: "text-brand", error: "text-danger", warning: "text-warn", normal: "" };
-const LEVELS = ["all", "warning", "error"] as const;
+const COLORS = {
+  command: "text-brand",
+  mine: "text-brand",
+  error: "text-danger",
+  warning: "text-warn",
+  normal: "",
+};
+const LEVELS = ["all", "mine", "warning", "error"] as const;
 type Level = (typeof LEVELS)[number];
 
 const level = shallowRef<Level>("all");
@@ -18,10 +24,11 @@ const isFiltered = computed(() => level.value !== "all" || search.value.trim() !
 const shown = computed(() => {
   const words = search.value.trim().toLowerCase();
   if (!isFiltered.value) return lines.filter(({ text }) => !isNoise(text));
-  const isInLevel = ({ kind }: ConsoleLine) =>
-    level.value === "all" ||
-    kind === "error" ||
-    (level.value === "warning" && kind === "warning");
+  const isInLevel = ({ kind }: ConsoleLine) => {
+    if (level.value === "all") return true;
+    if (level.value === "mine") return kind === "mine" || kind === "command";
+    return kind === "error" || (level.value === "warning" && kind === "warning");
+  };
   return lines.filter((line) => isInLevel(line) && line.text.toLowerCase().includes(words));
 });
 
@@ -51,7 +58,7 @@ watch(
 
 <template>
   <section class="flex min-h-0 flex-col gap-2" :aria-labelledby="`${id}-title`">
-    <div class="flex flex-wrap items-center gap-2">
+    <div class="flex min-h-8 flex-wrap items-center gap-2">
       <h3 :id="`${id}-title`" class="mr-auto font-medium">{{ t("console.log") }}</h3>
       <div class="flex gap-1.5" role="group" :aria-label="t('console.levels')">
         <button
@@ -60,6 +67,7 @@ watch(
           type="button"
           class="chip"
           :aria-pressed="name === level"
+          :title="t(`console.levelTitle.${name}`)"
           @click="level = name"
         >
           {{ t(`console.level.${name}`) }}
@@ -68,7 +76,7 @@ watch(
       <input
         v-model="search"
         type="search"
-        class="field w-32 py-1 text-sm"
+        class="field w-0 min-w-24 flex-1 py-1 text-sm @3xl:max-w-48"
         autocomplete="off"
         spellcheck="false"
         :aria-label="t('console.search')"

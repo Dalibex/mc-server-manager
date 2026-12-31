@@ -144,11 +144,18 @@
     "toEnd": "Ir al final",
     "error": "No se ha podido leer la consola",
     "sendError": "No se ha podido enviar",
-    "log": "Registro del server",
+    "log": "Registro",
     "commands": "Tus comandos",
     "levels": "Qué mostrar",
     "level": {
       "all": "Todo",
+      "mine": "Míos",
+      "warning": "Avisos",
+      "error": "Errores"
+    },
+    "levelTitle": {
+      "all": "Todas las líneas",
+      "mine": "Lo que escriben tus comandos",
       "warning": "Avisos y errores",
       "error": "Solo errores"
     },
@@ -157,7 +164,11 @@
     "clear": "Limpiar",
     "noCommands": "Aquí verás tus comandos con su respuesta.",
     "waiting": "Esperando la respuesta",
-    "noAnswer": "Enviado. El server no ha respondido nada.",
+    "silence": {
+      "toChat": "Enviado al chat.",
+      "unanswered": "Hecho. Este comando no devuelve nada.",
+      "maybeInLog": "Enviado. Si hay respuesta, saldrá en el registro."
+    },
     "guess": "Sacado del registro. Con RCON activado, cada respuesta llega aparte.",
     "lookInLog": "La respuesta está en el registro del server."
   },

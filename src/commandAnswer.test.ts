@@ -1,5 +1,5 @@
 import { expect, test } from "vitest";
-import { answerIn, splitAnswer } from "./commandAnswer";
+import { answerIn, silenceOf, splitAnswer } from "./commandAnswer";
 import { toLines } from "./useConsole";
 
 const lines = (...texts: string[]) => toLines(texts, "a", 0);
@@ -37,6 +37,25 @@ test("does not take the answer of the same command from another time", () => {
   );
   expect(answerIn(log, "seed", log[1].key)).toBe("two");
   expect(answerIn(log.slice(0, 2), "seed", log[1].key)).toBe("");
+});
+
+test("a message of the user in the log is not an answer", () => {
+  const log = lines(
+    "> say hello",
+    "[12:00:01] [Server thread/INFO]: [Not Secure] [Server] hello",
+    "> tell Foo hello",
+    "[12:00:02] [Server thread/INFO]: No player was found",
+  );
+  expect(answerIn(log, "say hello")).toBe("");
+  expect(answerIn(log, "tell Foo hello")).toBe("No player was found");
+});
+
+test("explains why a command has no answer", () => {
+  expect(silenceOf("say hello", false)).toBe("toChat");
+  expect(silenceOf("/minecraft:tellraw @a {}", true)).toBe("toChat");
+  expect(silenceOf("saying", false)).toBe("unanswered");
+  expect(silenceOf("function a:b", false)).toBe("unanswered");
+  expect(silenceOf("function a:b", true)).toBe("maybeInLog");
 });
 
 test("separates the messages that RCON joins", () => {

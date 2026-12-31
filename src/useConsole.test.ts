@@ -13,6 +13,25 @@ test("finds the level of a line, not of its text", () => {
   expect(kindOf("> say ERROR")).toBe("command");
 });
 
+test("knows the lines that come from the commands of the user", () => {
+  // Forge, vanilla and Paper write the start of the line in a different way
+  const mine = [
+    "[30dic2026 20:20:04.840] [Server thread/INFO] [net.minecraft.server.MinecraftServer/]: [Not Secure] [Rcon] Hola",
+    "[12:00:00] [Server thread/INFO]: [Server] hello",
+    "[12:00:00 INFO]: [Not Secure] [Server] hello",
+    "[12:00:00] [Server thread/INFO]: [Rcon: Set the time to 1000]",
+    "[12:00:00] [Server thread/INFO]: [Not Secure] * Rcon waves",
+  ];
+  expect(mine.map(kindOf)).toEqual(mine.map(() => "mine"));
+  const others = [
+    "[12:00:00] [Server thread/INFO]: <Ana> [Rcon] hello",
+    "[12:00:00] [Server thread/INFO]: [Not Secure] <Ana> [Server] hello",
+    "[12:00:00] [Server thread/INFO]: [Ana: Set the time to 1000]",
+    "[12:00:00] [Server thread/INFO]: Starting [Server] now",
+  ];
+  expect(others.map(kindOf)).toEqual(others.map(() => "normal"));
+});
+
 test("an error of Java keeps its level in all its lines", () => {
   const kinds = (texts: string[], before?: "error") =>
     toLines(texts, 1, 0, before).map(({ kind }) => kind);

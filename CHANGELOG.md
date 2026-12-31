@@ -7,6 +7,11 @@ This file lists the changes that a user of the app can notice. It follows [Keep 
 ### Added
 
 - Button in the summary of a server that opens its folder.
+- The log of the console shows what your commands write in green, and a filter shows only those lines.
+
+### Changed
+
+- A command with no answer says what happened, such as "Sent to the chat" after `say`.
 
 ### Fixed
 

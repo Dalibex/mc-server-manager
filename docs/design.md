@@ -91,6 +91,8 @@ The commands of the user and their answers have their own panel. RCON and Docker
 
 A copy of a server can use the same port and password for its RCON. The app uses the RCON of a server that it started only if the port was free at that moment, and only after the server says in its log that it opened it. A command for one of them does not reach the other.
 
+The log shows in another color the lines that the commands of the user write, such as `[Rcon] hello` after `say hello`. The game gives the same name to every program that uses RCON, so the app cannot tell its own lines from those of a script.
+
 The log hides the two lines that the game writes for each RCON connection from this computer. A search finds them.
 
 ## Options of the game
