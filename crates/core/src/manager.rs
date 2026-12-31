@@ -1018,6 +1018,20 @@ impl Manager {
         known.needs_app()
     }
 
+    /// Asks an open server to write its world to the disk, and returns when it is there.
+    pub fn save_world(&self, server: &Server) -> Result<(), WorkError> {
+        // A backup saves the world by itself, and the server must not write during the copy
+        if lock(&self.servers).work.contains_key(&server.path) {
+            return Err(WorkError::Other("the server is busy".into()));
+        }
+        let reason = "the app cannot send commands to this server";
+        let talk = self
+            .talk(server)
+            .ok_or_else(|| WorkError::CannotSave(reason.into()))?;
+        talk.save()
+            .map_err(|error| WorkError::CannotSave(error.to_string()))
+    }
+
     /// The computer shuts down. The servers of the app save and close, and the other ones that the
     /// app can talk to only save, because Docker opens its containers again later. The threads end
     /// when each world is on the disk.

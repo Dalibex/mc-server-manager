@@ -336,14 +336,42 @@ export const keepInBackground = (stays: boolean) => invoke<void>("keep_in_backgr
 /** Tells the app that the page works. Without it, the app closes the window by itself. */
 export const closingQuestionIsOpen = () => invoke<void>("closing_question_is_open");
 
-/** The texts of the hidden icon, for when there is no window. */
-export const setTrayTexts = (texts: {
-  serverIsOn: string;
-  open: string;
-  stopAndQuit: string;
-  quit: string;
-  shutdown: string;
-}) => invoke<void>("set_tray_texts", { texts });
+/** The texts of the hidden icon, for when there is no window. `TrayTexts` in
+ * `src-tauri/src/tray.rs` has the same names. */
+export const TRAY_TEXTS = [
+  "serverIsOn",
+  "open",
+  "stopAndQuit",
+  "quit",
+  "shutdown",
+  "start",
+  "save",
+  "backUp",
+  "stop",
+  "cancel",
+  "running",
+  "starting",
+  "stopping",
+  "stopped",
+  "unknown",
+  "openedOutside",
+  "backingUp",
+  "restoring",
+  "backedUp",
+  "backupFailed",
+  "saved",
+  "failed",
+  "askStop",
+  "askQuit",
+] as const;
+export type TrayTexts = Record<(typeof TRAY_TEXTS)[number], string> & {
+  /** The text of each code of an error. */
+  errors: Record<string, string>;
+};
+export const setTrayTexts = (texts: TrayTexts) => invoke<void>("set_tray_texts", { texts });
+
+/** The server that the user wanted to start from the hidden icon, if it needs an answer here. */
+export const takeWantedStart = () => invoke<string | null>("take_wanted_start");
 
 /** What ends when the app closes: servers, or only the automatic backups of others. With `tray`,
  * nothing ends, but the user does not know yet where the app goes. */

@@ -1,6 +1,8 @@
 //! What happens to the servers when the user closes the window.
 
 use std::{
+    collections::HashMap,
+    path::{Path, PathBuf},
     sync::{
         Mutex, PoisonError,
         atomic::{AtomicBool, AtomicUsize, Ordering},
@@ -9,14 +11,16 @@ use std::{
     time::Duration,
 };
 
-use serde::{Deserialize, Serialize};
+use mcsm_core::{Closing, Manager as Servers, NeedsApp, StartRequest, Status};
+use serde::Serialize;
 use tauri::{
-    AppHandle, Emitter, Manager, State, WebviewWindowBuilder, Window, Wry,
-    menu::{Menu, MenuBuilder},
+    AppHandle, Emitter, Manager, State, WebviewWindowBuilder, Window,
+    image::Image,
     tray::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent},
 };
+use tauri_plugin_dialog::{DialogExt, MessageDialogButtons, MessageDialogKind};
 
-use mcsm_core::{Closing, Manager as Servers, NeedsApp};
+use crate::tray::{self, Action, Entry, Light, TrayTexts};
 
 const TRAY: &str = "background";
 
@@ -26,9 +30,14 @@ pub struct Background {
     is_active: AtomicBool,
     /// The user wants the app in the hidden icons, also without servers.
     stays: AtomicBool,
-    /// The icon says that a server of the app is open.
-    shows_servers: AtomicBool,
     texts: Mutex<TrayTexts>,
+    /// What the menu of the icon says, and whether it has servers of the app.
+    shown: Mutex<Option<(Vec<Entry>, bool)>>,
+    /// The menu has to look at the servers soon.
+    is_wanted: AtomicBool,
+    /// How the last save from the icon went, for each server.
+    saved: Mutex<HashMap<PathBuf, bool>>,
+    wanted_start: Mutex<Option<PathBuf>>,
     /// How many times the user has tried to close the window, and the last one that the page has
     /// noticed.
     questions: AtomicUsize,
@@ -62,31 +71,6 @@ enum Question {
     Tray,
     #[serde(untagged)]
     Servers(NeedsApp),
-}
-
-/// The interface translates them when it opens, so that the app does not need it later.
-#[derive(Clone, Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub struct TrayTexts {
-    /// While a server of the app is open.
-    server_is_on: String,
-    open: String,
-    stop_and_quit: String,
-    quit: String,
-    #[cfg_attr(not(windows), expect(dead_code, reason = "only Windows waits"))]
-    shutdown: String,
-}
-
-impl Default for TrayTexts {
-    fn default() -> Self {
-        Self {
-            server_is_on: "MC Server Manager".into(),
-            open: "Open".into(),
-            stop_and_quit: "Save and stop".into(),
-            quit: "Close the app".into(),
-            shutdown: "Saving the worlds of Minecraft. Wait a moment.".into(),
-        }
-    }
 }
 
 #[tauri::command(async)]
@@ -162,7 +146,6 @@ pub fn watch_usage(app: AppHandle) {
             for _ in 0..SAVE_EVERY {
                 thread::sleep(PAUSE);
                 servers.measure();
-                refresh_tray(&app);
             }
             let _ = servers.save_usage();
         }
@@ -239,71 +222,218 @@ fn has_servers(app: &AppHandle) -> bool {
     app.state::<Servers>().needs_app() == Some(NeedsApp::Servers)
 }
 
-/// What the icon says, and its menu.
-fn tray_look(app: &AppHandle, has_servers: bool) -> tauri::Result<(String, Menu<Wry>)> {
-    let background = app.state::<Background>();
-    let texts = background.texts();
-    let (tooltip, quit) = if has_servers {
-        (texts.server_is_on, texts.stop_and_quit)
-    } else {
-        ("MC Server Manager".to_owned(), texts.quit)
-    };
-    let menu = MenuBuilder::new(app)
-        .text("open", texts.open)
-        .text("quit", quit)
-        .build()?;
-    background
-        .shows_servers
-        .store(has_servers, Ordering::SeqCst);
-    Ok((tooltip, menu))
+/// Follows the servers while the icon is there. It looks more often while something changes.
+pub fn watch_tray(app: AppHandle) {
+    const PAUSE: Duration = Duration::from_secs(2);
+    const QUIET_TURNS: u32 = 5;
+    thread::spawn(move || {
+        let background = app.state::<Background>();
+        let mut turn = 0;
+        loop {
+            thread::sleep(PAUSE);
+            turn += 1;
+            let is_wanted = background.is_wanted.swap(false, Ordering::SeqCst);
+            if background.is_active() && (is_wanted || turn >= QUIET_TURNS) {
+                turn = 0;
+                refresh_tray(&app);
+            }
+        }
+    });
 }
 
-/// The last server can close while the app stays in the hidden icons.
+/// What the menu shows now.
+fn read_entries(app: &AppHandle) -> Vec<Entry> {
+    let servers = app.state::<crate::Known>().list();
+    let states = app.state::<Servers>().check(&servers);
+    let background = app.state::<Background>();
+    let is_changing = states.iter().any(|state| {
+        state.work.is_some() || matches!(state.status, Status::Starting | Status::Stopping(_))
+    });
+    if is_changing {
+        background.is_wanted.store(true, Ordering::SeqCst);
+    }
+    let saved = background.saved.lock();
+    let saved = saved.unwrap_or_else(PoisonError::into_inner);
+    tray::entries(&servers, &states, &saved, &background.texts())
+}
+
+/// Windows can show the menu while it changes, so it only changes when it says something new.
 fn refresh_tray(app: &AppHandle) {
     let background = app.state::<Background>();
-    let Some(tray) = app.tray_by_id(TRAY) else {
+    let Some(icon) = app.tray_by_id(TRAY) else {
         return;
     };
-    let has_servers = has_servers(app);
-    if has_servers == background.shows_servers.load(Ordering::SeqCst) {
+    let now = (read_entries(app), has_servers(app));
+    let mut shown = background
+        .shown
+        .lock()
+        .unwrap_or_else(PoisonError::into_inner);
+    if shown.as_ref() == Some(&now) {
         return;
     }
-    if let Ok((tooltip, menu)) = tray_look(app, has_servers) {
-        let _ = tray.set_tooltip(Some(tooltip));
-        let _ = tray.set_menu(Some(menu));
+    let (entries, has_servers) = &now;
+    let texts = background.texts();
+    if let Ok(menu) = tray::menu(app, entries, &texts, *has_servers) {
+        let _ = icon.set_menu(Some(menu));
+        let _ = icon.set_tooltip(Some(tooltip(&texts, *has_servers)));
+        let _ = icon.set_icon(tray_icon(app, entries));
+        *shown = Some(now);
     }
+}
+
+fn tooltip(texts: &TrayTexts, has_servers: bool) -> &str {
+    if has_servers {
+        &texts.server_is_on
+    } else {
+        "MC Server Manager"
+    }
+}
+
+/// The icon of the app, with the color of the first server that is not stopped.
+fn tray_icon(app: &AppHandle, entries: &[Entry]) -> Option<Image<'static>> {
+    let light = entries.first().map(|entry| entry.light);
+    let light = light.filter(|light| matches!(light, Light::Green | Light::Yellow));
+    Some(tray::icon(app.default_window_icon()?, light))
 }
 
 fn add_tray(app: &AppHandle) -> tauri::Result<()> {
-    let (tooltip, menu) = tray_look(app, has_servers(app))?;
-    let mut tray = TrayIconBuilder::with_id(TRAY)
-        .tooltip(tooltip)
+    let background = app.state::<Background>();
+    let texts = background.texts();
+    let has_servers = has_servers(app);
+    // The states can take some seconds, and the window must close now. They come right after.
+    let menu = tray::menu(app, &[], &texts, has_servers)?;
+    *background
+        .shown
+        .lock()
+        .unwrap_or_else(PoisonError::into_inner) = None;
+    background.is_wanted.store(true, Ordering::SeqCst);
+    let mut icon = TrayIconBuilder::with_id(TRAY)
+        .tooltip(tooltip(&texts, has_servers))
         .menu(&menu)
         .show_menu_on_left_click(false)
-        .on_menu_event(|app, event| match event.id().as_ref() {
-            "open" => open_window(app),
-            "quit" => {
-                let app = app.clone();
-                // The list of servers can be busy
-                thread::spawn(move || stop_and_exit(app.clone(), app.state()));
-            }
-            _ => {}
+        .on_menu_event(|app, event| {
+            let (app, id) = (app.clone(), event.id().as_ref().to_owned());
+            // The servers can be busy, and the questions wait for the user
+            thread::spawn(move || match id.as_str() {
+                "open" => open_window(&app),
+                "quit" => quit(&app),
+                _ => {
+                    if let Some((action, server)) = Action::of(&id) {
+                        run_action(&app, action, &server);
+                    }
+                }
+            });
         })
-        .on_tray_icon_event(|tray, event| {
-            if let TrayIconEvent::Click {
+        .on_tray_icon_event(|icon, event| match event {
+            TrayIconEvent::Click {
                 button: MouseButton::Left,
                 button_state: MouseButtonState::Up,
                 ..
-            } = event
-            {
-                open_window(tray.app_handle());
+            } => open_window(icon.app_handle()),
+            // The user is about to open the menu
+            TrayIconEvent::Enter { .. } => {
+                let background = icon.app_handle().state::<Background>();
+                background.is_wanted.store(true, Ordering::SeqCst);
             }
+            _ => {}
         });
-    if let Some(icon) = app.default_window_icon() {
-        tray = tray.icon(icon.clone());
+    if let Some(picture) = tray_icon(app, &[]) {
+        icon = icon.icon(picture);
     }
-    tray.build(app)?;
+    icon.build(app)?;
     Ok(())
+}
+
+/// A question or an error of the icon, which has no window. It returns whether the user agrees.
+fn ask_from_tray(app: &AppHandle, text: String, agree: Option<String>) -> bool {
+    let texts = app.state::<Background>().texts();
+    let message = app.dialog().message(text).title("MC Server Manager");
+    match agree {
+        Some(agree) => message
+            .kind(MessageDialogKind::Info)
+            .buttons(MessageDialogButtons::OkCancelCustom(agree, texts.cancel))
+            .blocking_show(),
+        None => message.kind(MessageDialogKind::Warning).blocking_show(),
+    }
+}
+
+fn quit(app: &AppHandle) {
+    let texts = app.state::<Background>().texts();
+    if !has_servers(app) || ask_from_tray(app, texts.ask_quit, Some(texts.stop_and_quit)) {
+        stop_and_exit(app.clone(), app.state());
+    }
+}
+
+fn run_action(app: &AppHandle, action: Action, path: &Path) {
+    let background = app.state::<Background>();
+    let texts = background.texts();
+    let Ok(server) = app.state::<crate::Known>().get(path) else {
+        return;
+    };
+    let remember = |is_good: Option<bool>| {
+        let mut saved = background
+            .saved
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner);
+        match is_good {
+            Some(is_good) => saved.insert(server.path.clone(), is_good),
+            None => saved.remove(&server.path),
+        };
+    };
+    let servers = app.state::<Servers>();
+    // What an earlier work said is old now
+    remember(None);
+    servers.forget_result(&server);
+    let result = match action {
+        Action::Start => {
+            let all = app.state::<crate::Known>().list();
+            match servers.start(&server, &all, &StartRequest::default()) {
+                Ok(None) => Ok(()),
+                Err(error) => Err(texts.explain(&crate::explain(error))),
+                // The window has the question and its answers
+                Ok(Some(_)) => {
+                    *background
+                        .wanted_start
+                        .lock()
+                        .unwrap_or_else(PoisonError::into_inner) = Some(server.path.clone());
+                    open_window(app);
+                    return;
+                }
+            }
+        }
+        Action::Save => {
+            let result = servers.save_world(&server);
+            remember(Some(result.is_ok()));
+            result.map_err(|error| texts.explain_work(&error))
+        }
+        Action::BackUp => servers
+            .back_up(&server, false)
+            .map_err(|error| texts.explain_work(&error)),
+        Action::Stop => {
+            let question = texts.ask_stop.replace("{name}", &server.name);
+            if !ask_from_tray(app, question, Some(texts.stop.clone())) {
+                return;
+            }
+            servers
+                .stop(&server)
+                .map_err(|error| texts.explain(&crate::explain(error)))
+        }
+    };
+    background.is_wanted.store(true, Ordering::SeqCst);
+    if let Err(error) = result {
+        let text = format!("{}: {}\n{error}", server.name, texts.failed);
+        ask_from_tray(app, text, None);
+    }
+}
+
+/// The server that the user wanted to start from the icon, and that needs an answer in the window.
+#[tauri::command]
+pub fn take_wanted_start(background: State<'_, Background>) -> Option<PathBuf> {
+    let mut wanted = background
+        .wanted_start
+        .lock()
+        .unwrap_or_else(PoisonError::into_inner);
+    wanted.take()
 }
 
 /// Shows the window, or creates it again after `keep_in_background`.
