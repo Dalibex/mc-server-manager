@@ -12,6 +12,7 @@ mod java_download;
 pub mod json_file;
 mod launch;
 mod manager;
+mod open;
 mod options;
 mod ping;
 mod players;
@@ -40,7 +41,8 @@ pub use manager::{
     Closing, Control, Manager, NeedsApp, ServerState, StartProblem, StartRequest, WorkKind,
     WorkResult, WorkState,
 };
-pub use options::{PlayerLists, open_file};
+pub use open::{open_file, open_folder};
+pub use options::PlayerLists;
 pub use ping::Players;
 pub use players::KnownPlayer;
 pub use skins::Skins;

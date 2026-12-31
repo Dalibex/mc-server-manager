@@ -1,0 +1,89 @@
+//! Opens the files and the folder of a server in the programs of the system.
+
+use std::{
+    env, fs, io,
+    path::{Path, PathBuf},
+    process::{Command, Stdio},
+    thread,
+};
+
+use crate::properties;
+
+/// Opens `server.properties` in the text editor. It shows the passwords too, so the app warns the
+/// user before.
+pub fn open_file(data: &Path) -> io::Result<()> {
+    let file = data.join(properties::FILE);
+    // The editor would offer to create it
+    fs::metadata(&file)?;
+    let mut editor = if cfg!(windows) {
+        // Windows has no program for this kind of file until the user chooses one
+        Command::new(windows_folder().join(r"System32\notepad.exe"))
+    } else {
+        Command::new("xdg-open")
+    };
+    editor.arg(file);
+    start(editor)
+}
+
+/// Opens the folder in the file manager.
+pub fn open_folder(folder: &Path) -> io::Result<()> {
+    // For a folder that does not exist, Windows opens another one and gives no error
+    fs::read_dir(folder)?;
+    start(file_manager(folder))
+}
+
+#[cfg(windows)]
+fn file_manager(folder: &Path) -> Command {
+    use std::{ffi::OsString, os::windows::process::CommandExt};
+    // Without the quotes, a comma in the name ends the path
+    let mut quoted = OsString::from("\"");
+    quoted.push(folder);
+    quoted.push("\"");
+    let mut command = Command::new(windows_folder().join("explorer.exe"));
+    command.raw_arg(quoted);
+    command
+}
+
+#[cfg(not(windows))]
+fn file_manager(folder: &Path) -> Command {
+    let mut command = Command::new("xdg-open");
+    command.arg(folder);
+    command
+}
+
+fn windows_folder() -> PathBuf {
+    env::var_os("SystemRoot").map_or_else(|| r"C:\Windows".into(), PathBuf::from)
+}
+
+fn start(mut command: Command) -> io::Result<()> {
+    let mut program = command
+        .stdin(Stdio::null())
+        .stdout(Stdio::null())
+        .stderr(Stdio::null())
+        .spawn()?;
+    // On Linux, a program that has ended stays in the list until somebody waits for it
+    thread::spawn(move || program.wait());
+    Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn opens_only_a_folder_that_exists() {
+        let root = tempfile::tempdir().unwrap();
+        let file = root.path().join("server.jar");
+        fs::write(&file, "").unwrap();
+        assert!(open_folder(&file).is_err());
+        assert!(open_folder(&root.path().join("missing")).is_err());
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn quotes_the_folder_for_windows() {
+        let command = file_manager(Path::new(r"C:\servers\vanilla,1.20"));
+        let arguments: Vec<_> = command.get_args().collect();
+        assert_eq!(arguments, [r#""C:\servers\vanilla,1.20""#]);
+    }
+}

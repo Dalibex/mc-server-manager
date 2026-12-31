@@ -368,6 +368,12 @@ fn open_game_options(known: State<'_, Known>, server: PathBuf) -> Result<(), Str
     mcsm_core::open_file(&data).map_err(explain)
 }
 
+/// Opens the folder of the server in the file manager of the system.
+#[tauri::command(async)]
+fn open_folder(known: State<'_, Known>, server: PathBuf) -> Result<(), String> {
+    mcsm_core::open_folder(&known.get(&server)?.path).map_err(explain)
+}
+
 #[tauri::command(async)]
 fn docker_usage(
     manager: State<'_, Manager>,
@@ -514,6 +520,7 @@ pub fn run() {
             save_server_icon,
             remove_server_icon,
             open_game_options,
+            open_folder,
             docker_usage,
             usage_history,
             list_backups,

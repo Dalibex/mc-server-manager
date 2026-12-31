@@ -13,6 +13,7 @@ import ServerAccess from "./ServerAccess.vue";
 import ServerBackups from "./ServerBackups.vue";
 import ServerConsole from "./ServerConsole.vue";
 import ServerControls from "./ServerControls.vue";
+import ServerFolder from "./ServerFolder.vue";
 import ServerIcon from "./ServerIcon.vue";
 import ServerPlayers from "./ServerPlayers.vue";
 import ServerStatus from "./ServerStatus.vue";
@@ -232,10 +233,7 @@ const reasonText = computed(() => {
             </dd>
           </div>
         </dl>
-        <div class="rounded-xl bg-raised p-4">
-          <p class="text-sm text-muted">{{ t("location") }}</p>
-          <p class="font-mono text-sm break-all select-text">{{ server.path }}</p>
-        </div>
+        <ServerFolder :key="`folder-${server.path}`" :server="server" />
       </template>
     </div>
   </article>

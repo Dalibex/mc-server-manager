@@ -13,6 +13,7 @@
   "version": "Minecraft version",
   "port": "Port {port}",
   "location": "Folder",
+  "openFolder": "Open folder",
   "unknown": "Unknown",
   "problem": "This server has a file that cannot be read",
   "state": {
