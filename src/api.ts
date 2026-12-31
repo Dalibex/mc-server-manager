@@ -267,6 +267,10 @@ export const removeServerIcon = (server: Server) =>
 export const openGameOptions = (server: Server) =>
   invoke<void>("open_game_options", { server: server.path });
 
+/** Opens the folder of the server in the file manager of the system. */
+export const openFolder = (server: Server) =>
+  invoke<void>("open_folder", { server: server.path });
+
 /** What a container uses. Docker needs one or two seconds to measure it. */
 export const dockerUsage = (server: Server) =>
   invoke<{

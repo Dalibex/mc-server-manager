@@ -4,6 +4,10 @@ This file lists the changes that a user of the app can notice. It follows [Keep 
 
 ## [Unreleased]
 
+### Added
+
+- Button in the summary of a server that opens its folder.
+
 ### Fixed
 
 - The icons of the app for Vanilla, Forge, NeoForge, Paper and the gray one were small and in a corner when you gave them to a server. Choose the icon again to correct it.

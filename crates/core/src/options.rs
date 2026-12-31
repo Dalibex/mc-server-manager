@@ -1,13 +1,6 @@
 //! The options of the game that the user can change: `server.properties` and the lists of players.
 
-use std::{
-    collections::BTreeMap,
-    env, fs, io,
-    ops::RangeInclusive,
-    path::Path,
-    process::{Command, Stdio},
-    thread,
-};
+use std::{collections::BTreeMap, fs, io, ops::RangeInclusive, path::Path};
 
 use serde::Serialize;
 use serde_json::Value;
@@ -163,30 +156,6 @@ fn is_valid(key: &str, old: &str, value: &str) -> bool {
         Kind::Number(range) => value.parse().is_ok_and(|number| range.contains(&number)),
         Kind::OneOf(names) => names.contains(&value) || ["0", "1", "2", "3"].contains(&value),
     }
-}
-
-/// Opens the file in the text editor of the system. It shows the passwords too, so the app warns
-/// the user before.
-pub fn open_file(data: &Path) -> io::Result<()> {
-    let file = data.join(properties::FILE);
-    // The editor would offer to create it
-    fs::metadata(&file)?;
-    let mut command = if cfg!(windows) {
-        let system = env::var_os("SystemRoot").unwrap_or_else(|| r"C:\Windows".into());
-        // Windows has no program for this kind of file until the user chooses one
-        Command::new(Path::new(&system).join(r"System32\notepad.exe"))
-    } else {
-        Command::new("xdg-open")
-    };
-    let mut editor = command
-        .arg(file)
-        .stdin(Stdio::null())
-        .stdout(Stdio::null())
-        .stderr(Stdio::null())
-        .spawn()?;
-    // On Linux, a program that has ended stays in the list until somebody waits for it
-    thread::spawn(move || editor.wait());
-    Ok(())
 }
 
 /// The names in the lists of players. A missing file is an empty list.
