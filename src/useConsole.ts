@@ -7,14 +7,20 @@ export interface ConsoleLine {
   /** Unique in the console, for the list. */
   key: string;
   text: string;
-  kind: "command" | "error" | "warning" | "normal";
+  /** `mine` is what the commands of the user write in the log, apart from the command itself. */
+  kind: "command" | "mine" | "error" | "warning" | "normal";
 }
 
 /** The lines that the interface keeps, like the core. */
 const LIMIT = 2000;
 
+/** The game gives these names to RCON and to its own console: `[Rcon] hi`, `[Rcon: Set the time to
+ * 1000]`, `* Server waves`. A program that is not the app gets the same name through RCON. */
+const MINE = /^(?:\[[^\]]*\] ?)+: (?:\[Not Secure\] )?(?:\[(?:Rcon|Server)(?:\]|: )|\* (?:Rcon|Server) )/;
+
 export function kindOf(text: string): ConsoleLine["kind"] {
   if (text.startsWith("> ")) return "command";
+  if (MINE.test(text)) return "mine";
   // The level is in the first brackets, such as [12:00:00] [Server thread/WARN]
   const level = /^(?:\[[^\]]*\][: ]*){0,3}/.exec(text)?.[0] ?? "";
   if (/\b(?:ERROR|FATAL)\b/.test(level)) return "error";

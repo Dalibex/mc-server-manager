@@ -24,11 +24,21 @@ export function answerIn(
   const end = rest.findIndex(({ kind }) => kind === "command");
   return rest
     .slice(0, end === -1 ? undefined : end)
-    .flatMap(({ text }) => {
+    .flatMap(({ text, kind }) => {
+      if (kind === "mine") return [];
       const message = /^(?:\[[^\]]*\] ?)*\[Server thread\/\w+\](?: ?\[[^\]]*\])*: (.*)$/.exec(text)?.[1];
       return !message || CHAT.test(message) || NEWS.test(message) ? [] : [message];
     })
     .join("\n");
+}
+
+const TO_CHAT = /^\/?(?:minecraft:)?(?:say|me|tell|msg|w|tellraw)(?:\s|$)/;
+
+/** Why a command has no answer. The game always answers a command that is wrong, but without RCON
+ * the app can miss it. */
+export function silenceOf(command: string, isGuess: boolean) {
+  if (TO_CHAT.test(command)) return "toChat";
+  return isGuess ? "maybeInLog" : "unanswered";
 }
 
 /** RCON joins the messages of an answer in one line, such as `/ban <name>/kick <name>`. */

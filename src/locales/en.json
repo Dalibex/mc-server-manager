@@ -144,11 +144,18 @@
     "toEnd": "Go to the end",
     "error": "The console could not be read",
     "sendError": "The command could not be sent",
-    "log": "Server log",
+    "log": "Log",
     "commands": "Your commands",
     "levels": "What to show",
     "level": {
       "all": "All",
+      "mine": "Mine",
+      "warning": "Warnings",
+      "error": "Errors"
+    },
+    "levelTitle": {
+      "all": "Every line",
+      "mine": "What your commands write",
       "warning": "Warnings and errors",
       "error": "Only errors"
     },
@@ -157,7 +164,11 @@
     "clear": "Clear",
     "noCommands": "Your commands appear here with their answers.",
     "waiting": "Waiting for the answer",
-    "noAnswer": "Sent. The server did not answer anything.",
+    "silence": {
+      "toChat": "Sent to the chat.",
+      "unanswered": "Done. This command gives no answer.",
+      "maybeInLog": "Sent. If there is an answer, it appears in the log."
+    },
     "guess": "Taken from the log. With RCON on, each answer arrives on its own.",
     "lookInLog": "The answer is in the server log."
   },
