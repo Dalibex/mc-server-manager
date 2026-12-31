@@ -95,8 +95,11 @@ export function useLook() {
       restoreFailed: t("tray.restoreFailed"),
       saved: t("tray.saved"),
       failed: t("actionFailed"),
+      closedAlone: t("tray.closedAlone"),
+      dockerFailed: t("tray.dockerFailed"),
       askStop: t("tray.askStop", { name: "{name}" }),
       askQuit: t("tray.askQuit"),
+      askQuitRestarting: t("leave.restarting"),
       errors: { ...codes(tm("errors")), ...codes(tm("backups.error")) },
     };
     // Without them, the icon has its texts in English

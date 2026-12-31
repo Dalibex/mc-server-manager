@@ -5,7 +5,7 @@ use std::{
     path::{Path, PathBuf},
 };
 
-use mcsm_core::{Control, Server, ServerState, Status, WorkError, WorkKind};
+use mcsm_core::{Control, Reason, Server, ServerState, Status, WorkError, WorkKind};
 use serde::Deserialize;
 use tauri::{
     AppHandle, Wry,
@@ -48,8 +48,12 @@ pub struct TrayTexts {
     pub restore_failed: String,
     pub saved: String,
     pub failed: String,
+    pub closed_alone: String,
+    pub docker_failed: String,
     pub ask_stop: String,
     pub ask_quit: String,
+    /// The same, while a server closes to start again.
+    pub ask_quit_restarting: String,
     /// The text of each code of an error.
     pub errors: HashMap<String, String>,
 }
@@ -102,8 +106,13 @@ impl Default for TrayTexts {
             restore_failed: text("The last restore failed"),
             saved: text("The world is saved"),
             failed: text("It did not work"),
+            closed_alone: text("It closed by itself"),
+            docker_failed: text("Docker could not do it"),
             ask_stop: text("Stop {name}? It saves the world first."),
             ask_quit: text("Close the app? It saves and stops its servers first."),
+            ask_quit_restarting: text(
+                "A server is restarting. If you close the app, it stays off.",
+            ),
             errors: HashMap::new(),
         }
     }
@@ -177,9 +186,11 @@ pub struct Entry {
     actions: Vec<Action>,
     /// How the last work went, or why there is nothing to do.
     note: Option<String>,
+    /// Something failed, and the user has to know it.
+    has_failed: bool,
 }
 
-/// The open servers go first. `saved` has the servers whose world the user has just saved.
+/// The servers with a failure go first, and then the open ones. `saved` has the servers whose world the user has just saved.
 pub fn entries(
     servers: &[Server],
     states: &[ServerState],
@@ -192,7 +203,7 @@ pub fn entries(
         .map(|(server, state)| entry(server, state, saved.get(&server.path).copied(), texts))
         .collect();
     // The order of the servers of the same color stays
-    entries.sort_by_key(|entry| entry.light);
+    entries.sort_by_key(|entry| (!entry.has_failed, entry.light));
     entries.truncate(MOST_SERVERS);
     entries
 }
@@ -222,6 +233,8 @@ fn entry(server: &Server, state: &ServerState, saved: Option<bool>, texts: &Tray
     }
     let result = state.result.as_ref();
     let failure = result.and_then(|result| Some((result.kind, result.error.as_ref()?)));
+    let has_closed_alone = matches!(state.status, Status::Stopped(Some(Reason::Closed(_))));
+    let has_failed = failure.is_some() || state.error.is_some() || has_closed_alone;
     let note = if let Some(work) = &state.work {
         actions.clear();
         Some(match work.kind {
@@ -235,6 +248,11 @@ fn entry(server: &Server, state: &ServerState, saved: Option<bool>, texts: &Tray
             (WorkKind::Restore, _) => texts.restore_failed.clone(),
             _ => texts.backup_failed.clone(),
         })
+    } else if state.error.is_some() {
+        // The window has the text of Docker, which can be long
+        Some(texts.docker_failed.clone())
+    } else if has_closed_alone {
+        Some(texts.closed_alone.clone())
     } else if state.status == Status::Running && !can_talk {
         Some(texts.opened_outside.clone())
     } else if let Some(is_good) = saved {
@@ -251,7 +269,14 @@ fn entry(server: &Server, state: &ServerState, saved: Option<bool>, texts: &Tray
         title: format!("{} · {name}", server.name),
         actions,
         note,
+        has_failed,
     }
+}
+
+/// The color of the icon of the app, while a server is open or changes.
+pub fn main_light(entries: &[Entry]) -> Option<Light> {
+    let light = entries.iter().map(|entry| entry.light).min();
+    light.filter(|light| matches!(light, Light::Green | Light::Yellow))
 }
 
 /// The menu of the icon. `open`, `quit` and the ones of `Action::of` are its names.
@@ -414,6 +439,36 @@ mod tests {
             titles,
             ["d · Running", "b · Starting", "a · Stopped", "c · Stopped"]
         );
+    }
+
+    #[test]
+    fn a_failure_goes_first_and_says_what_happened() {
+        let servers = ["a", "b", "c"].map(server);
+        let mut docker = state(Status::Stopped(None), Control::None);
+        docker.error = Some("port is already allocated".into());
+        let closed = Status::Stopped(Some(Reason::Closed("lines".into())));
+        let states = [
+            state(Status::Running, Control::Console),
+            docker,
+            state(closed, Control::None),
+        ];
+        // The user saved its world before it closed
+        let saved = HashMap::from([(PathBuf::from("c"), true)]);
+        let entries = entries(&servers, &states, &saved, &TrayTexts::default());
+        let notes: Vec<_> = entries
+            .iter()
+            .map(|entry| (entry.path.to_str().unwrap(), entry.note.as_deref()))
+            .collect();
+        assert_eq!(
+            notes,
+            [
+                ("b", Some("Docker could not do it")),
+                ("c", Some("It closed by itself")),
+                ("a", None)
+            ]
+        );
+        assert_eq!(main_light(&entries), Some(Light::Green));
+        assert_eq!(main_light(&entries[..2]), None);
     }
 
     #[test]

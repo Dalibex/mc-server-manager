@@ -538,6 +538,7 @@ pub(crate) mod tests {
     #[ignore = "the other tests run it as a separate process"]
     fn pretend_to_be_java() {
         println!("ready");
+        let mut saves = true;
         // It ends with `stop`, or when the test that started it ends
         for line in std::io::stdin().lines() {
             let line = line.unwrap();
@@ -546,10 +547,17 @@ pub(crate) mod tests {
                 break;
             }
             if line == "save-off" {
+                saves = false;
                 println!("[Server thread/INFO]: Automatic saving is now disabled");
             }
             if line == "save-on" {
-                println!("[Server thread/INFO]: Automatic saving is now enabled");
+                let text = if saves {
+                    "Saving is already turned on"
+                } else {
+                    "Automatic saving is now enabled"
+                };
+                saves = true;
+                println!("[Server thread/INFO]: {text}");
             }
             if line == "open rcon" {
                 println!("[Server thread/INFO]: RCON running on 1");

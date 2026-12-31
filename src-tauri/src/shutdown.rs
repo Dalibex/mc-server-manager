@@ -105,9 +105,12 @@ extern "system" fn answer(window: HWND, message: u32, first: WPARAM, second: LPA
             1
         }
         WM_ENDSESSION => {
-            // The user cancelled it
+            // The user cancelled it, or another program did
             if first == 0 {
                 IS_CANCELLED.store(true, Ordering::SeqCst);
+                if let Some(app) = APP.get() {
+                    app.state::<Servers>().cancel_shutdown();
+                }
                 hide(window);
             }
             0
@@ -130,7 +133,8 @@ fn text() -> Vec<u16> {
     wide(&text.unwrap_or_default())
 }
 
-/// Returns when the worlds are on the disk. Meanwhile, Windows shows the reason, and the user can
+/// Returns when the worlds are on the disk. Nothing can start until Windows says whether it goes on
+/// with the shutdown, which it always does after this answer. Meanwhile, Windows shows the reason, and the user can
 /// decide not to wait.
 fn save_everything(window: HWND) {
     let Some(app) = APP.get() else { return };

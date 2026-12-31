@@ -11,17 +11,26 @@ use std::{
     path::{Path, PathBuf},
 };
 
-use serde::{Deserialize, Serialize};
+use serde::{Deserialize, Serialize, de::IgnoredAny};
 use serde_json::Value;
 use zip::ZipArchive;
 
-type Jar = ZipArchive<BufReader<File>>;
+/// The `.jar` file of a version, which a program from anywhere can have left there.
+struct Jar {
+    files: ZipArchive<BufReader<File>>,
+    /// How many bytes the app still wants to read of it.
+    left: u64,
+}
 
 const MODELS: &str = "assets/minecraft/models/";
 /// A chain of models in the game has three or four.
 const LONGEST_CHAIN: usize = 10;
 /// The pictures have 16 pixels, and the largest file of the game with one has some kilobytes.
 const LARGEST_FILE: u64 = 4 << 20;
+/// Minecraft 1.21.11 needs 3 MB. A compressed file of some kilobytes can become very large.
+const LARGEST_JAR: u64 = 16 << 20;
+/// The index of the launcher has thousands of files, and takes half a megabyte.
+const LARGEST_TEXT: u64 = 16 << 20;
 
 #[derive(Debug, PartialEq, Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -100,18 +109,31 @@ fn newest_version(game: &Path) -> io::Result<Option<(String, Jar)>> {
 }
 
 fn open(file: &Path) -> io::Result<Jar> {
-    Ok(ZipArchive::new(BufReader::new(File::open(file)?))?)
+    Ok(Jar {
+        files: ZipArchive::new(BufReader::new(File::open(file)?))?,
+        left: LARGEST_JAR,
+    })
 }
 
+/// A file that is too large is an error, because half of it is of no use.
 fn read(jar: &mut Jar, name: &str) -> io::Result<Option<Vec<u8>>> {
-    let Some(index) = jar.index_for_name(name) else {
+    let Some(index) = jar.files.index_for_name(name) else {
         return Ok(None);
     };
+    let limit = jar.left.min(LARGEST_FILE);
+    let bytes = read_within(jar.files.by_index(index)?, limit);
+    let used = bytes.as_ref().map_or(limit, |bytes| bytes.len() as u64);
+    jar.left -= used;
+    bytes.map(Some)
+}
+
+fn read_within(from: impl Read, limit: u64) -> io::Result<Vec<u8>> {
     let mut bytes = Vec::new();
-    jar.by_index(index)?
-        .take(LARGEST_FILE)
-        .read_to_end(&mut bytes)?;
-    Ok(Some(bytes))
+    from.take(limit + 1).read_to_end(&mut bytes)?;
+    if bytes.len() as u64 > limit {
+        return Err(io::ErrorKind::FileTooLarge.into());
+    }
+    Ok(bytes)
 }
 
 fn read_json<T: for<'a> Deserialize<'a>>(jar: &mut Jar, name: &str) -> io::Result<Option<T>> {
@@ -123,14 +145,23 @@ fn read_json<T: for<'a> Deserialize<'a>>(jar: &mut Jar, name: &str) -> io::Resul
 
 /// The launcher keeps the texts in files with the name of their checksum, and an index.
 fn translated_names(game: &Path, version: &str, language: &str) -> Option<HashMap<String, String>> {
-    let json = |file: PathBuf| serde_json::from_slice::<Value>(&fs::read(file).ok()?).ok();
+    let text = |file: PathBuf| read_within(File::open(file).ok()?, LARGEST_TEXT).ok();
+    let json = |file: PathBuf| serde_json::from_slice::<Value>(&text(file)?).ok();
     let version = json(game.join(format!("versions/{version}/{version}.json")))?;
-    let index = version["assetIndex"]["id"].as_str()?;
+    // These names come from a file, and must not lead to another folder
+    let is_plain = |name: &&str| {
+        let mut letters = name.chars();
+        letters.all(|letter| letter.is_ascii_alphanumeric() || "-_.".contains(letter))
+    };
+    let index = version["assetIndex"]["id"].as_str().filter(is_plain)?;
     let assets = game.join("assets");
     let index = json(assets.join(format!("indexes/{index}.json")))?;
     let hash = index["objects"][format!("minecraft/lang/{language}.json")]["hash"].as_str()?;
+    if !hash.chars().all(|letter| letter.is_ascii_hexdigit()) {
+        return None;
+    }
     let file = assets.join("objects").join(hash.get(..2)?).join(hash);
-    serde_json::from_slice(&fs::read(file).ok()?).ok()
+    serde_json::from_slice(&text(file)?).ok()
 }
 
 fn read_items(jar: &mut Jar, names: &HashMap<String, String>) -> io::Result<GameItems> {
@@ -193,19 +224,26 @@ fn read_items(jar: &mut Jar, names: &HashMap<String, String>) -> io::Result<Game
 #[derive(Deserialize)]
 struct Model {
     parent: Option<String>,
-    /// The value is a texture, or the name of another one after `#`. New versions also have
-    /// objects.
+    /// The value is a texture, or the name of another one after `#`.
     #[serde(default)]
-    textures: HashMap<String, Value>,
+    textures: HashMap<String, Texture>,
+}
+
+#[derive(Deserialize)]
+#[serde(untagged)]
+enum Texture {
+    Name(String),
+    /// New versions also have objects.
+    Other(IgnoredAny),
 }
 
 type Models = BTreeMap<String, Model>;
 
 /// The models by name, such as `block/stone`.
 fn read_models(jar: &mut Jar) -> io::Result<Models> {
-    let files: Vec<_> = (0..jar.len())
+    let files: Vec<_> = (0..jar.files.len())
         .filter_map(|index| {
-            let name = jar.name_for_index(index)?.ok()?;
+            let name = jar.files.name_for_index(index)?.ok()?;
             let model = name.strip_prefix(MODELS)?.strip_suffix(".json")?;
             Some((model.to_owned(), name.clone().into_owned()))
         })
@@ -233,8 +271,8 @@ fn resolve<'a>(models: &'a Models, model: &'a str) -> (HashMap<&'a str, &'a str>
         && chain.len() < LONGEST_CHAIN
     {
         for (key, value) in &model.textures {
-            if let Some(value) = value.as_str() {
-                textures.entry(key.as_str()).or_insert(value);
+            if let Texture::Name(value) = value {
+                textures.entry(key.as_str()).or_insert(value.as_str());
             }
         }
         let Some(parent) = &model.parent else { break };
@@ -401,6 +439,46 @@ mod tests {
         };
         assert_eq!(names("es_es"), ["Furnace", "Manzana", "Stone"]);
         assert_eq!(names("fr_fr"), ["Apple", "Furnace", "Stone"]);
+    }
+
+    #[test]
+    fn a_strange_index_does_not_lead_to_another_folder() {
+        let game = tempfile::tempdir().unwrap();
+        let game = game.path();
+        install(game, "1.21", 4671, "stone");
+        let assets = game.join("assets");
+        fs::create_dir_all(assets.join("indexes")).unwrap();
+        fs::create_dir_all(assets.join("objects/..")).unwrap();
+        let names = r#"{ "item.minecraft.apple": "Private" }"#;
+        fs::write(game.join("private"), names).unwrap();
+        let index = r#"{ "objects": { "minecraft/lang/es_es.json": { "hash": "../private" } } }"#;
+        fs::write(assets.join("indexes/29.json"), index).unwrap();
+        let found = items_of(game, "es_es").unwrap().unwrap();
+        assert_eq!(found.items[0].name, "Apple");
+    }
+
+    #[test]
+    fn a_small_file_that_becomes_very_large_does_not_fill_the_memory() {
+        let folder = tempfile::tempdir().unwrap();
+        let file = folder.path().join("bomb.jar");
+        let mut zip = ZipWriter::new(File::create(&file).unwrap());
+        let block = vec![b' '; usize::try_from(LARGEST_FILE).unwrap()];
+        for number in 0..8 {
+            zip.start_file(format!("{number}"), SimpleFileOptions::default())
+                .unwrap();
+            zip.write_all(&block).unwrap();
+        }
+        zip.start_file("large", SimpleFileOptions::default())
+            .unwrap();
+        zip.write_all(&block).unwrap();
+        zip.write_all(b"1").unwrap();
+        zip.finish().unwrap();
+        let mut jar = open(&file).unwrap();
+        assert!(read(&mut jar, "large").is_err(), "one file is too large");
+        let mut jar = open(&file).unwrap();
+        let sizes = (0..8).filter_map(|number| read(&mut jar, &number.to_string()).ok()?);
+        let total: usize = sizes.map(|bytes| bytes.len()).sum();
+        assert_eq!(total as u64, LARGEST_JAR);
     }
 
     #[test]

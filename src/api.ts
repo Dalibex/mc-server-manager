@@ -375,8 +375,11 @@ export const TRAY_TEXTS = [
   "restoreFailed",
   "saved",
   "failed",
+  "closedAlone",
+  "dockerFailed",
   "askStop",
   "askQuit",
+  "askQuitRestarting",
 ] as const;
 export type TrayTexts = Record<(typeof TRAY_TEXTS)[number], string> & {
   /** The text of each code of an error. */

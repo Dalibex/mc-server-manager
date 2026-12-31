@@ -154,6 +154,8 @@
     "backupFailed": "The last backup failed",
     "restoreFailed": "The backup could not be restored",
     "saved": "The world is saved",
+    "closedAlone": "It closed by itself",
+    "dockerFailed": "Docker could not do it. Open the app to see why",
     "askStop": "Stop {name}? The server saves the world and stops.",
     "askQuit": "Close the app? It saves the worlds and stops its servers first."
   },
@@ -255,7 +257,7 @@
       "other": "It failed",
       "worldInUse": "Another server with the same world is running",
       "dockerClosed": "Docker is closed, and without it the app does not know whether the server is stopped. Open it and try again.",
-      "worldChanged": "Docker opened or the world changed in the middle of the backup, so the app discarded it. Make it again."
+      "worldChanged": "The server or Docker opened, or the world changed, before the end. The app stopped, and your world is as it was. Try again."
     },
     "otherProgram": "This server also has backups of another program. If that program creates them by itself, keep the ones of the app off: two backups at once can spoil each other."
   },
@@ -525,7 +527,8 @@
     "closed": "The server has closed.",
     "sameProject": "Another folder has the same Docker project name, and Docker would stop its server to start this one. Write another value in `name` in the Compose file of this server.",
     "noAnswer": "The command was sent, but the server did not say how it went. Look at the log before you repeat it.",
-    "noFolder": "This server has no folder for its data yet. Start it once first."
+    "noFolder": "This server has no folder for its data yet. Start it once first.",
+    "shuttingDown": "The computer is shutting down, so the server has not started."
   },
   "stopToChangeFolder": "Stop the servers of the app to change the folder.",
   "javaOptions": {

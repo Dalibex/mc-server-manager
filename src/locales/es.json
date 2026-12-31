@@ -154,6 +154,8 @@
     "backupFailed": "La última copia ha fallado",
     "restoreFailed": "No se ha podido restaurar la copia",
     "saved": "El mundo está guardado",
+    "closedAlone": "Se ha cerrado solo",
+    "dockerFailed": "Docker no ha podido. Abre la app para ver por qué",
     "askStop": "¿Apagar {name}? El server guarda el mundo y se apaga.",
     "askQuit": "¿Cerrar la app? Antes guarda los mundos y apaga sus servers."
   },
@@ -255,7 +257,7 @@
       "other": "Ha fallado",
       "worldInUse": "Otro server con el mismo mundo está encendido",
       "dockerClosed": "Docker está cerrado, y sin él la app no sabe si el server está apagado. Ábrelo y vuelve a intentarlo.",
-      "worldChanged": "Docker se ha abierto o el mundo ha cambiado a mitad de la copia, así que la app la ha descartado. Vuelve a hacerla."
+      "worldChanged": "El server o Docker se ha abierto, o el mundo ha cambiado, antes de terminar. La app lo ha dejado, y tu mundo sigue como estaba. Vuelve a intentarlo."
     },
     "otherProgram": "Este server también tiene copias de otro programa. Si ese programa las hace solo, no actives las de la app: dos copias a la vez pueden estropearse."
   },
@@ -525,7 +527,8 @@
     "closed": "El server se ha cerrado.",
     "sameProject": "Otra carpeta usa el mismo nombre de proyecto de Docker, y Docker apagaría su server para encender este. Pon otro valor en `name` dentro del archivo Compose de este server.",
     "noAnswer": "El comando se ha enviado, pero el server no ha dicho cómo ha ido. Mira el registro antes de repetirlo.",
-    "noFolder": "Este server todavía no tiene su carpeta de datos. Enciéndelo una vez primero."
+    "noFolder": "Este server todavía no tiene su carpeta de datos. Enciéndelo una vez primero.",
+    "shuttingDown": "El ordenador se está apagando, así que el server no se ha encendido."
   },
   "stopToChangeFolder": "Apaga los servers de la app para cambiar de carpeta.",
   "javaOptions": {

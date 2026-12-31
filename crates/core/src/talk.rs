@@ -52,7 +52,8 @@ pub enum WorkError {
     WorldInUse(String),
     /// Without Docker, the app does not know whether the server is open.
     DockerClosed,
-    /// Docker opened, or somebody wrote in the world, during a copy that needs both quiet.
+    /// Docker or the server opened, or somebody wrote in the world, during a work that needs all
+    /// of them quiet.
     WorldChanged,
     /// The server does not save by itself since the backup. It is the most urgent one.
     SavingIsOff(String),
@@ -142,8 +143,8 @@ impl Talk {
     /// Runs something while the server does not write in its world. `marker` is a file that
     /// exists while the server does not save by itself, in case the app does not come back.
     ///
-    /// With `CannotSave`, the result of `action` is not good, because the server closed and wrote
-    /// its world in the middle.
+    /// With `CannotSave` or `WorldChanged`, the result of `action` is not good, because the server
+    /// wrote its world in the middle.
     pub fn while_saved(
         &self,
         marker: &Path,
@@ -165,27 +166,35 @@ impl Talk {
         self.save().map_err(cannot_save)?;
         let result = action();
         saving.is_done = true;
-        let is_on = self.turn_saving_on(marker);
+        let was_off = self.turn_saving_on(marker);
         let after = self.identity();
-        if before.is_some() && after.is_some() && before != after {
+        if before.is_none() || after.is_none() {
+            // Docker can have closed, and the server with it. The marker stays if the server has
+            // not answered, so the app tries again later.
+            return Err(closed());
+        }
+        if before != after {
             // The new process saves by itself, even if it does not answer yet
             let _ = fs::remove_file(marker);
             return Err(closed());
         }
-        is_on?;
-        if before.is_none() || after.is_none() {
-            return Err(closed());
+        let was_off = was_off?;
+        result?;
+        if !was_off {
+            // Somebody turned it on in the game, and it can have saved since then
+            return Err(WorkError::WorldChanged);
         }
-        result
+        Ok(())
     }
 
-    /// Lets the server save by itself again, and removes the marker.
-    pub fn turn_saving_on(&self, marker: &Path) -> Result<(), WorkError> {
+    /// Lets the server save by itself again, and removes the marker. Returns whether it did not
+    /// save by itself until now.
+    pub fn turn_saving_on(&self, marker: &Path) -> Result<bool, WorkError> {
         let mut attempts = 0;
         let result = loop {
             attempts += 1;
             match self.ask_to_save_again() {
-                Ok(_) => break Ok(()),
+                Ok(was_off) => break Ok(was_off),
                 Err(error) if is_closed(&error) => break Err(closed()),
                 Err(error) if attempts == 3 => {
                     return Err(WorkError::SavingIsOff(error.to_string()));
@@ -231,18 +240,19 @@ impl Talk {
         Ok(())
     }
 
-    /// A server that is closing accepts a command in its console, but it does not answer.
-    fn ask_to_save_again(&self) -> io::Result<()> {
+    /// A server that is closing accepts a command in its console, but it does not answer. Returns
+    /// whether the server did not save by itself until now.
+    fn ask_to_save_again(&self) -> io::Result<bool> {
         const COMMAND: &str = "save-on";
-        const ON: [&str; 4] = [
+        const ALREADY_ON: &str = "Saving is already turned on";
+        const ON: [&str; 3] = [
             "Automatic saving is now enabled",
-            "Saving is already turned on",
             // Before Minecraft 1.13
             "Turned on world auto-saving",
             "Enabled level saving",
         ];
         let Self::Console { log, .. } = self else {
-            return self.run(COMMAND).map(drop);
+            return Ok(!self.run(COMMAND)?.contains(ALREADY_ON));
         };
         let first = console::lock(log).next();
         self.run(COMMAND)?;
@@ -250,9 +260,12 @@ impl Talk {
         while start.elapsed() < SLOW_COMMAND {
             let log = console::lock(log);
             if log.has_message_since(first, &ON) {
-                return Ok(());
+                return Ok(true);
             }
-            if log.has_message_since(first, &CLOSING) {
+            if log.has_message_since(first, &[ALREADY_ON]) {
+                return Ok(false);
+            }
+            if log.is_closed || log.has_message_since(first, &CLOSING) {
                 break;
             }
             drop(log);

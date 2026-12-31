@@ -66,30 +66,50 @@ pub enum Stage {
     Checking,
 }
 
-/// Writes a backup and reads it again in full before it gets its final name.
+/// A backup that the app has read again in full, but that does not have its final name yet. It
+/// disappears unless somebody keeps it.
+#[derive(Debug)]
+pub struct Draft {
+    partial: PathBuf,
+    target: PathBuf,
+    file_name: String,
+    is_kept: bool,
+}
+
+impl Draft {
+    /// Gives the backup its final name. Call it only when nobody has written in the world during
+    /// the copy.
+    pub fn keep(mut self) -> io::Result<Backup> {
+        refuse_existing(&self.target)?;
+        rename(&self.partial, &self.target)?;
+        self.is_kept = true;
+        if let Some(backups) = self.target.parent() {
+            sync_folder(backups)?;
+        }
+        let metadata = fs::metadata(&self.target).map_err(at(&self.target))?;
+        describe(self.target.clone(), self.file_name.clone(), &metadata)
+    }
+}
+
+impl Drop for Draft {
+    fn drop(&mut self) {
+        if !self.is_kept {
+            let _ = fs::remove_file(&self.partial);
+        }
+    }
+}
+
+/// Writes a backup and reads it again in full.
 ///
 /// `data` is the folder with `server.properties` and the world, and `world` is the value of
 /// `level-name`. A running server must not save while this function works.
-pub fn create(
+pub fn draft(
     data: &Path,
     world: &str,
     backups: &Path,
     file_name: &str,
     progress: &mut dyn FnMut(Progress),
-) -> io::Result<Backup> {
-    create_if(data, world, backups, file_name, progress, || Ok(()))
-}
-
-/// Like `create`, but `last_look` can still refuse the backup when it is ready, before it gets its
-/// final name.
-pub fn create_if(
-    data: &Path,
-    world: &str,
-    backups: &Path,
-    file_name: &str,
-    progress: &mut dyn FnMut(Progress),
-    last_look: impl FnOnce() -> io::Result<()>,
-) -> io::Result<Backup> {
+) -> io::Result<Draft> {
     let world = world_name(world)?;
     if !is_safe(file_name) || file_name.contains('/') || !is_zip(Path::new(file_name)) {
         return Err(io::Error::new(
@@ -124,18 +144,28 @@ pub fn create_if(
         .create_new(true)
         .open(&partial)
         .map_err(at(&partial))?;
-    let result = write(file, &partial, &items, progress)
-        .and_then(|()| check(&mut open(&partial)?, &partial, &world, progress))
-        .and_then(|()| last_look())
-        .and_then(|()| refuse_existing(&target))
-        .and_then(|()| rename(&partial, &target));
-    if let Err(error) = result {
-        let _ = fs::remove_file(&partial);
-        return Err(error);
-    }
-    sync_folder(backups)?;
-    let metadata = fs::metadata(&target).map_err(at(&target))?;
-    describe(target, file_name.to_owned(), &metadata)
+    // From here on, an error deletes the file
+    let draft = Draft {
+        partial,
+        target,
+        file_name: file_name.to_owned(),
+        is_kept: false,
+    };
+    let partial = &draft.partial;
+    write(file, partial, &items, progress)?;
+    check(&mut open(partial)?, partial, &world, progress)?;
+    Ok(draft)
+}
+
+#[cfg(test)]
+fn create(
+    data: &Path,
+    world: &str,
+    backups: &Path,
+    file_name: &str,
+    progress: &mut dyn FnMut(Progress),
+) -> io::Result<Backup> {
+    draft(data, world, backups, file_name, progress)?.keep()
 }
 
 /// Reads every byte of a backup, and checks that it contains the world.
@@ -171,6 +201,11 @@ impl Snapshot {
             add(data.join(name), &mut files)?;
         }
         Ok(Self(files))
+    }
+
+    /// Whether the world is still as it was.
+    pub fn is_same(&self, data: &Path, world: &str) -> bool {
+        Self::of(data, world).is_ok_and(|now| now == *self)
     }
 }
 
@@ -222,16 +257,37 @@ pub fn prune(backups: &Path, prefix: &str, keep: usize) -> io::Result<()> {
 ///
 /// The three world folders become the ones of the backup, so a folder that the backup does not
 /// have is removed.
-pub fn restore(
+///
+/// To extract a backup can take minutes. `is_quiet` tells, right before the change, whether nobody
+/// has opened the world in the meantime. Without that, nothing changes and the answer is `false`.
+pub fn restore_if(
+    file: &Path,
+    data: &Path,
+    world: &str,
+    progress: &mut dyn FnMut(Progress),
+    is_quiet: impl FnOnce() -> bool,
+) -> io::Result<bool> {
+    let world = world_name(world)?;
+    recover(data)?;
+    let plan = prepare(file, data, world, progress)?;
+    if !is_quiet() {
+        // The current world has not left its place, so this only deletes the new one
+        let restore = data.join(RESTORE_FOLDER);
+        fs::remove_dir_all(&restore).map_err(at(&restore))?;
+        return Ok(false);
+    }
+    swap(data, &plan, &mut rename)?;
+    Ok(true)
+}
+
+#[cfg(test)]
+fn restore(
     file: &Path,
     data: &Path,
     world: &str,
     progress: &mut dyn FnMut(Progress),
 ) -> io::Result<()> {
-    let world = world_name(world)?;
-    recover(data)?;
-    let plan = prepare(file, data, world, progress)?;
-    swap(data, &plan, &mut rename)
+    restore_if(file, data, world, progress, || true).map(drop)
 }
 
 /// Cleans up a restore that stopped because the app closed or the computer lost power. If the
@@ -816,6 +872,33 @@ mod tests {
             zip.finish().unwrap();
             path
         }
+    }
+
+    #[test]
+    fn a_backup_has_its_name_only_when_somebody_keeps_it() {
+        let server = Server::new();
+        put(&server.data, "world/level.dat", b"level");
+        let draft = || draft(&server.data, "world", &server.backups, "a.zip", &mut |_| {});
+        let first = draft().unwrap();
+        assert!(list(&server.backups).unwrap().is_empty());
+        drop(first);
+        assert!(tree(&server.backups).is_empty(), "nothing is left");
+        let kept = draft().unwrap().keep().unwrap();
+        assert_eq!(list(&server.backups).unwrap(), [kept]);
+    }
+
+    #[test]
+    fn a_restore_that_is_refused_at_the_end_changes_nothing() {
+        let (server, file) = Server::with_backup("world");
+        let before = tree(&server.data);
+        let mut is_extracted = false;
+        let answer = restore_if(&file, &server.data, "world", &mut |_| {}, || {
+            is_extracted = server.data.join(RESTORE_FOLDER).join("new/world").is_dir();
+            false
+        });
+        assert!(!answer.unwrap());
+        assert!(is_extracted, "it asks at the last moment");
+        assert_eq!(tree(&server.data), before);
     }
 
     fn put(folder: &Path, name: &str, bytes: &[u8]) {
