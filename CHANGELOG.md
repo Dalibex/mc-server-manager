@@ -4,6 +4,8 @@ This file lists the changes that a user of the app can notice. It follows [Keep 
 
 ## [Unreleased]
 
+## [0.2.0] - 2026-12-31
+
 ### Added
 
 - Button in the summary of a server that opens its folder.
@@ -66,5 +68,6 @@ This file lists the changes that a user of the app can notice. It follows [Keep 
 - Dark theme, light theme, or the one of the system.
 - Interface in English and Spanish, which you can choose.
 
-[Unreleased]: https://github.com/Dalibex/mc-server-manager/compare/v0.1.0...HEAD
+[Unreleased]: https://github.com/Dalibex/mc-server-manager/compare/v0.2.0...HEAD
+[0.2.0]: https://github.com/Dalibex/mc-server-manager/compare/v0.1.0...v0.2.0
 [0.1.0]: https://github.com/Dalibex/mc-server-manager/releases/tag/v0.1.0
