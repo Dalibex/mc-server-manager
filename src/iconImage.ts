@@ -7,17 +7,14 @@ export function cropOf(width: number, height: number) {
   return { x: (width - size) / 2, y: (height - size) / 2, size };
 }
 
-async function draw(image: CanvasImageSource, width: number, height: number): Promise<Uint8Array> {
+async function draw(paint: (context: CanvasRenderingContext2D) => void): Promise<Uint8Array> {
   const canvas = document.createElement("canvas");
   canvas.width = SIZE;
   canvas.height = SIZE;
   const context = canvas.getContext("2d");
-  if (!context || !width || !height) throw new Error("the image is empty");
-  const { x, y, size } = cropOf(width, height);
-  // Pixel art keeps its edges when it grows
-  context.imageSmoothingEnabled = size > SIZE;
+  if (!context) throw new Error("the image could not be drawn");
   context.imageSmoothingQuality = "high";
-  context.drawImage(image, x, y, size, size, 0, 0, SIZE, SIZE);
+  paint(context);
   const blob = await new Promise<Blob | null>((resolve) => canvas.toBlob(resolve, "image/png"));
   if (!blob) throw new Error("the image could not be written");
   return new Uint8Array(await blob.arrayBuffer());
@@ -27,7 +24,12 @@ async function draw(image: CanvasImageSource, width: number, height: number): Pr
 export async function iconFromFile(file: Blob): Promise<Uint8Array> {
   const image = await createImageBitmap(file);
   try {
-    return await draw(image, image.width, image.height);
+    const { x, y, size } = cropOf(image.width, image.height);
+    return await draw((context) => {
+      // Pixel art keeps its edges when it grows
+      context.imageSmoothingEnabled = size > SIZE;
+      context.drawImage(image, x, y, size, size, 0, 0, SIZE, SIZE);
+    });
   } finally {
     image.close();
   }
@@ -38,6 +40,6 @@ export async function iconFromUrl(url: string): Promise<Uint8Array> {
   const image = new Image();
   image.src = url;
   await image.decode();
-  // An SVG without a size of its own can say zero
-  return draw(image, image.naturalWidth || SIZE, image.naturalHeight || SIZE);
+  // Without a crop: an SVG with no size of its own says 150, but the canvas crops it at another size
+  return draw((context) => context.drawImage(image, 0, 0, SIZE, SIZE));
 }
