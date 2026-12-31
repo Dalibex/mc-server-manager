@@ -15,6 +15,7 @@ use crate::{
     backup::{self, Backup, Draft, Progress, Snapshot, Stage},
     console::{self, ConsoleLines, DockerLog, Log, LogFile, SharedLog},
     docker::{self, Container, Docker, DockerUsage},
+    files,
     history::{History, UsageHistory, UsagePoint},
     java,
     java_download::{self, Release},
@@ -1866,15 +1867,12 @@ impl Minutes {
     }
 
     fn read(&self) -> u32 {
-        let text = fs::read_to_string(&self.0).unwrap_or_default();
+        let text = files::read_text(&self.0, 100).unwrap_or_default();
         text.trim().parse().unwrap_or(0)
     }
 
     fn write(&self, minutes: u32) -> io::Result<()> {
-        if let Some(folder) = self.0.parent() {
-            fs::create_dir_all(folder)?;
-        }
-        fs::write(&self.0, minutes.to_string())
+        files::replace(&self.0, minutes.to_string())
     }
 }
 
@@ -1978,7 +1976,7 @@ fn world_is_locked(folder: &Path) -> bool {
     const LOCK_VIOLATION: i32 = 33;
     cfg!(windows)
         && properties::world_folder(folder)
-            .and_then(|world| fs::read(world.join("session.lock")))
+            .and_then(|world| files::read(&world.join("session.lock"), files::LARGEST))
             .is_err_and(|error| error.raw_os_error() == Some(LOCK_VIOLATION))
 }
 

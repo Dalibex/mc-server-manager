@@ -39,9 +39,11 @@ pub fn world_times(data: &Path) -> io::Result<Option<WorldTimes>> {
         return Ok(None);
     };
     let level = world.join("level.dat");
-    let file = match File::open(&level) {
+    let file = match fs::metadata(&level) {
         Err(error) if error.kind() == io::ErrorKind::NotFound => return Ok(None),
-        file => file?,
+        // A pipe would wait for ever
+        Ok(metadata) if !metadata.is_file() => return Ok(None),
+        _ => File::open(&level)?,
     };
     let mut bytes = Vec::new();
     GzDecoder::new(file)

@@ -15,6 +15,7 @@ use serde::Serialize;
 use crate::{
     console::{self, SharedLog},
     docker::Docker,
+    files,
     rcon::Rcon,
     status::started,
 };
@@ -156,10 +157,7 @@ impl Talk {
     ) -> Result<(), WorkError> {
         let cannot_save = |error: io::Error| WorkError::CannotSave(error.to_string());
         let before = self.identity();
-        if let Some(folder) = marker.parent() {
-            fs::create_dir_all(folder)?;
-        }
-        fs::write(marker, "")?;
+        files::replace(marker, "")?;
         // Even if the answer is lost, the command can have arrived
         let mut saving = TurnSavingOn {
             talk: self,

@@ -30,7 +30,10 @@ impl Rcon {
     pub fn of(server: &Server) -> Option<Self> {
         let text = properties::read(&server.path);
         let password = properties::get(&text, "rcon.password").filter(|text| !text.is_empty())?;
-        if properties::get(&text, "enable-rcon") != Some("true") {
+        // As the game does, which accepts `TRUE`
+        let is_on = properties::get(&text, "enable-rcon")
+            .is_some_and(|value| value.eq_ignore_ascii_case("true"));
+        if !is_on {
             return None;
         }
         let port = properties::get(&text, "rcon.port")

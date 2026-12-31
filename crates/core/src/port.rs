@@ -131,22 +131,30 @@ mod tests {
 
     use super::*;
 
+    /// Whether a port counts as in use while somebody has it, and as free right after that. Another
+    /// test can take it in the meantime.
+    fn notices(address: IpAddr) -> bool {
+        let free = TcpListener::bind("127.0.0.1:0").unwrap();
+        let port = free.local_addr().unwrap().port();
+        drop(free);
+        let Ok(taken) = take((address, port).into()) else {
+            return false;
+        };
+        let was_in_use = is_in_use(port);
+        drop(taken);
+        let start = Instant::now();
+        let is_free = !is_in_use(port);
+        was_in_use && is_free && start.elapsed() < Duration::from_millis(200)
+    }
+
     #[test]
     fn notices_a_port_in_use_at_once() {
         for address in ["127.0.0.1", "0.0.0.0", "::"] {
-            let address: IpAddr = address.parse().unwrap();
-            // A port that is free now
-            let free = TcpListener::bind("127.0.0.1:0").unwrap();
-            let port = free.local_addr().unwrap().port();
-            drop(free);
-            let Ok(taken) = take((address, port).into()) else {
-                continue;
-            };
-            assert!(is_in_use(port), "{address}");
-            drop(taken);
-            let start = Instant::now();
-            assert!(!is_in_use(port), "{address}");
-            assert!(start.elapsed() < Duration::from_millis(200));
+            let address = address.parse().unwrap();
+            // A computer can have no IPv6
+            if take((address, 0).into()).is_ok() {
+                assert!((0..10).any(|_| notices(address)), "{address}");
+            }
         }
         let listener = TcpListener::bind("127.0.0.1:0").unwrap();
         assert!(is_in_use(listener.local_addr().unwrap().port()));

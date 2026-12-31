@@ -503,7 +503,9 @@ impl Door {
             .unwrap_or(IpAddr::V4(Ipv4Addr::LOCALHOST));
         Self {
             address: SocketAddr::new(ip, port.unwrap_or_else(|| properties::port(&text))),
-            hides_status: properties::get(&text, "enable-status") == Some("false"),
+            // As the game does: only `true`, also in capital letters, is true
+            hides_status: properties::get(&text, "enable-status")
+                .is_some_and(|value| !value.eq_ignore_ascii_case("true")),
         }
     }
 

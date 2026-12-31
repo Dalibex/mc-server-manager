@@ -15,8 +15,8 @@ use std::{
 use background::Background;
 use mcsm_core::{
     Backup, ConsoleLines, DockerUsage, IconPlace, KnownPlayer, LaunchOptions, LaunchSettings,
-    Manager, PlayerLists, Release, Server, ServerState, Skins, StartProblem, StartRequest,
-    UsageHistory, WorkError, WorldTimes, json_file,
+    Manager, NeedsApp, PlayerLists, Release, Server, ServerState, Skins, StartProblem,
+    StartRequest, UsageHistory, WorkError, WorldTimes, json_file,
 };
 use serde::Serialize;
 use settings::{Preferences, Settings, Theme};
@@ -129,8 +129,13 @@ struct Chosen {
 fn choose_folder(
     app: AppHandle,
     window: WebviewWindow,
+    manager: State<'_, Manager>,
     known: State<'_, Known>,
 ) -> Result<Option<Chosen>, String> {
+    // The app has their consoles, so they must stay in the list
+    if manager.needs_app() == Some(NeedsApp::Servers) {
+        return Err("code:busy".into());
+    }
     let dialog = app.dialog().file().set_parent(&window);
     let Some(folder) = dialog.blocking_pick_folder() else {
         return Ok(None);
