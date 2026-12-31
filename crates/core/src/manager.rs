@@ -2621,7 +2621,8 @@ mod tests {
         manager.back_up(server, false).unwrap();
         assert!(manager.back_up(server, false).is_err(), "one at a time");
         assert!(manager.stop(server).is_err(), "a stop writes in the world");
-        assert!(server.path.join("backups").join(MARKER_FILE).exists());
+        // The backup goes on in another thread, which can take a moment to begin
+        until(|| server.path.join("backups").join(MARKER_FILE).exists());
         fs::remove_file(server.path.join("hold")).unwrap();
         until(|| state().work.is_none());
         let result = state().result.unwrap();
