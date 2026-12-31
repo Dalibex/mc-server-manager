@@ -52,6 +52,12 @@
   "numberBetween": "Escribe un número entre {min} y {max}.",
   "turnOn": "Encender",
   "turnOff": "Guardar y apagar",
+  "confirm": {
+    "stop": "¿Apagar el server?",
+    "stopText": "El server guarda el mundo y se apaga.",
+    "restart": "¿Reiniciar el server?",
+    "restartText": "El server guarda el mundo, se apaga y se vuelve a encender."
+  },
   "openedOutside": "Se abrió fuera de la app y no tiene RCON. Apágalo desde su ventana.",
   "wait": "Se está preparando.",
   "dockerError": "Docker ha dado este error:",
@@ -237,7 +243,7 @@
   "restart": "Reiniciar",
   "restarting": "Se volverá a encender cuando termine de guardar y se apague.",
   "playersInside": "Hay {n} jugador dentro | Hay {n} jugadores dentro",
-  "playersInsideText": "Se desconectarán. El mundo se guarda antes.",
+  "playersInsideText": "Se desconectarán.",
   "usage": {
     "players": "Jugadores",
     "memory": "Memoria",

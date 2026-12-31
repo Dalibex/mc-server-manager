@@ -78,6 +78,11 @@ body {
   @apply rounded-lg bg-line px-4 py-2 font-medium transition-[background-color,scale] duration-150 ease-out not-disabled:active:scale-[0.97] hover:bg-line/70 disabled:opacity-60;
 }
 
+/* A button with only an icon. It needs a `title` and an `aria-label`. */
+@utility btn-round {
+  @apply grid size-11 shrink-0 place-items-center rounded-full bg-line transition-[background-color,scale] duration-150 ease-out not-disabled:active:scale-[0.97] hover:bg-line/70 disabled:opacity-60;
+}
+
 @utility chip {
   @apply rounded-full border border-line px-3 py-1 text-sm text-muted transition-colors hover:border-control hover:text-text disabled:opacity-60 aria-pressed:border-brand aria-pressed:text-text;
 }

@@ -14,6 +14,7 @@ This file lists the changes that a user of the app can notice. It follows [Keep 
 
 - A command with no answer says what happened, such as "Sent to the chat" after `say`.
 - In Spanish, the hardcore mode has the name that players use.
+- Round buttons with an icon start, stop and restart a server. The app always asks before a stop or a restart.
 
 ### Fixed
 

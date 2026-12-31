@@ -52,6 +52,12 @@
   "numberBetween": "Write a number between {min} and {max}.",
   "turnOn": "Start",
   "turnOff": "Save and stop",
+  "confirm": {
+    "stop": "Stop the server?",
+    "stopText": "The server saves the world and stops.",
+    "restart": "Restart the server?",
+    "restartText": "The server saves the world, stops and starts again."
+  },
   "openedOutside": "It was opened outside the app and has no RCON. Stop it from its own window.",
   "wait": "It is getting ready.",
   "dockerError": "Docker gave this error:",
@@ -237,7 +243,7 @@
   "restart": "Restart",
   "restarting": "It starts again when it has saved and stopped.",
   "playersInside": "{n} player is inside | {n} players are inside",
-  "playersInsideText": "They will be disconnected. The world is saved first.",
+  "playersInsideText": "They will be disconnected.",
   "usage": {
     "players": "Players",
     "memory": "Memory",
