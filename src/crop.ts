@@ -7,7 +7,7 @@ export interface Size {
 /** The game only shows a picture of this size. */
 export const ICON: Size = { width: 64, height: 64 };
 /** `SIZE` in `crates/core/src/banner.rs` has the same one. */
-export const BANNER: Size = { width: 1024, height: 320 };
+export const BANNER: Size = { width: 1024, height: 512 };
 /** A part of a small image can grow this many times. A closer look has nothing to show. */
 const MOST_GROWTH = 8;
 

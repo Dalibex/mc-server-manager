@@ -139,7 +139,7 @@ onMounted(async () => {
       :src="shown"
       alt=""
       draggable="false"
-      class="aspect-[16/5] w-full rounded-xl object-cover"
+      class="aspect-[2/1] w-full rounded-xl object-cover"
     />
 
     <div class="flex flex-wrap items-center gap-2">
@@ -177,7 +177,7 @@ onMounted(async () => {
           :aria-label="t('banner.view', { n: index + 1 })"
           @click="openView(name, t('banner.view', { n: index + 1 }))"
         >
-          <img :src="image" alt="" draggable="false" class="aspect-[16/5] w-full object-cover" />
+          <img :src="image" alt="" draggable="false" class="aspect-[2/1] w-full object-cover" />
         </button>
       </div>
     </div>

@@ -7,7 +7,7 @@ This file lists the changes that a user of the app can notice. It follows [Keep 
 ### Added
 
 - Home page with all your servers: who is playing, since when each one runs, when the others closed and their last backup. You can start, stop and restart them from there.
-- Banner for each server on that page. Choose a landscape of your Minecraft, if the game is installed on the computer, or your own image.
+- Banner for each server, on that page and on its own one. Choose a landscape of your Minecraft, if the game is installed on the computer, or your own image.
 
 ### Changed
 

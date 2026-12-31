@@ -36,12 +36,12 @@ test("zooms around the middle of the frame, with limits", () => {
 
 test("a banner takes a wide part of any image", () => {
   const view = { width: 1024, height: 1024 };
-  expect(cropOf(view, BANNER)).toEqual({ x: 0, y: 352, width: 1024, height: 320 });
+  expect(cropOf(view, BANNER)).toEqual({ x: 0, y: 256, width: 1024, height: 512 });
   // An image that is even wider loses its sides
-  const strip = { width: 4000, height: 320 };
-  expect(cropOf(strip, BANNER)).toEqual({ x: 1488, y: 0, width: 1024, height: 320 });
+  const strip = { width: 4000, height: 512 };
+  expect(cropOf(strip, BANNER)).toEqual({ x: 1488, y: 0, width: 1024, height: 512 });
   expect(needsFrame(view, BANNER)).toBe(true);
-  expect(needsFrame({ width: 1024, height: 320 }, BANNER)).toBe(false);
+  expect(needsFrame({ width: 1024, height: 512 }, BANNER)).toBe(false);
   const near = zoomCrop(view, BANNER, cropOf(view, BANNER), 512);
-  expect(near).toEqual({ x: 256, y: 432, width: 512, height: 160 });
+  expect(near).toEqual({ x: 256, y: 384, width: 512, height: 256 });
 });

@@ -17,7 +17,7 @@ const id = useId();
 const EDGE = 32;
 const isWide = computed(() => picture.width > picture.height);
 const frame = computed(() => {
-  const width = isWide.value ? 440 : 200;
+  const width = isWide.value ? 400 : 200;
   return { width, height: Math.round((width * picture.height) / picture.width) };
 });
 const view = computed(() => ({

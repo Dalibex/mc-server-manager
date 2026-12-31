@@ -31,60 +31,65 @@ const names = computed(() => players.value?.names ?? []);
 </script>
 
 <template>
-  <li class="group relative flex flex-col overflow-hidden rounded-2xl bg-raised">
-    <ServerBanner :server="item.server" class="aspect-[16/5] max-h-52 w-full" />
-    <BannerButton
-      :name="item.server.name"
-      class="absolute top-2 right-2 z-10"
-      @click="emit('changeBanner')"
-    />
-    <div class="flex flex-1 flex-col gap-4 p-4">
-      <div class="flex flex-wrap items-center gap-3">
-        <ServerIcon :server="item.server" class="size-11" />
-        <div class="min-w-32 flex-1">
-          <h3 class="text-lg font-semibold">
-            <button type="button" class="whole-card" @click="emit('open')">
-              <span class="line-clamp-2">{{ item.server.name }}</span>
-            </button>
-          </h3>
-          <p class="text-sm text-muted">
-            <ServerStatus class="text-text" :status="item.state" />
-            {{ since }}
-          </p>
-        </div>
-        <ServerControls
-          v-if="item.state"
-          class="relative z-10"
+  <li class="group @container relative overflow-hidden rounded-2xl bg-raised">
+    <!-- In a wide card, the whole banner would be too high above the rest -->
+    <div class="flex h-full flex-col @2xl:flex-row">
+      <div class="relative aspect-[2/1] shrink-0 @2xl:w-[45%] @2xl:max-w-md">
+        <ServerBanner :server="item.server" class="absolute! inset-0" />
+        <BannerButton
           :name="item.server.name"
-          :state="item.state"
-          :names="names.join(', ')"
-          :busy="busy"
-          @start="emit('act', 'start')"
-          @stop="emit('act', 'stop')"
-          @restart="emit('act', 'restart')"
-          @kill="emit('act', 'kill')"
+          class="absolute top-2 left-2 z-10"
+          @click="emit('changeBanner')"
         />
       </div>
-      <p v-if="item.warning" class="text-sm text-warn">{{ item.warning }}</p>
-      <p v-if="item.note" class="text-sm wrap-anywhere text-muted">{{ item.note }}</p>
-      <div v-if="players" class="flex min-h-10 flex-wrap items-center gap-x-3 gap-y-2">
-        <div v-if="names.length" class="flex gap-1.5">
-          <PlayerFace
-            v-for="name in names.slice(0, MOST_FACES)"
-            :key="name"
-            :name="name"
-            :uuid="null"
-            is-small
+      <div class="flex min-w-0 flex-1 flex-col gap-4 p-4 @2xl:justify-center @2xl:p-6">
+        <div class="flex flex-wrap items-center gap-3">
+          <ServerIcon :server="item.server" class="size-11" />
+          <div class="min-w-32 flex-1">
+            <h3 class="text-lg font-semibold">
+              <button type="button" class="whole-card" @click="emit('open')">
+                <span class="line-clamp-2">{{ item.server.name }}</span>
+              </button>
+            </h3>
+            <p class="text-sm text-muted">
+              <ServerStatus class="text-text" :status="item.state" />
+              {{ since }}
+            </p>
+          </div>
+          <ServerControls
+            v-if="item.state"
+            class="relative z-10"
+            :name="item.server.name"
+            :state="item.state"
+            :names="names.join(', ')"
+            :busy="busy"
+            @start="emit('act', 'start')"
+            @stop="emit('act', 'stop')"
+            @restart="emit('act', 'restart')"
+            @kill="emit('act', 'kill')"
           />
         </div>
-        <p class="min-w-32 flex-1 text-sm">
-          <span :class="players.online ? 'font-medium' : 'text-muted'">
-            {{ players.online ? t("home.playing", players.online) : t("home.noPlayers") }}
-          </span>
-          <span v-if="names.length" class="line-clamp-1 wrap-anywhere text-muted" :title="names.join(', ')">
-            {{ names.join(", ") }}
-          </span>
-        </p>
+        <p v-if="item.warning" class="text-sm text-warn">{{ item.warning }}</p>
+        <p v-if="item.note" class="text-sm wrap-anywhere text-muted">{{ item.note }}</p>
+        <div v-if="players" class="flex min-h-10 flex-wrap items-center gap-x-3 gap-y-2">
+          <div v-if="names.length" class="flex gap-1.5">
+            <PlayerFace
+              v-for="name in names.slice(0, MOST_FACES)"
+              :key="name"
+              :name="name"
+              :uuid="null"
+              is-small
+            />
+          </div>
+          <p class="min-w-32 flex-1 text-sm">
+            <span :class="players.online ? 'font-medium' : 'text-muted'">
+              {{ players.online ? t("home.playing", players.online) : t("home.noPlayers") }}
+            </span>
+            <span v-if="names.length" class="line-clamp-1 wrap-anywhere text-muted" :title="names.join(', ')">
+              {{ names.join(", ") }}
+            </span>
+          </p>
+        </div>
       </div>
     </div>
   </li>

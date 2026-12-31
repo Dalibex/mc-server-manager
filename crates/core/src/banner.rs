@@ -7,9 +7,9 @@ use crate::{files, png};
 /// Next to the settings that the app keeps in the folder of the server.
 const FILE: &str = "gestor-banner.png";
 /// `BANNER` in `src/crop.ts` has the same one.
-const SIZE: (u32, u32) = (1024, 320);
+const SIZE: (u32, u32) = (1024, 512);
 /// More than all its pixels without compression.
-const LARGEST: u64 = 2 << 20;
+const LARGEST: u64 = 3 << 20;
 
 fn is_banner(bytes: &[u8]) -> bool {
     bytes.len() as u64 <= LARGEST && png::size(bytes) == Some(SIZE)
@@ -61,7 +61,7 @@ mod tests {
         // There is nothing to remove
         remove_server_banner(&server).unwrap();
 
-        let banner = picture(1024, 320);
+        let banner = picture(1024, 512);
         save_server_banner(&server, &banner).unwrap();
         assert_eq!(server_banner(&server).unwrap(), Some(banner));
         remove_server_banner(&server).unwrap();
@@ -72,7 +72,7 @@ mod tests {
     fn refuses_a_file_that_is_not_a_banner() {
         let server = tempfile::tempdir().unwrap();
         let server = server.path();
-        let good = picture(1024, 320);
+        let good = picture(1024, 512);
         save_server_banner(server, &good).unwrap();
         let too_heavy = [good.clone(), vec![0; LARGEST as usize]].concat();
         for bad in [&b"text"[..], &picture(60_000, 60_000), &too_heavy] {
@@ -91,7 +91,7 @@ mod tests {
     fn does_not_bring_back_a_deleted_server() {
         let folder = tempfile::tempdir().unwrap();
         let server = folder.path().join("deleted");
-        let error = save_server_banner(&server, &picture(1024, 320)).unwrap_err();
+        let error = save_server_banner(&server, &picture(1024, 512)).unwrap_err();
         assert_eq!(error.kind(), io::ErrorKind::NotFound);
         assert!(!server.exists());
     }

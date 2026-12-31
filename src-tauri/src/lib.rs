@@ -392,7 +392,7 @@ fn server_banner(known: State<'_, Known>, server: PathBuf) -> Result<Response, S
     Ok(Response::new(banner.unwrap_or_default()))
 }
 
-/// The interface makes the PNG file, of 1024 by 320, from the image that the user chooses.
+/// The interface makes the PNG file, of 1024 by 512, from the image that the user chooses.
 #[tauri::command(async)]
 fn save_server_banner(
     known: State<'_, Known>,

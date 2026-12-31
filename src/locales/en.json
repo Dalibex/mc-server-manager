@@ -686,7 +686,7 @@
     "change": "Change the banner",
     "changeOf": "Change the banner of {name}",
     "title": "Banner of {name}",
-    "text": "Only this app shows it, on the home page.",
+    "text": "Only this app shows it.",
     "remove": "Remove the banner",
     "none": "Without a banner of its own",
     "bestSize": "The best size is {width} × {height} pixels. You can choose the part of a larger one.",

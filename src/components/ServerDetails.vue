@@ -7,12 +7,15 @@ import { durationText, type Range } from "../usage";
 import { useOnlinePlayers } from "../useOnlinePlayers";
 import { useReasonText } from "../useReasonText";
 import { useWorldTimes } from "../useWorldTimes";
+import BannerButton from "./BannerButton.vue";
+import BannerDialog from "./BannerDialog.vue";
 import GameOptions from "./GameOptions.vue";
 import IconDialog from "./IconDialog.vue";
 import LaunchSettings from "./LaunchSettings.vue";
 import LoaderIcon from "./LoaderIcon.vue";
 import ServerAccess from "./ServerAccess.vue";
 import ServerBackups from "./ServerBackups.vue";
+import ServerBanner from "./ServerBanner.vue";
 import ServerConsole from "./ServerConsole.vue";
 import ServerControls from "./ServerControls.vue";
 import ServerFolder from "./ServerFolder.vue";
@@ -56,6 +59,7 @@ const TABS = ["summary", "console", "players", "access", "backups", "settings"] 
 const tab = shallowRef<(typeof TABS)[number]>("summary");
 const range = shallowRef<Range>(10);
 const isChoosingIcon = shallowRef(false);
+const isChoosingBanner = shallowRef(false);
 const tabTexts = computed(() => ({
   summary: t("tabs.summary"),
   console: t("tabs.console"),
@@ -113,57 +117,70 @@ const reasonText = computed(() => reasonOf(state));
 <template>
   <article class="flex min-h-full flex-col gap-5">
     <header class="grid grid-cols-[minmax(0,1fr)] gap-3">
-      <div class="flex flex-wrap items-start justify-between gap-3">
-        <div class="flex min-w-0 items-center gap-4">
-          <button
-            type="button"
-            class="group relative grid size-14 shrink-0 place-items-center rounded-xl bg-raised transition-colors hover:bg-line disabled:hover:bg-raised"
-            :disabled="server.data === null"
-            :aria-label="t('icon.change')"
-            :title="server.data === null ? undefined : t('icon.change')"
-            @click="isChoosingIcon = true"
-          >
-            <ServerIcon :server="server" class="size-10" :class="{ breathing: isChanging }" />
-            <span
-              v-if="server.data !== null"
-              class="absolute -right-1.5 -bottom-1.5 grid size-6 place-items-center rounded-full border-2 border-base bg-line text-muted transition-colors group-hover:text-text"
-              aria-hidden="true"
-            >
-              <svg viewBox="0 0 16 16" class="size-3">
-                <path
-                  d="M2.500 13.500 3.200 10.500 10.800 2.900 13.100 5.200 5.500 12.800Z"
-                  fill="none"
-                  stroke="currentColor"
-                  stroke-width="1.800"
-                  stroke-linejoin="round"
-                />
-              </svg>
-            </span>
-          </button>
-          <div class="min-w-0">
-            <h2 class="text-2xl font-semibold wrap-anywhere">{{ server.name }}</h2>
-            <p class="text-muted">
-              <ServerStatus role="status" class="font-medium text-text" :status="state" />
-              <template v-if="port"> · {{ t("port", { port }) }}</template>
-            </p>
-            <p v-if="times?.closed" class="text-sm text-muted">
-              {{ t("times.closed", { date: d(times.closed, "long") }) }}
-            </p>
+      <!-- A narrow window needs the room for the name and the buttons -->
+      <div class="group @container overflow-hidden rounded-2xl bg-raised">
+        <div class="flex">
+          <div class="relative hidden min-h-32 w-64 shrink-0 @xl:block @4xl:min-h-40 @4xl:w-80">
+            <ServerBanner :server="server" class="absolute! inset-0" />
+            <BannerButton
+              :name="server.name"
+              class="absolute top-2 left-2"
+              @click="isChoosingBanner = true"
+            />
+          </div>
+          <div class="flex min-w-0 flex-1 flex-wrap items-center justify-between gap-3 p-4">
+            <div class="flex min-w-0 items-center gap-4">
+              <button
+                type="button"
+                class="group/icon relative grid size-14 shrink-0 place-items-center rounded-xl bg-line transition-colors not-disabled:hover:bg-line/70"
+                :disabled="server.data === null"
+                :aria-label="t('icon.change')"
+                :title="server.data === null ? undefined : t('icon.change')"
+                @click="isChoosingIcon = true"
+              >
+                <ServerIcon :server="server" class="size-10" :class="{ breathing: isChanging }" />
+                <span
+                  v-if="server.data !== null"
+                  class="absolute -right-1.5 -bottom-1.5 grid size-6 place-items-center rounded-full border-2 border-raised bg-line text-muted transition-colors group-hover/icon:text-text"
+                  aria-hidden="true"
+                >
+                  <svg viewBox="0 0 16 16" class="size-3">
+                    <path
+                      d="M2.500 13.500 3.200 10.500 10.800 2.900 13.100 5.200 5.500 12.800Z"
+                      fill="none"
+                      stroke="currentColor"
+                      stroke-width="1.800"
+                      stroke-linejoin="round"
+                    />
+                  </svg>
+                </span>
+              </button>
+              <div class="min-w-0">
+                <h2 class="text-2xl font-semibold wrap-anywhere">{{ server.name }}</h2>
+                <p class="text-muted">
+                  <ServerStatus role="status" class="font-medium text-text" :status="state" />
+                  <template v-if="port"> · {{ t("port", { port }) }}</template>
+                </p>
+                <p v-if="times?.closed" class="text-sm text-muted">
+                  {{ t("times.closed", { date: d(times.closed, "long") }) }}
+                </p>
+              </div>
+            </div>
+            <ServerControls
+              v-if="state"
+              ref="controls"
+              :key="server.path"
+              :name="server.name"
+              :state="state"
+              :names="onlineNames"
+              :busy="busy || waitingFor !== null"
+              @start="emit('start')"
+              @stop="emit('stop')"
+              @restart="emit('restart')"
+              @kill="emit('kill')"
+            />
           </div>
         </div>
-        <ServerControls
-          v-if="state"
-          ref="controls"
-          :key="server.path"
-          :name="server.name"
-          :state="state"
-          :names="onlineNames"
-          :busy="busy || waitingFor !== null"
-          @start="emit('start')"
-          @stop="emit('stop')"
-          @restart="emit('restart')"
-          @kill="emit('kill')"
-        />
       </div>
       <div class="busy-track" :class="{ 'is-busy': isChanging }" aria-hidden="true" />
       <p v-if="waitingFor" role="status" class="flex flex-wrap items-center gap-3 text-muted">
@@ -197,6 +214,12 @@ const reasonText = computed(() => reasonOf(state));
       :server="server"
       :is-on="state !== undefined && !looksClosed(state)"
       @close="isChoosingIcon = false"
+    />
+    <BannerDialog
+      v-if="isChoosingBanner"
+      :key="`banner-${server.path}`"
+      :server="server"
+      @close="isChoosingBanner = false"
     />
     <ServerWork v-if="state" :key="`work-${server.path}`" :state="state" @dismiss="emit('dismiss')" />
     <TabList :id="id" v-model="tab" :names="TABS" :texts="tabTexts" :label="t('tabs.label')" />
