@@ -37,6 +37,10 @@ This file lists the changes that a user of the app can notice. It follows [Keep 
 - After the window had closed several times, one press in the menu of the icon ran several times.
 - The app could close before you could read that a backup had failed.
 - The arrow of the lists was too near the border.
+- A server folder from another person could close the app, fill the memory, change a file outside that folder or connect to another computer, only because the app listed it or saved something in it.
+- A damaged file with the settings of the app stopped every new choice of a folder. The app now keeps that file as `settings.json.old` and goes on with its usual settings.
+- The app reads `server.properties` as the game does: old files with accents, an option that appears twice, and options written with `:` or a space.
+- The app asked for the EULA again if its file said `eula=TRUE`.
 - The icons of the app for Vanilla, Forge, NeoForge, Paper and the gray one were small and in a corner when you gave them to a server. Choose the icon again to correct it.
 
 ## [0.1.0] - 2026-12-30

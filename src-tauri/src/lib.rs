@@ -53,14 +53,8 @@ fn load_settings(app: AppHandle) -> Result<Settings, String> {
     json_file::load(&settings_file(&app)?).map_err(explain)
 }
 
-/// Two commands can change the file at once, and each one keeps what the other wrote.
 fn change_settings(app: &AppHandle, change: impl FnOnce(&mut Settings)) -> Result<(), String> {
-    static WRITING: Mutex<()> = Mutex::new(());
-    let _writing = WRITING.lock().unwrap_or_else(PoisonError::into_inner);
-    let file = settings_file(app)?;
-    let mut settings: Settings = json_file::load(&file).map_err(explain)?;
-    change(&mut settings);
-    json_file::save(&file, &settings).map_err(explain)
+    settings::change(&settings_file(app)?, change).map_err(explain)
 }
 
 /// The title bar and the color behind the page. The page follows them for the theme of the system.
