@@ -217,6 +217,8 @@
     "deleteTitle": "¿Borrar esta copia?",
     "deleteText": "La copia del {date} se borra para siempre.",
     "stopToRestore": "Apaga el server para restaurar una copia.",
+    "openDockerToRestore": "Abre Docker para restaurar una copia. Así la app sabe que el server no va a arrancar a la vez.",
+    "keepDockerClosed": "Docker está cerrado. No lo abras hasta que termine la copia: el server podría arrancar solo, y la app descartaría la copia.",
     "notNow": "Espera a que el server esté encendido o apagado del todo.",
     "noCommands": "La app no puede pedirle que guarde, porque se abrió fuera y no tiene RCON. Apágalo para hacer la copia.",
     "unreachable": "El mundo de este server está en un volumen de Docker, y la app no puede leerlo.",
@@ -232,7 +234,8 @@
       "diskFull": "No queda espacio en el disco.",
       "other": "Ha fallado",
       "worldInUse": "Otro server con el mismo mundo está encendido",
-      "dockerClosed": "Docker está cerrado, y sin él la app no sabe si el server está apagado. Ábrelo y vuelve a intentarlo."
+      "dockerClosed": "Docker está cerrado, y sin él la app no sabe si el server está apagado. Ábrelo y vuelve a intentarlo.",
+      "worldChanged": "Docker se ha abierto o el mundo ha cambiado a mitad de la copia, así que la app la ha descartado. Vuelve a hacerla."
     },
     "otherProgram": "Este server también tiene copias de otro programa. Si ese programa las hace solo, no actives las de la app: dos copias a la vez pueden estropearse."
   },

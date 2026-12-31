@@ -1,12 +1,12 @@
 //! Backups of the world of a server, in `.zip` files.
 
 use std::{
-    collections::BTreeSet,
+    collections::{BTreeMap, BTreeSet},
     fs::{self, File},
     io::{self, BufReader, BufWriter, Read, Write},
     path::{Path, PathBuf},
     thread,
-    time::{Duration, UNIX_EPOCH},
+    time::{Duration, SystemTime, UNIX_EPOCH},
 };
 
 use serde::Serialize;
@@ -129,6 +129,35 @@ pub fn create(
 fn verify(file: &Path, world: &str) -> io::Result<()> {
     let world = world_name(world)?;
     check(&mut open(file)?, file, &world, &mut |_| {})
+}
+
+/// The size and the date of each file of a world. Two equal ones mean that nobody wrote in it.
+#[derive(Debug, PartialEq, Eq)]
+pub struct Snapshot(BTreeMap<PathBuf, (u64, SystemTime)>);
+
+impl Snapshot {
+    /// It also looks at `session.lock`, which the game writes when it opens the world.
+    pub fn of(data: &Path, world: &str) -> io::Result<Self> {
+        fn add(path: PathBuf, files: &mut BTreeMap<PathBuf, (u64, SystemTime)>) -> io::Result<()> {
+            let Some(metadata) = if_exists(fs::symlink_metadata(&path)).map_err(at(&path))? else {
+                return Ok(());
+            };
+            if metadata.is_dir() {
+                for entry in fs::read_dir(&path).map_err(at(&path))? {
+                    add(entry.map_err(at(&path))?.path(), files)?;
+                }
+            } else {
+                let modified = metadata.modified().map_err(at(&path))?;
+                files.insert(path, (metadata.len(), modified));
+            }
+            Ok(())
+        }
+        let mut files = BTreeMap::new();
+        for name in world_folders(&world_name(world)?) {
+            add(data.join(name), &mut files)?;
+        }
+        Ok(Self(files))
+    }
 }
 
 /// The `.zip` files of a folder, with the newest one first. It does not check their contents.

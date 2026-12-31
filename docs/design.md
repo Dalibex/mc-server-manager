@@ -122,6 +122,7 @@ The log hides the two lines that the game writes for each RCON connection from t
 
 - **One method for all servers.** Backups are `.zip` files in the `backups` folder of the server. The app reads each one again in full before it reports success. It does not use the system `tar` command: on Windows, `tar.exe` 3.8.9 crashed on files that some mods create.
 - **The server saves before the copy.** The app sends `save-off` and `save-all flush`, copies, and sends `save-on`, also after an error. If `save-on` fails, the app says so. Without commands, such as in a server from outside the app without RCON, a backup needs a stopped server.
+- **With Docker closed, a backup is possible and a restore is not.** The container can start by itself when Docker opens. The app looks again after the copy, and discards the backup if Docker is open or a file of the world has changed. A restore replaces the world, so there a container that starts would do more harm.
 - **What is inside.** The three dimensions of the world, `config`, `defaultconfigs`, `datapacks`, `server.properties` and the lists of players. A restore replaces only the world.
 - **A restore first saves the current world** in another backup. It extracts the new world next to the old one and then moves the folders, so a failure or a power cut does not leave a server without a world.
 - **Automatic backups count minutes with players.** They need the app, with its window or next to the clock. The app deletes only its own automatic backups.

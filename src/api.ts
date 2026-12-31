@@ -59,7 +59,7 @@ export type ServerState = Status & {
 export type WorkKind = "backup" | "automaticBackup" | "restore";
 
 export type WorkError =
-  | { code: "diskFull" | "dockerClosed" }
+  | { code: "diskFull" | "dockerClosed" | "worldChanged" }
   | { code: "cannotSave" | "savingIsOff" | "worldInUse" | "other"; detail: string };
 
 export const isWorkError = (value: unknown): value is WorkError =>

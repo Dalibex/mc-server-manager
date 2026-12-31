@@ -216,6 +216,8 @@
     "deleteOne": "Delete the backup of {date}",
     "deleteTitle": "Delete this backup?",
     "deleteText": "The backup of {date} is deleted forever.",
+    "openDockerToRestore": "Open Docker to restore a backup. The app then knows that the server does not start at the same time.",
+    "keepDockerClosed": "Docker is closed. Do not open it until the backup ends: the server could start by itself, and the app would discard the backup.",
     "stopToRestore": "Stop the server to restore a backup.",
     "notNow": "Wait until the server is fully running or stopped.",
     "noCommands": "The app cannot ask it to save, because it was opened outside and has no RCON. Stop it to back it up.",
@@ -232,7 +234,8 @@
       "diskFull": "The disk is full.",
       "other": "It failed",
       "worldInUse": "Another server with the same world is running",
-      "dockerClosed": "Docker is closed, and without it the app does not know whether the server is stopped. Open it and try again."
+      "dockerClosed": "Docker is closed, and without it the app does not know whether the server is stopped. Open it and try again.",
+      "worldChanged": "Docker opened or the world changed in the middle of the backup, so the app discarded it. Make it again."
     },
     "otherProgram": "This server also has backups of another program. If that program creates them by itself, keep the ones of the app off: two backups at once can spoil each other."
   },
