@@ -1,10 +1,11 @@
 <script setup lang="ts">
-import { computed, onMounted, shallowRef, useId, watch } from "vue";
+import { computed, onMounted, shallowRef, watch } from "vue";
 import { useI18n } from "vue-i18n";
 import * as api from "../api";
 import { useWorkErrorText } from "../errors";
 import { useGigabytes } from "../gigabytes";
 import AppDialog from "./AppDialog.vue";
+import NumberChoice from "./NumberChoice.vue";
 
 const { server, state } = defineProps<{
   server: api.Server;
@@ -14,11 +15,18 @@ const emit = defineEmits<{ changed: [] }>();
 const { t, d } = useI18n();
 const workErrorText = useWorkErrorText();
 const gigabytes = useGigabytes();
-const id = useId();
 
 /** Minutes with players between two automatic backups. */
 const PERIODS = [30, 60, 120, 240];
 const KEPT = [5, 10, 20, 40];
+/** A backup that fails waits five minutes, so a shorter period would never rest. */
+const PERIOD_LIMITS = { min: 5, max: 24 * 60 };
+const KEPT_LIMITS = { min: 1, max: 200 };
+const periods = computed(() => [
+  { value: 0, text: t("backups.never") },
+  ...PERIODS.map((minutes) => ({ value: minutes, text: t("backups.minutes", { minutes }) })),
+]);
+const kept = KEPT.map((number) => ({ value: number, text: String(number) }));
 
 const backups = shallowRef<api.Backup[] | null>(null);
 const settings = shallowRef<api.LaunchSettings | null>(null);
@@ -47,6 +55,12 @@ const hasOtherProgram = computed(() =>
   (backups.value ?? []).some(({ fileName }) => !fileName.startsWith("mcsm-")),
 );
 const total = computed(() => (backups.value ?? []).reduce((sum, backup) => sum + backup.size, 0));
+
+/** What the automatic backups will need, if they are like the newest backup of the app. */
+const needed = computed(() => {
+  const newest = (backups.value ?? []).find(({ fileName }) => fileName.startsWith("mcsm-"));
+  return newest && settings.value ? newest.size * settings.value.backups.keep : null;
+});
 
 const date = (backup: api.Backup) => d(new Date(backup.modified * 1000), "long");
 const size = (bytes: number) => gigabytes(bytes / 1024 ** 2);
@@ -103,8 +117,6 @@ function confirm() {
   });
 }
 
-const valueOf = (event: Event) => Number((event.target as HTMLSelectElement).value);
-
 onMounted(load);
 // A backup that ends changes the list
 watch(
@@ -134,32 +146,28 @@ watch(
       <div v-if="settings" class="grid gap-3 rounded-xl bg-raised p-4">
         <h3 class="font-medium">{{ t("backups.automatic") }}</h3>
         <div class="flex flex-wrap gap-4">
-          <div class="grid gap-1">
-            <label :for="`${id}-period`" class="text-sm text-muted">{{ t("backups.period") }}</label>
-            <select
-              :id="`${id}-period`"
-              class="field"
-              :value="settings.backups.everyMinutes ?? 0"
-              @change="saveSchedule({ everyMinutes: valueOf($event) || null })"
-            >
-              <option :value="0">{{ t("backups.never") }}</option>
-              <option v-for="minutes in PERIODS" :key="minutes" :value="minutes">
-                {{ t("backups.minutes", { minutes }) }}
-              </option>
-            </select>
-          </div>
-          <div v-if="settings.backups.everyMinutes" class="grid gap-1">
-            <label :for="`${id}-keep`" class="text-sm text-muted">{{ t("backups.keep") }}</label>
-            <select
-              :id="`${id}-keep`"
-              class="field"
-              :value="settings.backups.keep"
-              @change="saveSchedule({ keep: valueOf($event) })"
-            >
-              <option v-for="number in KEPT" :key="number" :value="number">{{ number }}</option>
-            </select>
-          </div>
+          <NumberChoice
+            :value="settings.backups.everyMinutes ?? 0"
+            :usual="periods"
+            v-bind="PERIOD_LIMITS"
+            :label="t('backups.period')"
+            :custom="t('backups.customPeriod')"
+            :unit="t('backups.minutesOfPlay')"
+            @change="saveSchedule({ everyMinutes: $event || null })"
+          />
+          <NumberChoice
+            :value="settings.backups.keep"
+            :usual="kept"
+            v-bind="KEPT_LIMITS"
+            :label="t('backups.keep')"
+            :custom="t('backups.customNumber')"
+            :unit="t('backups.copies')"
+            @change="saveSchedule({ keep: $event })"
+          />
         </div>
+        <p v-if="settings.backups.everyMinutes && needed" class="text-sm">
+          {{ t("backups.needed", { size: size(needed) }, settings.backups.keep) }}
+        </p>
         <p class="text-sm text-muted">{{ t("backups.automaticText") }}</p>
         <p v-if="hasOtherProgram" class="text-sm text-warn">{{ t("backups.otherProgram") }}</p>
       </div>

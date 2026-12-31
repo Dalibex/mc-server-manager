@@ -8,6 +8,7 @@ This file lists the changes that a user of the app can notice. It follows [Keep 
 
 - Button in the summary of a server that opens its folder.
 - The log of the console shows what your commands write in green, and a filter shows only those lines.
+- Any frequency and number of automatic backups, with the space that they will take.
 
 ### Changed
 
