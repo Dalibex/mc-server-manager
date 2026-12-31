@@ -30,7 +30,11 @@ This file lists the changes that a user of the app can notice. It follows [Keep 
 ### Fixed
 
 - A backup could look good although the game wrote the world during the copy: after `save-all` or `save-on` in the console, or if another program opened the server. The app now discards it.
+- A restore of a world without `level.dat`, such as after a power cut, deleted it without a backup.
 - A restore does not begin to replace the world if another program has opened the server in the meantime.
+- With a wrong clock, an automatic backup could disappear right after the app made it.
+- After the window had closed several times, one press in the menu of the icon ran several times.
+- The app could close before you could read that a backup had failed.
 - The arrow of the lists was too near the border.
 - The icons of the app for Vanilla, Forge, NeoForge, Paper and the gray one were small and in a corner when you gave them to a server. Choose the icon again to correct it.
 
