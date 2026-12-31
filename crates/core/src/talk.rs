@@ -114,6 +114,9 @@ impl Talk {
             if log.has_message_since(first, &FAILED) {
                 return Err(failed());
             }
+            if log.is_closed || log.has_message_since(first, &CLOSING) {
+                return Err(io::ErrorKind::BrokenPipe.into());
+            }
             drop(log);
             thread::sleep(Duration::from_millis(100));
         }
@@ -219,7 +222,7 @@ impl Talk {
             if log.has_message_since(first, &OFF) {
                 break;
             }
-            if log.has_message_since(first, &CLOSING) {
+            if log.is_closed || log.has_message_since(first, &CLOSING) {
                 return Err(io::ErrorKind::BrokenPipe.into());
             }
             drop(log);

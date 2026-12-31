@@ -735,9 +735,10 @@ pub(crate) mod tests {
         }
     }
 
-    /// Waits for a program that needs time on a busy computer.
+    /// Waits for a program that needs time on a busy computer. With all the tests at once, Windows
+    /// needs some seconds only to open the first one.
     pub(crate) fn until(mut done: impl FnMut() -> bool) {
-        for _ in 0..50 {
+        for _ in 0..200 {
             if done() {
                 return;
             }

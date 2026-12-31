@@ -389,8 +389,14 @@ export const takeWantedStart = () => invoke<string | null>("take_wanted_start");
 /** The same, when the window was already open. */
 export const onStartWanted = (look: () => void) => listen("start-wanted", look);
 
-/** Whether the page has something that is not in the core. Then, closing the window only hides it. */
-export const keepPage = (isNeeded: boolean) => invoke<void>("keep_page", { isNeeded });
+/** Whether the page has something that is not in the core. Then, closing the window only hides it.
+ * While it works, the app does not end either. */
+export const keepPage = (isNeeded: boolean, isWorking: boolean) =>
+  invoke<void>("keep_page", { isNeeded, isWorking });
+/** The app wants to know that the page works before it hides the window. */
+export const onPageCheck = (answer: () => void) => listen("page-check", answer);
+/** Opens the hidden window, because the page has something to say. */
+export const showWindow = () => invoke<void>("show_window");
 
 /** What ends when the app closes: servers, or only the automatic backups of others. With `tray`,
  * nothing ends, but the user does not know yet where the app goes. */

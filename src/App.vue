@@ -15,6 +15,7 @@ import { loadIcons } from "./serverIcons";
 import { hasDrafts } from "./useGameOptions";
 import { useStart } from "./useStart";
 import { useStates } from "./useStates";
+import { isWindowVisible } from "./windowVisible";
 
 const { t } = useI18n();
 const errorText = useErrorText();
@@ -29,9 +30,16 @@ const starting = useStart({ servers, states, refresh: refreshStates });
 const { blocked, busy, waiting, failure } = starting;
 watchEffect(() => (isWaiting.value = waiting.value.size > 0));
 // The window can close while the page has something that is not in the core
+const isWorking = computed(() => isWaiting.value || busy.value);
+const problem = computed(() => blocked.value ?? failure.value);
 watch(
-  () => isWaiting.value || busy.value || hasDrafts.value,
-  (isNeeded) => void api.keepPage(isNeeded).catch(() => undefined),
+  [isWorking, hasDrafts, problem],
+  async () => {
+    // The window must be open before the app knows that the page has ended
+    if (problem.value && !(await isWindowVisible())) await api.showWindow();
+    const isNeeded = isWorking.value || hasDrafts.value || problem.value !== null;
+    await api.keepPage(isNeeded, isWorking.value);
+  },
   { immediate: true },
 );
 const selectedPath = ref<string | null>(null);
@@ -102,8 +110,11 @@ async function startWanted() {
   selectedPath.value = server.path;
   void starting.start(server);
 }
-const listening = api.onStartWanted(() => void startWanted());
-onUnmounted(async () => (await listening)());
+const listening = [
+  api.onStartWanted(() => void startWanted()),
+  api.onPageCheck(() => void api.closingQuestionIsOpen()),
+];
+onUnmounted(async () => (await Promise.all(listening)).forEach((stop) => stop()));
 
 onMounted(() =>
   run(async () => {

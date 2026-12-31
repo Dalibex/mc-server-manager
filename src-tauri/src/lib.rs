@@ -568,6 +568,7 @@ pub fn run() {
             background::closing_question_is_open,
             background::take_wanted_start,
             background::keep_page,
+            background::show_window,
             background::set_tray_texts
         ])
         .setup(|app| {
@@ -606,7 +607,8 @@ pub fn run() {
             RunEvent::ExitRequested {
                 api, code: None, ..
             } if app.state::<Background>().is_active()
-                || app.state::<Manager>().needs_app().is_some() =>
+                || app.state::<Manager>().needs_app().is_some()
+                || app.state::<Manager>().has_work() =>
             {
                 api.prevent_exit();
             }

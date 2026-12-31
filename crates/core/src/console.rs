@@ -36,6 +36,8 @@ pub struct Log {
     first: u64,
     /// The server said that its remote console is open. That line can be gone after a while.
     pub has_opened_rcon: bool,
+    /// The process has ended, so nobody writes here any more.
+    pub is_closed: bool,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
@@ -61,6 +63,7 @@ impl Default for Log {
             lines: VecDeque::new(),
             first: 0,
             has_opened_rcon: false,
+            is_closed: false,
         }
     }
 }

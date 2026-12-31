@@ -8,7 +8,7 @@ use std::{
         atomic::{AtomicBool, AtomicUsize, Ordering},
     },
     thread,
-    time::Duration,
+    time::{Duration, Instant},
 };
 
 use mcsm_core::{Closing, Manager as Servers, NeedsApp, StartRequest, Status};
@@ -47,6 +47,8 @@ pub struct Background {
     /// The page has something that is not in the core, such as changes without saving or a server
     /// that has to start later. Then the window only hides.
     page_is_needed: AtomicBool,
+    /// A server closes to start again, and only the page knows it. The app must not end before.
+    page_is_working: AtomicBool,
     /// It grows with each icon, because a slow look at the servers can end when there is a new one.
     icons: AtomicUsize,
 }
@@ -104,6 +106,13 @@ pub fn ask_before_closing(window: Window) {
         if let Some(reason) = servers.needs_app() {
             return ask(&window, Question::Servers(reason));
         }
+        // A container is about to start again. The app ends after that, from the hidden icons.
+        let background = window.state::<Background>();
+        if background.page_is_working.load(Ordering::SeqCst)
+            && go_to_background(app, false, Page::Works).is_ok()
+        {
+            return;
+        }
         // Docker can still be saving a world, so the app ends after that
         let _ = window.hide();
         servers.close_children();
@@ -114,14 +123,26 @@ pub fn ask_before_closing(window: Window) {
 /// Asks in the page. If the page has failed, nobody can answer, and then the app goes to the hidden
 /// icons: the servers stay open, and nothing is lost.
 fn ask(window: &Window, question: Question) {
-    const PATIENCE: Duration = Duration::from_secs(3);
-    let background = window.state::<Background>();
-    let this = background.questions.fetch_add(1, Ordering::SeqCst) + 1;
-    let _ = window.emit("ask-before-closing", question);
-    thread::sleep(PATIENCE);
-    if background.noticed.load(Ordering::SeqCst) < this {
-        let _ = go_to_background(window.app_handle(), false, Page::HasFailed);
+    let app = window.app_handle();
+    if !page_answers(app, "ask-before-closing", Some(question)) {
+        let _ = go_to_background(app, false, Page::HasFailed);
     }
+}
+
+/// Sends an event, and returns whether the page has noticed it.
+fn page_answers(app: &AppHandle, event: &str, question: Option<Question>) -> bool {
+    const PATIENCE: Duration = Duration::from_secs(3);
+    let background = app.state::<Background>();
+    let this = background.questions.fetch_add(1, Ordering::SeqCst) + 1;
+    let _ = app.emit(event, question);
+    let start = Instant::now();
+    while start.elapsed() < PATIENCE {
+        if background.noticed.load(Ordering::SeqCst) >= this {
+            return true;
+        }
+        thread::sleep(Duration::from_millis(50));
+    }
+    false
 }
 
 #[tauri::command]
@@ -176,9 +197,17 @@ pub fn keep_in_background(app: AppHandle, stays: bool) -> Result<(), String> {
 
 /// The page says whether the window can close without losing something.
 #[tauri::command(async)]
-pub fn keep_page(app: AppHandle, background: State<'_, Background>, is_needed: bool) {
+pub fn keep_page(
+    app: AppHandle,
+    background: State<'_, Background>,
+    is_needed: bool,
+    is_working: bool,
+) {
     let _opening = background.opening.lock();
     background.page_is_needed.store(is_needed, Ordering::SeqCst);
+    background
+        .page_is_working
+        .store(is_working, Ordering::SeqCst);
     if !is_needed && background.is_active() {
         // It has ended while nobody could see it
         close_windows(&app);
@@ -210,12 +239,17 @@ fn go_to_background(app: &AppHandle, stays: bool, page: Page) -> Result<(), Stri
         return Err(error.to_string());
     }
     background.stays.store(stays, Ordering::SeqCst);
-    if page == Page::Works && background.page_is_needed.load(Ordering::SeqCst) {
+    // A page that does not answer would come back in the same state
+    if page == Page::Works
+        && background.page_is_needed.load(Ordering::SeqCst)
+        && page_answers(app, "page-check", None)
+    {
         for window in app.webview_windows().into_values() {
             window.hide().map_err(|e| e.to_string())?;
         }
     } else {
         background.page_is_needed.store(false, Ordering::SeqCst);
+        background.page_is_working.store(false, Ordering::SeqCst);
         close_windows(app);
     }
     if stays {
@@ -227,9 +261,15 @@ fn go_to_background(app: &AppHandle, stays: bool, page: Page) -> Result<(), Stri
         // The user can open the window, change the option and close it again in the meantime
         let wants_to_close = || {
             let background = app.state::<Background>();
+            background.is_active()
+                && !background.stays.load(Ordering::SeqCst)
+                && !background.page_is_working.load(Ordering::SeqCst)
+        };
+        let is_in_background = || {
+            let background = app.state::<Background>();
             background.is_active() && !background.stays.load(Ordering::SeqCst)
         };
-        while wants_to_close() {
+        while is_in_background() {
             if app.state::<Servers>().close_if_empty(wants_to_close) {
                 return app.exit(0);
             }
@@ -481,7 +521,13 @@ pub fn take_wanted_start(background: State<'_, Background>) -> Option<PathBuf> {
 pub fn open_window(app: &AppHandle) {
     let app = app.clone();
     // On Windows, creating a window inside an event blocks the app
-    thread::spawn(move || {
+    thread::spawn(move || show_window(app));
+}
+
+/// The page has a question or an error, and nobody can see it. It returns when the window is open.
+#[tauri::command(async)]
+pub fn show_window(app: AppHandle) {
+    {
         let background = app.state::<Background>();
         let servers = app.state::<Servers>();
         let _opening = background.opening.lock();
@@ -510,5 +556,5 @@ pub fn open_window(app: &AppHandle) {
             // Without a window, the icon is the only way back
             background.is_active.store(true, Ordering::SeqCst);
         }
-    });
+    }
 }

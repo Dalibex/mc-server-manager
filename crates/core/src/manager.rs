@@ -824,7 +824,8 @@ impl Manager {
         }
         let states = self.check_with(&mut lock(&self.monitor), &servers);
         for ((server, (every, has_marker)), state) in servers.iter().zip(schedules).zip(states) {
-            if state.work.is_some() {
+            // It tries again in a minute
+            if state.work.is_some() || lock(&self.servers).is_saving(&server.path) {
                 continue;
             }
             if has_marker {
@@ -1041,6 +1042,11 @@ impl Manager {
         known.needs_app()
     }
 
+    /// Whether a backup or a restore goes on.
+    pub fn has_work(&self) -> bool {
+        !lock(&self.servers).work.is_empty()
+    }
+
     /// Asks an open server to write its world to the disk, and returns when it is there.
     pub fn save_world(&self, server: &Server) -> Result<(), WorkError> {
         let reason = "the app cannot send commands to this server";
@@ -1179,6 +1185,7 @@ impl Servers {
                 child.wait_for_lines();
                 self.failures.insert(path.clone(), child.last_lines());
             }
+            console::lock(&child.log).is_closed = true;
             self.old_logs.insert(path, child.log);
         }
 
@@ -2488,6 +2495,38 @@ mod tests {
         fs::remove_file(&hold).unwrap();
         until(|| world.first(&manager).result.is_some());
         assert_eq!(world.first(&manager).result.unwrap().error, None);
+    }
+
+    #[test]
+    fn a_save_does_not_wait_for_a_server_that_has_died() {
+        let world = World::new();
+        let server = &world.servers[0];
+        write_world(server, "world");
+        let manager = Manager::default();
+        world.spawn(&manager, world.port);
+        let answers = Answers::on(&world.listener);
+        until(|| world.first(&manager).status == Status::Running);
+        fs::write(server.path.join("hold"), "").unwrap();
+        thread::scope(|scope| {
+            let saving = scope.spawn(|| manager.save_world(server));
+            until(|| lock(&manager.servers).is_saving(&server.path));
+            let mut known = lock(&manager.servers);
+            known
+                .children
+                .get_mut(&server.path)
+                .unwrap()
+                .process
+                .kill()
+                .unwrap();
+            drop(known);
+            until(|| manager.needs_app().is_none());
+            let error = saving.join().unwrap();
+            assert!(matches!(error, Err(WorkError::CannotSave(_))));
+        });
+        drop(answers);
+        until(|| matches!(world.first(&manager).status, Status::Stopped(_)));
+        assert_eq!(manager.back_up(server, false), Ok(()));
+        until(|| world.first(&manager).result.is_some());
     }
 
     #[test]
