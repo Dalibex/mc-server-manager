@@ -2,16 +2,17 @@
 import { computed, onBeforeUnmount, onMounted, shallowRef, useId, useTemplateRef } from "vue";
 import { useI18n } from "vue-i18n";
 import { gameView, type Server } from "../api";
+import { BANNER_COLORS, type BannerColor } from "../bannerColors";
 import { BANNER, cropOf, type Crop } from "../crop";
 import { useErrorText } from "../errors";
 import { loadViews, viewImage } from "../gameViews";
-import { pictureFromCrop } from "../picture";
+import { pictureFromCrop, pictureOfColor } from "../picture";
 import { bannerOf, changeBanner, hasOwnBanner, usualBannerOf } from "../serverBanners";
 import AppDialog from "./AppDialog.vue";
 import ImageFrame from "./ImageFrame.vue";
 
-/** The user chooses an image or a landscape of the game, and the part of it that they want. Nothing
- * changes until they save. */
+/** The user chooses a color, or an image or a landscape of the game and the part of it that they want.
+ * Nothing changes until they save. */
 const { server } = defineProps<{ server: Server }>();
 const emit = defineEmits<{ close: [] }>();
 const { t } = useI18n();
@@ -21,6 +22,8 @@ const id = useId();
 type Choice =
   | { kind: "same" }
   | { kind: "none" }
+  /** Without a color, it is the gray of the theme. */
+  | { kind: "color"; color: BannerColor | null }
   | { kind: "new"; image: ImageBitmap; crop: Crop; name: string; view: string | null };
 const choice = shallowRef<Choice>({ kind: "same" });
 function setChoice(next: Choice) {
@@ -34,14 +37,21 @@ function setChoice(next: Choice) {
 const shown = computed(() =>
   choice.value.kind === "none" ? usualBannerOf(server) : bannerOf(server),
 );
+const colorName = (color: BannerColor | null) => t(`banner.colors.${color ?? "none"}`);
 /** The preview is a drawing, so this says the same for people who cannot see it. */
 const said = computed(() => {
   if (choice.value.kind === "new") return t("icon.chosen", { name: choice.value.name });
+  if (choice.value.kind === "color") {
+    return t("icon.chosen", { name: colorName(choice.value.color) });
+  }
   return choice.value.kind === "none" ? t("banner.none") : "";
 });
 const canRemove = computed(() =>
-  choice.value.kind === "same" ? hasOwnBanner(server) : choice.value.kind === "new",
+  choice.value.kind === "same" ? hasOwnBanner(server) : choice.value.kind !== "none",
 );
+
+/** First the one with nothing. */
+const COLORS = [null, ...(Object.keys(BANNER_COLORS) as BannerColor[])];
 
 const error = shallowRef<string | null>(null);
 const isSaving = shallowRef(false);
@@ -80,6 +90,14 @@ function chooseFile(event: Event) {
   if (file) void open(file.name, async () => file, null);
 }
 
+function chooseColor(color: BannerColor | null) {
+  if (isSaving.value) return;
+  turn++;
+  isOpening.value = false;
+  error.value = null;
+  setChoice({ kind: "color", color });
+}
+
 function reframe(crop: Crop) {
   if (choice.value.kind === "new" && !isSaving.value) setChoice({ ...choice.value, crop });
 }
@@ -94,16 +112,19 @@ function remove() {
   fileInput.value?.focus();
 }
 
+/** The PNG file of a choice, or null for the usual banner. */
+async function pictureFor(chosen: Exclude<Choice, { kind: "same" }>) {
+  if (chosen.kind === "none") return null;
+  if (chosen.kind === "new") return pictureFromCrop(chosen.image, BANNER, chosen.crop);
+  return pictureOfColor(BANNER, chosen.color && BANNER_COLORS[chosen.color]);
+}
+
 async function save() {
   if (choice.value.kind === "same") return emit("close");
   isSaving.value = true;
   error.value = null;
   try {
-    const { value } = choice;
-    await changeBanner(
-      server,
-      value.kind === "new" ? await pictureFromCrop(value.image, BANNER, value.crop) : null,
-    );
+    await changeBanner(server, await pictureFor(choice.value));
     emit("close");
   } catch (reason) {
     error.value = errorText(reason);
@@ -134,12 +155,17 @@ onMounted(async () => {
       :model-value="choice.crop"
       @update:model-value="reframe"
     />
+    <div
+      v-else-if="choice.kind === 'color'"
+      class="aspect-[2/1] w-full rounded-xl bg-line"
+      :style="{ backgroundColor: choice.color ? BANNER_COLORS[choice.color] : undefined }"
+    />
     <img
       v-else-if="shown"
       :src="shown"
       alt=""
       draggable="false"
-      class="aspect-[2/1] w-full rounded-xl object-cover"
+      class="aspect-[2/1] w-full rounded-xl bg-line object-cover"
     />
 
     <div class="flex flex-wrap items-center gap-2">
@@ -161,6 +187,23 @@ onMounted(async () => {
         {{ t("banner.remove") }}
       </button>
       <p class="text-sm">{{ t("banner.bestSize", { ...BANNER }) }}</p>
+    </div>
+
+    <div class="grid gap-2" role="group" :aria-labelledby="`${id}-colors`">
+      <p :id="`${id}-colors`">{{ t("banner.plain") }}</p>
+      <div class="grid grid-cols-7 gap-2">
+        <button
+          v-for="color in COLORS"
+          :key="color ?? 'none'"
+          type="button"
+          class="h-9 rounded-lg border-2 border-line bg-line transition-colors hover:border-control aria-pressed:border-brand"
+          :style="{ backgroundColor: color ? BANNER_COLORS[color] : undefined }"
+          :aria-pressed="choice.kind === 'color' && choice.color === color"
+          :aria-label="colorName(color)"
+          :title="colorName(color)"
+          @click="chooseColor(color)"
+        />
+      </div>
     </div>
 
     <div v-if="views.length" class="grid gap-2" role="group" :aria-labelledby="`${id}-views`">

@@ -33,6 +33,14 @@ export async function drawPicture(size: Size, paint: Paint): Promise<Uint8Array<
 export const pictureFromCrop = (image: ImageBitmap, picture: Size, crop: Crop) =>
   drawPicture(picture, paintCrop(image, picture, crop));
 
+/** Makes a picture of one color. Without a color it is transparent, so that it follows the theme. */
+export const pictureOfColor = (picture: Size, color: string | null) =>
+  drawPicture(picture, (context) => {
+    if (color === null) return;
+    context.fillStyle = color;
+    context.fillRect(0, 0, picture.width, picture.height);
+  });
+
 /** Makes an icon from one of the images of the app, which are square. */
 export async function iconFromUrl(url: string): Promise<Uint8Array> {
   const image = new Image();
@@ -49,7 +57,8 @@ export async function lightImage(bytes: ArrayBuffer | Uint8Array<ArrayBuffer>, p
   const image = await createImageBitmap(new Blob([bytes]));
   try {
     const canvas = draw(picture, paintCrop(image, picture, cropOf(image, picture)));
-    return canvas.toDataURL("image/jpeg", 0.88);
+    // It keeps what is transparent. A system without this format writes a PNG file, which does too.
+    return canvas.toDataURL("image/webp", 0.88);
   } finally {
     image.close();
   }

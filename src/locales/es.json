@@ -687,9 +687,26 @@
     "changeOf": "Cambiar el banner de {name}",
     "title": "Banner de {name}",
     "text": "Solo se ve en esta app.",
-    "remove": "Quitar el banner",
-    "none": "Sin banner propio",
+    "remove": "Volver al de siempre",
+    "none": "El banner de siempre",
     "bestSize": "El mejor tamaño es {width} × {height} píxeles. Puedes elegir la parte de una más grande.",
+    "plain": "O un color liso:",
+    "colors": {
+      "none": "Nada, solo gris",
+      "emerald": "Verde esmeralda",
+      "lime": "Verde lima",
+      "turquoise": "Turquesa",
+      "sky": "Azul cielo",
+      "night": "Azul noche",
+      "purple": "Morado",
+      "pink": "Rosa",
+      "red": "Rojo",
+      "orange": "Naranja",
+      "gold": "Dorado",
+      "earth": "Marrón tierra",
+      "obsidian": "Obsidiana",
+      "snow": "Blanco nieve"
+    },
     "game": "O un paisaje de tu Minecraft:",
     "view": "Paisaje {n}"
   }
