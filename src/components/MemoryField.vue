@@ -5,15 +5,16 @@ import { useGigabytes } from "../gigabytes";
 import { memoryText, parseMemory } from "../memory";
 
 /** Three ways to choose the same amount: write it, move the bar, or press a usual one. */
-const { mb, min, max, step } = defineProps<{
+const { mb, min, max, step, save } = defineProps<{
   mb: number;
   min: number;
   max: number;
   step: number;
   /** Where the current amount comes from. */
   source: string;
+  /** Returns whether it went well. */
+  save: (mb: number) => Promise<boolean>;
 }>();
-const emit = defineEmits<{ change: [mb: number] }>();
 const { t } = useI18n();
 const gigabytes = useGigabytes();
 /** Down to a tenth of a gigabyte. The user could not choose the amount that it shows otherwise. */
@@ -35,11 +36,26 @@ function reset() {
   problem.value = null;
   text.value = memoryText(mb);
 }
-watch(() => mb, reset, { immediate: true });
 
-function choose(amount: number) {
-  if (amount === mb) reset();
-  else emit("change", amount);
+/** The amount that the app is saving, unless the user has started to choose another one. */
+let sent: number | null = null;
+watch(
+  () => mb,
+  () => {
+    // A newer choice is on its way
+    if (sent === null || sent === mb) reset();
+  },
+  { immediate: true },
+);
+
+async function choose(amount: number) {
+  if (amount === sent) return;
+  if (amount === mb && sent === null) return reset();
+  sent = amount;
+  const isSaved = await save(amount);
+  if (sent !== amount) return;
+  sent = null;
+  if (!isSaved) reset();
 }
 
 function write() {
@@ -53,6 +69,7 @@ function write() {
 function move(event: Event, isEnd: boolean) {
   if (!(event.target instanceof HTMLInputElement)) return;
   const amount = Number(event.target.value);
+  if (!isEnd) sent = null;
   moving.value = amount;
   problem.value = null;
   text.value = memoryText(amount);
@@ -77,6 +94,7 @@ function move(event: Event, isEnd: boolean) {
           spellcheck="false"
           :aria-invalid="problem !== null"
           :aria-describedby="`${id}-help`"
+          @input="sent = null"
           @change="write"
           @keydown.enter.prevent="write"
           @keydown.esc="reset"

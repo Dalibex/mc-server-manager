@@ -4,6 +4,7 @@ import { useI18n } from "vue-i18n";
 import * as api from "../api";
 import { useWorkErrorText } from "../errors";
 import { useGigabytes } from "../gigabytes";
+import { changeLaunchSettings, readLaunchOptions } from "../launchSettings";
 import AppDialog from "./AppDialog.vue";
 import NumberChoice from "./NumberChoice.vue";
 
@@ -34,9 +35,9 @@ const error = shallowRef<string | null>(null);
 const asked = shallowRef<{ action: "restore" | "delete"; backup: api.Backup } | null>(null);
 const isAskingToBackUp = shallowRef(false);
 
-/** From the click until the state of the server shows the work. */
-const isSending = shallowRef(false);
-const isBusy = computed(() => isSending.value || Boolean(state?.work));
+/** The actions from their click until the state of the server shows the work. */
+const sending = shallowRef(0);
+const isBusy = computed(() => sending.value > 0 || Boolean(state?.work));
 const canBackUp = computed(
   () =>
     !isBusy.value &&
@@ -86,7 +87,7 @@ function kind({ fileName }: api.Backup) {
 /** Returns whether it went well. */
 async function run(action: () => Promise<void>) {
   error.value = null;
-  isSending.value = true;
+  sending.value++;
   let isGood = true;
   try {
     await action();
@@ -94,7 +95,7 @@ async function run(action: () => Promise<void>) {
     error.value = workErrorText(reason);
     isGood = false;
   }
-  isSending.value = false;
+  sending.value--;
   return isGood;
 }
 
@@ -102,7 +103,7 @@ async function run(action: () => Promise<void>) {
 async function load() {
   try {
     backups.value = await api.listBackups(server);
-    settings.value = (await api.launchOptions(server)).settings;
+    settings.value = (await readLaunchOptions(server)).settings;
   } catch (reason) {
     error.value ??= workErrorText(reason);
   }
@@ -116,18 +117,13 @@ function backUp() {
   });
 }
 
-/** Each save sends all the settings, so it waits for the one before and starts from its result. */
-let saving = Promise.resolve(true);
-function saveSchedule(changes: Partial<api.BackupSettings>) {
-  saving = saving.then(() =>
-    run(async () => {
-      if (!settings.value) return;
-      const next = { ...settings.value, backups: { ...settings.value.backups, ...changes } };
-      settings.value = (await api.saveLaunchSettings(server, next)).settings;
-    }),
-  );
-  return saving;
-}
+const saveSchedule = (changes: Partial<api.BackupSettings>) =>
+  run(async () => {
+    const saved = await changeLaunchSettings(server, (newest) => ({
+      backups: { ...newest.settings.backups, ...changes },
+    }));
+    settings.value = saved.settings;
+  });
 
 function confirm() {
   const answer = asked.value;

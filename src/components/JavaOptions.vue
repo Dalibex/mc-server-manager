@@ -12,7 +12,8 @@ import {
 } from "../javaOptions";
 
 const { setup } = defineProps<{ setup: JavaSetup }>();
-const emit = defineEmits<{ change: [args: string] }>();
+/** The change is for the newest text, because another one can be on its way to the disk. */
+const emit = defineEmits<{ change: [change: (newest: JavaSetup) => string] }>();
 const { t } = useI18n();
 const id = useId();
 
@@ -27,7 +28,9 @@ const options = computed(() =>
 const repeated = computed(() => repeatedCollectors(setup).join(", "));
 
 function write(event: Event) {
-  if (event.target instanceof HTMLInputElement) emit("change", event.target.value.trim());
+  if (!(event.target instanceof HTMLInputElement)) return;
+  const args = event.target.value.trim();
+  emit("change", () => args);
 }
 </script>
 
@@ -76,7 +79,7 @@ function write(event: Event) {
             type="button"
             class="btn shrink-0 text-sm"
             :aria-describedby="`${id}-${option.id}`"
-            @click="emit('change', addOption(option, setup))"
+            @click="emit('change', (newest) => addOption(option, newest))"
           >
             {{ t("javaOptions.add") }}
           </button>
@@ -85,7 +88,7 @@ function write(event: Event) {
             type="button"
             class="btn shrink-0 text-sm"
             :aria-describedby="`${id}-${option.id}`"
-            @click="emit('change', removeOption(option, setup.args))"
+            @click="emit('change', (newest) => removeOption(option, newest.args))"
           >
             {{ t("javaOptions.remove") }}
           </button>
@@ -94,7 +97,7 @@ function write(event: Event) {
             type="button"
             class="btn shrink-0 text-sm"
             :aria-describedby="`${id}-${option.id}`"
-            @click="emit('change', repairOption(option, setup))"
+            @click="emit('change', (newest) => repairOption(option, newest))"
           >
             {{ t("javaOptions.repair") }}
           </button>
