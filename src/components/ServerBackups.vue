@@ -32,6 +32,7 @@ const backups = shallowRef<api.Backup[] | null>(null);
 const settings = shallowRef<api.LaunchSettings | null>(null);
 const error = shallowRef<string | null>(null);
 const asked = shallowRef<{ action: "restore" | "delete"; backup: api.Backup } | null>(null);
+const isAskingToBackUp = shallowRef(false);
 
 /** From the click until the state of the server shows the work. */
 const isSending = shallowRef(false);
@@ -56,11 +57,14 @@ const hasOtherProgram = computed(() =>
 );
 const total = computed(() => (backups.value ?? []).reduce((sum, backup) => sum + backup.size, 0));
 
-/** What the automatic backups will need, if they are like the newest backup of the app. */
-const needed = computed(() => {
-  const newest = (backups.value ?? []).find(({ fileName }) => fileName.startsWith("mcsm-"));
-  return newest && settings.value ? newest.size * settings.value.backups.keep : null;
+/** The next one will need about the same room. The ones of another program can have other files. */
+const newest = computed(() => {
+  const all = backups.value ?? [];
+  return all.find(({ fileName }) => fileName.startsWith("mcsm-")) ?? all[0];
 });
+const needed = computed(() =>
+  newest.value && settings.value ? newest.value.size * settings.value.backups.keep : null,
+);
 
 const date = (backup: api.Backup) => d(new Date(backup.modified * 1000), "long");
 const size = (bytes: number) => gigabytes(bytes / 1024 ** 2);
@@ -88,11 +92,13 @@ const load = () =>
     settings.value = (await api.launchOptions(server)).settings;
   }, false);
 
-const backUp = () =>
-  run(async () => {
+function backUp() {
+  isAskingToBackUp.value = false;
+  void run(async () => {
     await api.backUp(server);
     emit("changed");
   });
+}
 
 const saveSchedule = (changes: Partial<api.BackupSettings>) =>
   run(async () => {
@@ -134,7 +140,7 @@ watch(
     </p>
     <template v-else>
       <div class="flex flex-wrap items-center gap-3">
-        <button type="button" class="btn btn-brand" :disabled="!canBackUp" @click="backUp">
+        <button type="button" class="btn btn-brand" :disabled="!canBackUp" @click="isAskingToBackUp = true">
           {{ t("backups.create") }}
         </button>
         <p v-if="!isBusy && !canBackUp" class="text-sm text-muted">
@@ -218,11 +224,35 @@ watch(
     </template>
 
     <AppDialog
-      v-if="asked"
+      v-if="isAskingToBackUp"
+      :title="t('backups.createTitle')"
+      @close="isAskingToBackUp = false"
+    >
+      <p>{{ t("backups.createText") }}</p>
+      <p class="font-medium text-text">
+        {{ newest ? t("backups.createSize", { size: size(newest.size) }) : t("backups.createFirst") }}
+      </p>
+      <template #actions>
+        <button type="button" class="btn" autofocus @click="isAskingToBackUp = false">
+          {{ t("cancel") }}
+        </button>
+        <button type="button" class="btn btn-brand" :disabled="!canBackUp" @click="backUp">
+          {{ t("backups.createAction") }}
+        </button>
+      </template>
+    </AppDialog>
+    <AppDialog
+      v-else-if="asked"
       :title="t(`backups.${asked.action}Title`)"
       @close="asked = null"
     >
       <p>{{ t(`backups.${asked.action}Text`, { date: date(asked.backup) }) }}</p>
+      <div v-if="asked.action === 'restore'" class="grid gap-1 border-l-2 border-brand pl-3">
+        <p class="font-medium text-text">{{ t("backups.savedFirst") }}</p>
+        <p class="text-sm">
+          {{ t("backups.savedFirstText", { size: size((newest ?? asked.backup).size) }) }}
+        </p>
+      </div>
       <template #actions>
         <button type="button" class="btn" autofocus @click="asked = null">{{ t("cancel") }}</button>
         <button
@@ -231,7 +261,7 @@ watch(
           :class="asked.action === 'restore' ? 'btn-brand' : 'text-danger'"
           @click="confirm"
         >
-          {{ t(`backups.${asked.action}`) }}
+          {{ t(asked.action === "restore" ? "backups.saveAndRestore" : "backups.delete") }}
         </button>
       </template>
     </AppDialog>
