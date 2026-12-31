@@ -9,7 +9,9 @@ use std::{
     time::{Duration, SystemTime, UNIX_EPOCH},
 };
 
+use crate::properties::{is_safe, safe_world as world_name};
 use serde::Serialize;
+
 use zip::{CompressionMethod, ZipArchive, ZipWriter, write::SimpleFileOptions};
 
 /// What a backup contains besides the world.
@@ -706,33 +708,6 @@ impl<'a> Copier<'a> {
             (self.report)(self.progress);
         }
     }
-}
-
-/// Checks a `level-name`, which comes from a file, and returns it with `/` between folders.
-fn world_name(name: &str) -> io::Result<String> {
-    let clean = if cfg!(windows) {
-        name.replace('\\', "/")
-    } else {
-        name.to_owned()
-    };
-    if is_safe(&clean) && !clean.contains(char::is_control) {
-        Ok(clean)
-    } else {
-        Err(io::Error::new(
-            io::ErrorKind::InvalidInput,
-            format!("level-name=\"{name}\" is not a folder inside the server"),
-        ))
-    }
-}
-
-/// Whether a path with `/` stays inside the folder where it is used.
-fn is_safe(name: &str) -> bool {
-    !name.contains('\\')
-        && name.split('/').all(|part| {
-            // Windows gives `:` another meaning, and ignores a dot or a space at the end
-            let is_strange = part.contains(':') || part.ends_with(['.', ' ']);
-            !matches!(part, "" | "." | "..") && !(cfg!(windows) && is_strange)
-        })
 }
 
 fn world_folders(world: &str) -> [String; 3] {

@@ -34,7 +34,11 @@ fn is_icon(bytes: &[u8]) -> bool {
 pub fn server_icon(data: &Path, place: IconPlace) -> io::Result<Option<Vec<u8>>> {
     let file = match place {
         IconPlace::Server => data.join(FILE),
-        IconPlace::World => data.join(properties::world_name(data)).join("icon.png"),
+        IconPlace::World => match properties::world_folder(data) {
+            Ok(world) => world.join("icon.png"),
+            // It is not in the server, so its picture is not the one of the server
+            Err(_) => return Ok(None),
+        },
     };
     let file = match File::open(file) {
         Err(error) if error.kind() == io::ErrorKind::NotFound => return Ok(None),

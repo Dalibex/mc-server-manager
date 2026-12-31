@@ -35,7 +35,10 @@ pub struct WorldTimes {
 /// Reads the times of the world of a server, or nothing if it has no world yet. `data` is the
 /// folder with `server.properties`.
 pub fn world_times(data: &Path) -> io::Result<Option<WorldTimes>> {
-    let level = data.join(properties::world_name(data)).join("level.dat");
+    let Ok(world) = properties::world_folder(data) else {
+        return Ok(None);
+    };
+    let level = world.join("level.dat");
     let file = match File::open(&level) {
         Err(error) if error.kind() == io::ErrorKind::NotFound => return Ok(None),
         file => file?,

@@ -1923,12 +1923,9 @@ fn states_of(servers: &[Server], docker: &Docker) -> Vec<Status> {
 fn world_is_locked(folder: &Path) -> bool {
     const LOCK_VIOLATION: i32 = 33;
     cfg!(windows)
-        && fs::read(
-            folder
-                .join(properties::world_name(folder))
-                .join("session.lock"),
-        )
-        .is_err_and(|error| error.raw_os_error() == Some(LOCK_VIOLATION))
+        && properties::world_folder(folder)
+            .and_then(|world| fs::read(world.join("session.lock")))
+            .is_err_and(|error| error.raw_os_error() == Some(LOCK_VIOLATION))
 }
 
 /// A server that finds its port in use goes on without a remote console, and the commands for it

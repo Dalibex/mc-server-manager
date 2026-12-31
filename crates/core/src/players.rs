@@ -31,7 +31,7 @@ pub fn known(data: &Path) -> io::Result<Vec<KnownPlayer>> {
         Err(error) if error.kind() == io::ErrorKind::NotFound => return Ok(Vec::new()),
         bytes => serde_json::from_slice(&bytes?)?,
     };
-    let world = data.join(properties::world_name(data));
+    let world = properties::world_folder(data).ok();
     let mut players: Vec<_> = list
         .as_array()
         .into_iter()
@@ -41,7 +41,7 @@ pub fn known(data: &Path) -> io::Result<Vec<KnownPlayer>> {
             Some(KnownPlayer {
                 name: player["name"].as_str()?.to_owned(),
                 uuid: uuid.map(str::to_owned),
-                last_seen: uuid.and_then(|uuid| last_seen(&world, uuid)),
+                last_seen: uuid.and_then(|uuid| last_seen(world.as_deref()?, uuid)),
             })
         })
         .collect();
