@@ -6,19 +6,15 @@
 use std::{
     cmp::Reverse,
     collections::{BTreeMap, HashMap},
-    env,
     fs::{self, File},
     io::{self, BufReader, Read},
-    path::{Path, PathBuf},
+    path::Path,
 };
 
-use serde::{
-    Deserialize, Serialize,
-    de::{DeserializeOwned, IgnoredAny},
-};
+use serde::{Deserialize, Serialize, de::IgnoredAny};
 use zip::ZipArchive;
 
-use crate::files;
+use crate::game_assets::{self, game_folder};
 
 /// The `.jar` file of a version, which a program from anywhere can have left there.
 struct Jar {
@@ -60,11 +56,6 @@ pub fn game_items(language: &str) -> io::Result<Option<GameItems>> {
         return Ok(None);
     };
     items_of(&game, language)
-}
-
-fn game_folder() -> Option<PathBuf> {
-    let parent = env::var_os(if cfg!(windows) { "APPDATA" } else { "HOME" })?;
-    Some(Path::new(&parent).join(".minecraft"))
 }
 
 /// Some folders have no `.jar` file, and a mod can leave a strange one. The first version with items
@@ -164,38 +155,12 @@ struct AssetIndex {
     id: String,
 }
 
-/// The index of the launcher has thousands of files.
-#[derive(Deserialize)]
-struct Assets {
-    objects: HashMap<String, Asset>,
-}
-
-#[derive(Deserialize)]
-struct Asset {
-    hash: String,
-}
-
-/// The launcher keeps the texts in files with the name of their checksum, and an index.
 fn translated_names(game: &Path, version: &str, language: &str) -> Option<HashMap<String, String>> {
-    let version: Version = json_file(&game.join(format!("versions/{version}/{version}.json")))?;
-    // These names come from a file, and must not lead to another folder
-    let is_plain = |name: &String| {
-        let mut letters = name.chars();
-        letters.all(|letter| letter.is_ascii_alphanumeric() || "-_.".contains(letter))
-    };
-    let index = Some(version.asset_index.id).filter(is_plain)?;
-    let assets = game.join("assets");
-    let index: Assets = json_file(&assets.join(format!("indexes/{index}.json")))?;
-    let language = format!("minecraft/lang/{language}.json");
-    let hash = index.objects.get(&language)?.hash.as_str();
-    if !hash.chars().all(|letter| letter.is_ascii_hexdigit()) {
-        return None;
-    }
-    json_file(&assets.join("objects").join(hash.get(..2)?).join(hash))
-}
-
-fn json_file<T: DeserializeOwned>(file: &Path) -> Option<T> {
-    serde_json::from_slice(&files::read(file, files::LARGEST).ok()?).ok()
+    let version: Version =
+        game_assets::read_json(&game.join(format!("versions/{version}/{version}.json")))?;
+    let index = game_assets::read_index(game, &version.asset_index.id)?;
+    let hash = index.hash_of(&format!("minecraft/lang/{language}.json"))?;
+    game_assets::read_json(&game_assets::file_of(game, hash)?)
 }
 
 fn read_items(jar: &mut Jar, names: &HashMap<String, String>) -> io::Result<GameItems> {

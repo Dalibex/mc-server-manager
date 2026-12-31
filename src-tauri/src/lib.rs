@@ -403,6 +403,41 @@ fn remove_server_icon(known: State<'_, Known>, server: PathBuf) -> Result<(), St
     mcsm_core::remove_server_icon(&data).map_err(explain)
 }
 
+/// Returns the bytes of a PNG file, and none if the user has not chosen a banner.
+#[tauri::command(async)]
+fn server_banner(known: State<'_, Known>, server: PathBuf) -> Result<Response, String> {
+    let banner = mcsm_core::server_banner(&known.get(&server)?.path).map_err(explain)?;
+    Ok(Response::new(banner.unwrap_or_default()))
+}
+
+/// The interface makes the PNG file, of 1024 by 512, from the image that the user chooses.
+#[tauri::command(async)]
+fn save_server_banner(
+    known: State<'_, Known>,
+    server: PathBuf,
+    banner: Vec<u8>,
+) -> Result<(), String> {
+    mcsm_core::save_server_banner(&known.get(&server)?.path, &banner).map_err(explain)
+}
+
+#[tauri::command(async)]
+fn remove_server_banner(known: State<'_, Known>, server: PathBuf) -> Result<(), String> {
+    mcsm_core::remove_server_banner(&known.get(&server)?.path).map_err(explain)
+}
+
+/// The names of the landscapes of the Minecraft on this computer.
+#[tauri::command(async)]
+fn game_views() -> Result<Vec<String>, String> {
+    mcsm_core::game_views().map_err(explain)
+}
+
+/// Returns the bytes of a PNG file, and none if that landscape is not there any more.
+#[tauri::command(async)]
+fn game_view(name: String) -> Result<Response, String> {
+    let view = mcsm_core::game_view(&name).map_err(explain)?;
+    Ok(Response::new(view.unwrap_or_default()))
+}
+
 /// Opens `server.properties` in the text editor of the system.
 #[tauri::command(async)]
 fn open_game_options(known: State<'_, Known>, server: PathBuf) -> Result<(), String> {
@@ -572,6 +607,11 @@ pub fn run() {
             save_server_icon,
             remove_server_icon,
             game_items,
+            server_banner,
+            save_server_banner,
+            remove_server_banner,
+            game_views,
+            game_view,
             open_game_options,
             open_folder,
             world_times,

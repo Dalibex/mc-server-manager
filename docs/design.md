@@ -125,6 +125,15 @@ The log hides the two lines that the game writes for each RCON connection from t
 - **The items of Minecraft come from the game on the computer.** They belong to Mojang, so the app does not contain them or download them. The core reads the newest `.jar` file in `.minecraft/versions`, with the names in the language of the app if the launcher has it, or in English. The interface draws a block as the inventory does.
 - **The game reads the file when the server starts**, so the app says that a running server needs a restart.
 
+## Home page
+
+The app opens on a page with every server. The ones that are on come first, with their players and, without Docker, the time when they started. The others say when they closed and when their last backup was. A server that nobody can ask about, such as one with Docker while Docker is missing, goes with the others.
+
+- **Each server has a banner.** The user chooses a landscape of Minecraft or their own image, and the part of it that they want, or a plain color. A banner with nothing is a transparent picture, so it has the gray of the theme. The app keeps it as `gestor-banner.png` in the folder of the server, next to `gestor.json`, so it moves with the server. The game does not use it.
+- **The landscapes come from the game on the computer**, like the items. They are the ones behind its menu, and each version can bring others. The `.jar` files do not have them, so the core looks for them in `.minecraft/assets`.
+- **Without a choice, the app gives a different landscape to each server**, always the same one while the servers and the versions of the game do not change. Without the game, the colors of the icon make the banner.
+- **The page shows no hour for the next automatic backup.** Those backups count minutes with players, so nobody knows the hour.
+
 ## Players
 
 - **The names come from the server.** The connected ones are in the answer to the status request, and the others are in `usercache.json`, which forgets a player after one month. The time of the last visit is the date of the file of the player in the world.

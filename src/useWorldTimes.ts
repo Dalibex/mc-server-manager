@@ -27,18 +27,24 @@ export function timesNow(
   return { total: total * 1000 + more, closed: closed === null ? null : closed * 1000 };
 }
 
+/** It stays while the user looks at another server or at the home page. Each map is by path. */
+export interface TimesMemory {
+  /** When the page saw that each server was ready. */
+  readyTimes: Map<string, number>;
+  /** The last total of each server on the screen. A pause without players counts here until the next
+   * save says otherwise, and the total must not go back then. */
+  shown: Map<string, number>;
+}
+export const timesMemory = (): TimesMemory => ({ readyTimes: new Map(), shown: new Map() });
+const ofTheApp = timesMemory();
+
 export function useWorldTimes(
   server: () => Server,
   state: () => ServerState | undefined,
   now: () => number,
+  { readyTimes, shown }: TimesMemory = ofTheApp,
 ) {
   const times = shallowRef<WorldTimes | null>(null);
-  /** When the page saw that each server was ready, by its path. It stays while the user looks at
-   * another one. */
-  const readyTimes = new Map<string, number>();
-  /** The last total of each server on the screen, by its path. A pause without players counts here
-   * until the next save says otherwise, and the total must not go back then. */
-  const shown = new Map<string, number>();
   /** It stays while the server closes, until the file has the new total. */
   const more = shallowRef(0);
 
@@ -56,6 +62,11 @@ export function useWorldTimes(
   function neverGoBack() {
     if (!times.value) return;
     const { path } = server();
+    // The world of the backup can be older, and the file still has the one of before
+    if (state()?.work?.kind === "restore") {
+      shown.delete(path);
+      return;
+    }
     const total = times.value.total * 1000;
     more.value = Math.max(more.value, (shown.get(path) ?? 0) - total);
     shown.set(path, total + more.value);

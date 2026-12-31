@@ -59,7 +59,7 @@ function setUp() {
     states.value = new Map([[one.path, state]]);
     await nextTick();
   };
-  return { starting, setState };
+  return { starting, servers, setState };
 }
 
 beforeEach(() => {
@@ -130,6 +130,46 @@ test("starts a server again after it closes, in the same port", async () => {
     port: 25570,
     allowLowMemory: true,
   });
+});
+
+test("a restart lasts until the states know that the server starts again", async () => {
+  const { starting, setState } = setUp();
+  const isRestarting = () => starting.restarting.value.has(one.path);
+  await starting.restart(one);
+  expect(isRestarting()).toBe(true);
+  await setState(stopping);
+  // The core takes some time to answer, and meanwhile the server is off
+  let answer = (_: null) => {};
+  start.mockReturnValueOnce(new Promise((resolve) => (answer = resolve)));
+  await setState(stopped);
+  await setState({ ...stopped });
+  expect(isRestarting()).toBe(true);
+  answer(null);
+  await new Promise((resolve) => setTimeout(resolve));
+  expect(isRestarting()).toBe(true);
+  await setState({ ...running, state: "starting" });
+  expect(isRestarting()).toBe(false);
+});
+
+test("a restart ends also if the server is not in the list any more", async () => {
+  const { starting, servers, setState } = setUp();
+  await starting.restart(one);
+  await setState(stopped);
+  await new Promise((resolve) => setTimeout(resolve));
+  servers.value = [two];
+  await setState(running);
+  expect(starting.restarting.value.size).toBe(0);
+});
+
+test("a restart ends if the user cancels it or the server cannot stop", async () => {
+  const { starting } = setUp();
+  await starting.restart(one);
+  starting.stopWaiting(one);
+  expect(starting.restarting.value.size).toBe(0);
+  stop.mockRejectedValueOnce("code:denied");
+  await starting.restart(one);
+  expect(starting.restarting.value.size).toBe(0);
+  expect(starting.failures.value.get(one.path)).toBe("code:denied");
 });
 
 test("a restart continues when the user starts another server or closes its question", async () => {
