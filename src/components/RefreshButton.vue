@@ -1,12 +1,14 @@
 <script setup lang="ts">
 import { computed, onScopeDispose, shallowRef } from "vue";
 import { useI18n } from "vue-i18n";
+import PanelButton from "./PanelButton.vue";
 
 /** The search takes a moment so short that the button has to show that it happened. */
-const { action, disabled } = defineProps<{
+const { action, disabled, isCollapsed } = defineProps<{
   /** Returns whether it went well. */
   action: () => Promise<boolean>;
   disabled: boolean;
+  isCollapsed: boolean;
 }>();
 const { t } = useI18n();
 
@@ -32,37 +34,35 @@ async function press() {
 </script>
 
 <template>
-  <button
-    type="button"
-    class="btn flex items-center justify-center gap-2"
+  <PanelButton
+    class="btn"
     :class="{ 'text-brand': state === 'done' }"
+    :text="text"
+    :is-collapsed="isCollapsed"
     :disabled="disabled && state !== 'busy'"
     @click="press"
   >
-    <svg viewBox="0 0 16 16" class="size-4 shrink-0" aria-hidden="true">
+    <path
+      v-if="state === 'done'"
+      class="appear"
+      d="M3 8.5 6.5 12 13 4.500"
+      fill="none"
+      stroke="currentColor"
+      stroke-width="2"
+      stroke-linecap="round"
+      stroke-linejoin="round"
+    />
+    <g v-else class="origin-center" :class="{ turning: state === 'busy' }">
       <path
-        v-if="state === 'done'"
-        class="appear"
-        d="M3 8.5 6.5 12 13 4.500"
+        d="M13.500 8a5.500 5.500 0 1 1-1.700-4M12.200 1.300v3h-3"
         fill="none"
         stroke="currentColor"
-        stroke-width="2"
+        stroke-width="1.700"
         stroke-linecap="round"
         stroke-linejoin="round"
       />
-      <g v-else class="origin-center" :class="{ turning: state === 'busy' }">
-        <path
-          d="M13.500 8a5.500 5.500 0 1 1-1.700-4M12.200 1.300v3h-3"
-          fill="none"
-          stroke="currentColor"
-          stroke-width="1.700"
-          stroke-linecap="round"
-          stroke-linejoin="round"
-        />
-      </g>
-    </svg>
-    <span>{{ text }}</span>
-  </button>
+    </g>
+  </PanelButton>
   <!-- A text inside a button is not read when it changes -->
   <p role="status" class="sr-only">{{ state === "idle" ? "" : text }}</p>
 </template>

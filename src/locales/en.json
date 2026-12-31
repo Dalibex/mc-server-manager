@@ -1,5 +1,11 @@
 {
   "servers": "Servers",
+  "panel": {
+    "collapse": "Collapse the panel",
+    "open": "Open the panel",
+    "width": "Width of the panel",
+    "widthHelp": "Drag to change the width. Double-click to go back to the usual one."
+  },
   "chooseFolder": "Choose folder",
   "changeFolder": "Change folder",
   "refresh": "Refresh",

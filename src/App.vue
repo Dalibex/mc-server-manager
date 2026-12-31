@@ -5,10 +5,10 @@ import * as api from "./api";
 import { useErrorText } from "./errors";
 import { setPreferences, useLook } from "./preferences";
 import ServerDetails from "./components/ServerDetails.vue";
-import ServerStatus from "./components/ServerStatus.vue";
 import LeaveDialog from "./components/LeaveDialog.vue";
 import AppSettings from "./components/AppSettings.vue";
-import ServerIcon from "./components/ServerIcon.vue";
+import SidePanel from "./components/SidePanel.vue";
+import PanelButton from "./components/PanelButton.vue";
 import RefreshButton from "./components/RefreshButton.vue";
 import StartDialog from "./components/StartDialog.vue";
 import { loadIcons } from "./serverIcons";
@@ -97,47 +97,44 @@ onMounted(() =>
 </script>
 
 <template>
-  <div class="grid h-screen grid-cols-[15rem_minmax(0,1fr)]">
-    <aside class="flex min-h-0 flex-col gap-3 border-r border-line bg-panel p-3">
-      <h1 class="px-2 pt-1 text-sm font-medium text-muted">{{ t("servers") }}</h1>
-      <nav class="min-h-0 flex-1 space-y-1 overflow-y-auto">
-        <button
-          v-for="server in servers"
-          :key="server.path"
-          type="button"
-          class="flex w-full items-center gap-3 rounded-lg px-3 py-2 text-left transition-colors hover:bg-raised"
-          :class="{ 'bg-raised': server === selected }"
-          :aria-current="server === selected ? 'true' : undefined"
-          @click="selectedPath = server.path"
-        >
-          <ServerIcon :server="server" class="size-8" />
-          <span class="min-w-0">
-            <span class="block truncate">{{ server.name }}</span>
-            <span class="block truncate text-xs text-muted">
-              <ServerStatus class="text-text" :status="states.get(server.path)" />
-              · {{ t(`loader.${server.loader}`) }} {{ server.minecraftVersion }}
-            </span>
-          </span>
-        </button>
-      </nav>
-      <div class="grid gap-2">
+  <div class="flex h-screen">
+    <SidePanel
+      :servers="servers"
+      :states="states"
+      :selected="selected"
+      @select="selectedPath = $event.path"
+    >
+      <template #default="{ isCollapsed }">
         <template v-if="folder">
-          <RefreshButton :action="refreshAndTell" :disabled="loading" />
-          <button
-            type="button"
+          <RefreshButton
+            :action="refreshAndTell"
+            :disabled="loading"
+            :is-collapsed="isCollapsed"
+          />
+          <PanelButton
             class="btn"
+            :text="t('changeFolder')"
+            :is-collapsed="isCollapsed"
             :disabled="loading || hasOwnServers"
             @click="chooseFolder"
           >
-            {{ t("changeFolder") }}
-          </button>
-          <p v-if="hasOwnServers" class="px-2 text-xs text-muted">{{ t("stopToChangeFolder") }}</p>
+            <path
+              d="M1.750 4.500V12a1.250 1.250 0 0 0 1.250 1.250h10A1.250 1.250 0 0 0 14.250 12V6A1.250 1.250 0 0 0 13 4.750H8L6.500 2.750H3A1.250 1.250 0 0 0 1.750 4Z"
+              fill="none"
+              stroke="currentColor"
+              stroke-width="1.500"
+              stroke-linejoin="round"
+            />
+          </PanelButton>
+          <p v-if="hasOwnServers && !isCollapsed" class="px-3 text-xs text-muted">
+            {{ t("stopToChangeFolder") }}
+          </p>
         </template>
-        <AppSettings />
-      </div>
-    </aside>
+        <AppSettings :is-collapsed="isCollapsed" />
+      </template>
+    </SidePanel>
 
-    <main class="min-w-0 overflow-y-auto p-6 [scrollbar-gutter:stable]">
+    <main class="min-w-0 flex-1 overflow-y-auto p-6 [scrollbar-gutter:stable]">
       <p v-if="error" role="alert" class="mb-4 rounded-xl border border-warn p-4 text-warn">
         {{ t("error") }}: {{ error }}
       </p>
