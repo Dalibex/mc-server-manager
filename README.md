@@ -1,38 +1,103 @@
-# MC Server Manager
+<p align="center"><img src="src-tauri/icons/128x128.png" width="96" alt=""></p>
 
-A desktop app for Windows and Linux that manages the Minecraft servers on your computer, with or without Docker.
+<h1 align="center">MC Server Manager</h1>
 
-> **First version.** Download the installer for Windows, Ubuntu or Debian from [the releases](https://github.com/Dalibex/mc-server-manager/releases). Keep your own copy of your worlds. The installers are not signed, so Windows can warn you before it opens the file.
+<p align="center">A desktop app to start, back up and monitor the Minecraft servers on your computer.</p>
 
-## What it does
+<p align="center">
+  <a href="https://github.com/Dalibex/mc-server-manager/releases/latest"><img src="https://img.shields.io/github/v/release/Dalibex/mc-server-manager?label=version" alt="Latest version"></a>
+  <a href="https://github.com/Dalibex/mc-server-manager/actions/workflows/ci.yml"><img src="https://img.shields.io/github/actions/workflow/status/Dalibex/mc-server-manager/ci.yml?branch=main&label=checks" alt="State of the checks"></a>
+  <img src="https://img.shields.io/badge/platform-Windows%20%7C%20Linux-blue" alt="Windows and Linux">
+  <a href="LICENSE"><img src="https://img.shields.io/github/license/Dalibex/mc-server-manager" alt="License"></a>
+</p>
 
-- Finds the servers in a folder: Vanilla, Paper, Fabric, Forge and NeoForge, or Docker with the [`itzg/minecraft-server`](https://github.com/itzg/docker-minecraft-server) image.
-- Starts, stops and restarts them, and shows their state, CPU, memory and live console.
-- Shows the players of each server with their skins, and kicks them, bans them or makes them operators.
-- Creates backups by hand or on its own, checks each one in full, and restores them.
-- Chooses the memory and the right Java for each server, and downloads Java if it is missing.
-- Changes the options of the game and the whitelist, and previews the message of the server.
-- Speaks English and Spanish, with a dark theme and a light one.
+MC Server Manager works with the servers that you already have. Choose the folder that contains them, and the app finds each one and leaves it where it is, with or without Docker.
 
-## Plan
+![A stopped server starts, two players join, and the app makes a backup and checks it.](docs/images/demo.gif)
 
-- Notices when a server closes by itself, and no sleep of the computer while a server is open.
-- A version for the terminal, for Linux computers without a window.
+## Features
 
-Mods and modpacks are out of scope. [Modrinth](https://modrinth.com) and CurseForge already do that well.
+**Run**
 
-Read [the design](docs/design.md) for the reasons behind the plan.
+- Start, stop and restart each server with a button. The app saves the world first.
+- Console with search, filters, and the answer to each command.
+- CPU and memory of each server in the last 10 minutes, hour or day.
+- The right Java for each version of Minecraft, with a download if it is missing.
+- Menu in the hidden icons, so the servers continue without the window.
 
-## Contribute
+**Protect**
 
-Read [the contributing guide](CONTRIBUTING.md) to set up the project, report a problem or propose a change.
+- Backups by hand or automatic, also while people play.
+- Each backup is read again in full before the app reports success.
+- A restore saves the current world first.
+- When Windows shuts down, the app asks for time until the worlds are saved.
+
+**Configure**
+
+- Players with their skins, and buttons to kick, ban or make operators.
+- Whitelist, operators and banned players.
+- Options of the game with an explanation, and an editor for the message of the server.
+- Memory and Java options, with a guide.
+
+The app is in English and Spanish, with a dark theme and a light one.
+
+## Supported servers
+
+| Type | How it runs |
+| --- | --- |
+| Vanilla, Paper, Fabric, Forge, NeoForge | With the Java on your computer |
+| The same types in Docker | With the [itzg/minecraft-server](https://github.com/itzg/docker-minecraft-server) image and a Compose file |
+
+## Screenshots
+
+<details>
+<summary>Console</summary>
+
+![The log of a server, and below it the commands with their answers.](docs/images/console.png)
+
+</details>
+<details>
+<summary>Players</summary>
+
+![The connected players, with a button for each action.](docs/images/players.png)
+
+</details>
+<details>
+<summary>Backups</summary>
+
+![A backup in progress, and how often the app makes them.](docs/images/backups.png)
+
+</details>
+
+## Installation
+
+Download the installer from the [latest release](https://github.com/Dalibex/mc-server-manager/releases/latest):
+
+| System | File |
+| --- | --- |
+| Windows | `x64-setup.exe` |
+| Ubuntu and Debian | `amd64.deb` |
+
+> [!NOTE]
+> This is an early version, so keep your own copy of your worlds. The installers are not signed, and Windows can show a warning before it opens the file.
+
+The app has no account, no ads and no telemetry. [SECURITY.md](SECURITY.md) lists what it reads and when it connects to the internet.
+
+## Roadmap
+
+- [Create a server from the app](https://github.com/Dalibex/mc-server-manager/issues/24)
+- [Change the options of a server with Docker](https://github.com/Dalibex/mc-server-manager/issues/25)
+- [Group and order the servers](https://github.com/Dalibex/mc-server-manager/issues/26)
+- [Manage the whitelist while the server is stopped](https://github.com/Dalibex/mc-server-manager/issues/39)
+
+Mods and modpacks are out of scope, at least in the short term. [Modrinth](https://modrinth.com) and [CurseForge](https://www.curseforge.com/minecraft) already cover them.
+
+## Contributing
+
+[Open an issue](https://github.com/Dalibex/mc-server-manager/issues/new/choose) to report a problem or propose a feature. [CONTRIBUTING.md](CONTRIBUTING.md) explains how to build the app, and [the design](docs/design.md) explains the decisions behind it. The core is in Rust, and the interface uses Tauri and Vue.
 
 ## License
 
-[GPL-3.0](LICENSE). You can use, change and share the app. If you distribute a changed version, you must share its source code under the same license.
+[GPL-3.0](LICENSE).
 
----
-
-Not an official Minecraft product. Not approved by or associated with Mojang or Microsoft.
-
-The logos of Fabric, Forge and Paper belong to their projects. [Their sources and licenses](src/assets/loaders/README.md) are next to the files.
+MC Server Manager is not an official Minecraft product. It is not approved by or associated with Mojang or Microsoft. The logos of Fabric, Forge and Paper belong to their projects, with [their sources and licenses](src/assets/loaders/README.md). The servers and the players in the screenshots are invented.
