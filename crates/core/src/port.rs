@@ -14,15 +14,27 @@ pub fn is_in_use(port: u16) -> bool {
         Ipv4Addr::UNSPECIFIED.into(),
         Ipv6Addr::UNSPECIFIED.into(),
     ];
-    addresses.into_iter().any(|address| {
-        take((address, port).into())
-            // Another error, such as a computer without IPv6, says nothing about the port. Windows
-            // denies the permission when the other program wants the port only for itself.
-            .is_err_and(|error| {
-                let taken = [io::ErrorKind::AddrInUse, io::ErrorKind::PermissionDenied];
-                taken.contains(&error.kind())
-            })
-    })
+    // Another error, such as a computer without IPv6, says nothing about the port. Windows denies the
+    // permission when the other program wants the port only for itself.
+    let is_taken = |error: io::Error| {
+        let taken = [io::ErrorKind::AddrInUse, io::ErrorKind::PermissionDenied];
+        taken.contains(&error.kind())
+    };
+    let mut addresses = addresses.into_iter();
+    addresses.any(|address| take((address, port).into()).is_err_and(is_taken))
+        || take_both(port).is_err_and(is_taken)
+}
+
+/// Takes a port for IPv4 and IPv6 at once, as Java does.
+#[cfg(windows)]
+fn take_both(port: u16) -> io::Result<windows::Taken> {
+    windows::Taken::both(port)
+}
+
+/// Here the address `::` is already for both.
+#[cfg(not(windows))]
+fn take_both(_: u16) -> io::Result<()> {
+    Ok(())
 }
 
 #[cfg(not(windows))]
@@ -39,11 +51,16 @@ fn take(address: SocketAddr) -> io::Result<windows::Taken> {
 
 #[cfg(windows)]
 mod windows {
-    use std::{io, mem, net::SocketAddr, sync::OnceLock};
+    use std::{
+        io, mem,
+        net::{Ipv6Addr, SocketAddr},
+        sync::OnceLock,
+    };
 
     use windows_sys::Win32::Networking::WinSock::{
-        AF_INET, AF_INET6, INVALID_SOCKET, IPPROTO_TCP, SOCK_STREAM, SOCKADDR, SOCKADDR_IN,
-        SOCKADDR_IN6, SOCKET, WSADATA, WSAGetLastError, WSAStartup, bind, closesocket, socket,
+        ADDRESS_FAMILY, AF_INET, AF_INET6, INVALID_SOCKET, IPPROTO_IPV6, IPPROTO_TCP, IPV6_V6ONLY,
+        SOCK_STREAM, SOCKADDR, SOCKADDR_IN, SOCKADDR_IN6, SOCKET, WSADATA, WSAGetLastError,
+        WSAStartup, bind, closesocket, setsockopt, socket,
     };
 
     /// An address that nobody else can take until this is dropped.
@@ -51,14 +68,44 @@ mod windows {
 
     impl Taken {
         pub fn new(address: SocketAddr) -> io::Result<Self> {
+            let taken = Self::open(&address)?;
+            taken.take(address).map(|()| taken)
+        }
+
+        pub fn both(port: u16) -> io::Result<Self> {
+            let address = (Ipv6Addr::UNSPECIFIED, port).into();
+            let taken = Self::open(&address)?;
+            let no = 0_i32.to_ne_bytes();
+            // SAFETY: `no` lives longer than the call, with the size that the option has
+            let result = unsafe {
+                setsockopt(
+                    taken.0,
+                    IPPROTO_IPV6,
+                    IPV6_V6ONLY,
+                    no.as_ptr(),
+                    no.len() as i32,
+                )
+            };
+            if result != 0 {
+                return Err(last_error());
+            }
+            taken.take(address).map(|()| taken)
+        }
+
+        fn open(address: &SocketAddr) -> io::Result<Self> {
             start()?;
-            let family = if address.is_ipv4() { AF_INET } else { AF_INET6 };
+            let family = family(address);
             // SAFETY: it only takes numbers, and `Taken` closes the result
             let taken = Self(unsafe { socket(family.into(), SOCK_STREAM, IPPROTO_TCP) });
             if taken.0 == INVALID_SOCKET {
                 return Err(last_error());
             }
-            let result = match address {
+            Ok(taken)
+        }
+
+        fn take(&self, address: SocketAddr) -> io::Result<()> {
+            let family = family(&address);
+            match address {
                 SocketAddr::V4(address) => {
                     let mut raw = SOCKADDR_IN {
                         sin_family: family,
@@ -66,7 +113,7 @@ mod windows {
                         ..Default::default()
                     };
                     raw.sin_addr.S_un.S_addr = u32::from_ne_bytes(address.ip().octets());
-                    taken.bind(&raw)
+                    self.bind(&raw)
                 }
                 SocketAddr::V6(address) => {
                     let mut raw = SOCKADDR_IN6 {
@@ -75,10 +122,9 @@ mod windows {
                         ..Default::default()
                     };
                     raw.sin6_addr.u.Byte = address.ip().octets();
-                    taken.bind(&raw)
+                    self.bind(&raw)
                 }
-            };
-            result.map(|()| taken)
+            }
         }
 
         fn bind<T>(&self, address: &T) -> io::Result<()> {
@@ -91,6 +137,10 @@ mod windows {
                 Err(last_error())
             }
         }
+    }
+
+    fn family(address: &SocketAddr) -> ADDRESS_FAMILY {
+        if address.is_ipv4() { AF_INET } else { AF_INET6 }
     }
 
     impl Drop for Taken {

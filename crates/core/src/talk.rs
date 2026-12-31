@@ -16,7 +16,7 @@ use crate::{
     console::{self, SharedLog},
     docker::Docker,
     files,
-    rcon::Rcon,
+    rcon::{self, Rcon},
     status::started,
 };
 
@@ -157,6 +157,7 @@ impl Talk {
     ) -> Result<(), WorkError> {
         let cannot_save = |error: io::Error| WorkError::CannotSave(error.to_string());
         let before = self.identity();
+        let had_marker = marker.exists();
         files::replace(marker, "")?;
         // Even if the answer is lost, the command can have arrived
         let mut saving = TurnSavingOn {
@@ -164,7 +165,14 @@ impl Talk {
             marker,
             is_done: false,
         };
-        self.turn_saving_off().map_err(cannot_save)?;
+        if let Err(error) = self.turn_saving_off() {
+            // The server saves as before, so there is nothing to repair
+            saving.is_done = self.never_arrived(&error);
+            if saving.is_done && !had_marker {
+                let _ = fs::remove_file(marker);
+            }
+            return Err(cannot_save(error));
+        }
         self.save().map_err(cannot_save)?;
         let result = action();
         saving.is_done = true;
@@ -191,7 +199,21 @@ impl Talk {
 
     /// Lets the server save by itself again, and removes the marker. Returns whether it did not
     /// save by itself until now.
-    pub fn turn_saving_on(&self, marker: &Path) -> Result<bool, WorkError> {
+    fn turn_saving_on(&self, marker: &Path) -> Result<bool, WorkError> {
+        self.try_saving_on(marker, 3, PATIENCE)
+    }
+
+    /// The same for a server that the app looks at again each minute, so one attempt is enough.
+    pub fn repair_saving(&self, marker: &Path) -> Result<(), WorkError> {
+        self.try_saving_on(marker, 1, Duration::ZERO).map(drop)
+    }
+
+    fn try_saving_on(
+        &self,
+        marker: &Path,
+        least_attempts: u32,
+        patience: Duration,
+    ) -> Result<bool, WorkError> {
         let start = Instant::now();
         let mut attempts = 0;
         let result = loop {
@@ -200,7 +222,7 @@ impl Talk {
                 // If the first answer was lost, the order of the app was the one that did it
                 Ok(was_off) => break Ok(was_off || attempts > 1),
                 Err(error) if self.has_closed(&error) => break Err(closed()),
-                Err(error) if attempts >= 3 && start.elapsed() >= PATIENCE => {
+                Err(error) if attempts >= least_attempts && start.elapsed() >= patience => {
                     return Err(WorkError::SavingIsOff(error.to_string()));
                 }
                 Err(_) => thread::sleep(Duration::from_secs(1)),
@@ -208,6 +230,20 @@ impl Talk {
         };
         let _ = fs::remove_file(marker);
         result
+    }
+
+    /// Whether an error means that the server has not received a command.
+    fn never_arrived(&self, error: &io::Error) -> bool {
+        match self {
+            Self::Console { .. } => false,
+            Self::Rcon { .. } => rcon::never_arrived(error),
+            Self::Docker { .. } => {
+                let text = error.to_string().to_lowercase();
+                ["connection refused", "is not running"]
+                    .iter()
+                    .any(|sign| text.contains(sign))
+            }
+        }
     }
 
     /// Whether an error means that the server is no longer there, or that it says that it closes.

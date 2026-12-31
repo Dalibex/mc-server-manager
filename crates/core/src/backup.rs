@@ -9,7 +9,10 @@ use std::{
     time::{Duration, SystemTime, UNIX_EPOCH},
 };
 
-use crate::properties::{is_safe, safe_world as world_name};
+use crate::{
+    files,
+    properties::{is_safe, safe_world as world_name},
+};
 use serde::Serialize;
 
 use zip::{CompressionMethod, ZipArchive, ZipWriter, write::SimpleFileOptions};
@@ -404,7 +407,7 @@ impl Plan {
 
     fn load(restore: &Path) -> io::Result<Self> {
         let path = restore.join("plan");
-        let text = fs::read_to_string(&path).map_err(at(&path))?;
+        let text = files::read_text(&path, 64 << 10).map_err(at(&path))?;
         let mut lines = text.lines();
         let world = world_name(lines.next().unwrap_or_default()).map_err(at(&path))?;
         let known = world_folders(&world);

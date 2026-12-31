@@ -956,11 +956,12 @@ impl Manager {
             known.warned.retain(|(path, _)| *path != server.path);
         } else if *status == Status::Running {
             let result = match self.talk(server) {
-                Some(talk) => talk.turn_saving_on(&marker),
+                Some(talk) => talk.repair_saving(&marker),
                 None => Err(WorkError::SavingIsOff("code:unsupported".into())),
             };
             let mut known = lock(&self.servers);
-            if result.is_ok() {
+            // It saves by itself now, or it has closed and will do it when it starts
+            if !marker.exists() {
                 known.forget_saving_is_off(&server.path);
                 known.warned.retain(|(path, _)| *path != server.path);
             }
@@ -969,7 +970,7 @@ impl Manager {
             if let Err(error @ WorkError::SavingIsOff(_)) = result
                 && known.warned.insert((server.path.clone(), process))
             {
-                known.remember(&server.path, WorkKind::Backup, Some(error));
+                known.remember(&server.path, WorkKind::AutomaticBackup, Some(error));
             }
         }
     }
@@ -987,10 +988,7 @@ impl Manager {
                 Some(talk.ok_or_else(|| WorkError::CannotSave(reason.into()))?)
             }
             Status::Stopped(_) if !world_is_locked(&data) => None,
-            _ => {
-                let reason = "code:busy";
-                return Err(WorkError::CannotSave(reason.into()));
-            }
+            _ => return Err(busy()),
         };
         let (kind, prefix) = if is_automatic {
             (WorkKind::AutomaticBackup, AUTOMATIC)
@@ -1010,12 +1008,13 @@ impl Manager {
             let name = backup_name(&folder, prefix);
             let mut draft = None;
             let mut saved = None;
-            let before = Snapshot::of(&data, &world)?;
+            let level = data.join(&world).join("level.dat");
+            let before = version_of(&level);
             let result = match &talk {
                 Some(talk) => talk.while_saved(&folder.join(MARKER_FILE), || {
                     // The user can have changed the name of the world for the next start, or the
                     // answer can come from a copy of the server
-                    if !changes_soon(&before, &data, &world) {
+                    if !changes_soon(&level, before) {
                         return Err(WorkError::CannotSave("code:otherWorld".into()));
                     }
                     saved = Some(Snapshot::of_regions(&data, &world)?);
@@ -1949,20 +1948,25 @@ fn draft_of_closed(
     }
 }
 
-/// Whether a server has written this world after the order to save. The game always writes
-/// `level.dat` then. Some servers do it a moment after their answer.
-fn changes_soon(before: &Snapshot, data: &Path, world: &str) -> bool {
+/// The size and the date of a file, if it is there.
+fn version_of(file: &Path) -> Option<(u64, SystemTime)> {
+    let metadata = fs::metadata(file).ok()?;
+    Some((metadata.len(), metadata.modified().ok()?))
+}
+
+/// Whether a server has written the level of this world after the order to save. The game always
+/// does it then, and some servers do it a moment after their answer. The other files say less,
+/// because a server that nobody has asked to save also writes them.
+fn changes_soon(level: &Path, before: Option<(u64, SystemTime)>) -> bool {
     const PATIENCE: Duration = Duration::from_secs(if cfg!(test) { 1 } else { 10 });
     let start = Instant::now();
-    loop {
-        if !before.is_same(data, world) {
-            return true;
-        }
+    while version_of(level) == before {
         if start.elapsed() > PATIENCE {
             return false;
         }
         thread::sleep(Duration::from_millis(200));
     }
+    true
 }
 
 /// Looks at some servers from the thread of a work, which cannot wait for the monitor of the app.
@@ -2566,10 +2570,7 @@ mod tests {
         world.spawn(&manager, world.port);
 
         // While it starts, it does not answer to commands
-        assert!(matches!(
-            manager.back_up(server, false),
-            Err(WorkError::CannotSave(_))
-        ));
+        assert_eq!(manager.back_up(server, false), Err(busy()));
         let answers = Answers::on(&world.listener);
         until(|| state().status == Status::Running);
         fs::write(server.path.join("hold"), "").unwrap();
@@ -2751,6 +2752,50 @@ mod tests {
         assert!(marker.exists());
         manager.repair_saving(&servers[0], &Status::Stopped(None));
         assert!(!marker.exists());
+    }
+
+    #[test]
+    fn an_order_that_never_arrived_leaves_nothing_to_repair() {
+        let world = World::new();
+        let server = &world.servers[0];
+        write_world(server, "world");
+        // The user has turned it on, but the server reads its file only when it starts
+        let free = TcpListener::bind("127.0.0.1:0")
+            .and_then(|listener| listener.local_addr())
+            .unwrap();
+        world.allow_rcon(free.port());
+        let talk = Talk::Rcon {
+            rcon: Rcon::of(server).unwrap(),
+            process: Some(std::process::id()),
+        };
+        let marker = server.path.join(MARKER_FILE);
+        let start = Instant::now();
+        let result = talk.while_saved(&marker, || panic!("nothing is saved"));
+        assert!(matches!(result, Err(WorkError::CannotSave(_))));
+        assert!(!marker.exists());
+        // The one of an earlier backup stays, because that one did turn it off
+        fs::write(&marker, "").unwrap();
+        assert!(talk.while_saved(&marker, || Ok(())).is_err());
+        assert!(marker.exists());
+        assert!(
+            start.elapsed() < Duration::from_secs(12),
+            "it does not insist"
+        );
+    }
+
+    #[test]
+    fn a_warning_does_not_stay_when_the_server_closes_during_the_repair() {
+        let (_root, servers, docker, manager) = docker_world();
+        let server = &servers[0];
+        let marker = backups_folder(server).join(MARKER_FILE);
+        files::replace(&marker, "").unwrap();
+        let off = WorkError::SavingIsOff("no answer".into());
+        lock(&manager.servers).remember(&server.path, WorkKind::Backup, Some(off));
+        let error = "Error response from daemon: container mc is not running\n";
+        fs::write(docker.0.path().join("error.txt"), error).unwrap();
+        manager.repair_saving(server, &Status::Running);
+        assert!(!marker.exists());
+        assert!(lock(&manager.servers).results.is_empty());
     }
 
     #[test]
@@ -3011,7 +3056,7 @@ mod tests {
         let turn_on = |process| {
             fs::write(&marker, "").unwrap();
             let rcon = Rcon::of(&world.servers[0]).unwrap();
-            let result = Talk::Rcon { rcon, process }.turn_saving_on(&marker);
+            let result = Talk::Rcon { rcon, process }.repair_saving(&marker);
             (result, marker.exists())
         };
         let (result, is_marked) = turn_on(Some(std::process::id()));

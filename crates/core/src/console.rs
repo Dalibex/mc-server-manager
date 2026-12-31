@@ -2,7 +2,7 @@
 
 use std::{
     collections::VecDeque,
-    fs::File,
+    fs::{self, File},
     io::{self, BufRead, BufReader, Read, Seek, SeekFrom},
     path::{Path, PathBuf},
     process::{Child, Command, Stdio},
@@ -193,9 +193,11 @@ impl LogFile {
 
     /// Reads what the server has written since the last time.
     pub fn update(&mut self) -> io::Result<()> {
-        let mut file = match File::open(&self.file) {
+        let mut file = match fs::metadata(&self.file) {
             Err(error) if error.kind() == io::ErrorKind::NotFound => return Ok(()),
-            file => file?,
+            // A pipe would wait for ever
+            Ok(metadata) if !metadata.is_file() => return Ok(()),
+            _ => File::open(&self.file)?,
         };
         let length = file.metadata()?.len();
         let mut start = Vec::new();
