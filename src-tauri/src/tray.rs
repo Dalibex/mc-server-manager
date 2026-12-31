@@ -52,8 +52,10 @@ pub struct TrayTexts {
     pub docker_failed: String,
     pub ask_stop: String,
     pub ask_quit: String,
-    /// The same, while a server closes to start again.
+    /// What to add while a server closes to start again.
     pub ask_quit_restarting: String,
+    /// The same, with options that the user has not saved.
+    pub ask_quit_unsaved: String,
     /// The text of each code of an error.
     pub errors: HashMap<String, String>,
 }
@@ -113,6 +115,7 @@ impl Default for TrayTexts {
             ask_quit_restarting: text(
                 "A server is restarting. If you close the app, it stays off.",
             ),
+            ask_quit_unsaved: text("There are changes without saving, and they will be lost."),
             errors: HashMap::new(),
         }
     }

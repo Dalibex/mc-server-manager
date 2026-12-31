@@ -5,6 +5,7 @@ import {
   closingQuestionIsOpen,
   keepInBackground,
   onAskBeforeClosing,
+  onClosingCancelled,
   stopAndExit,
   type ClosingQuestion,
 } from "../api";
@@ -82,8 +83,14 @@ const listening = onAskBeforeClosing((asked) => {
     else if (asked === "servers") stop();
   }
 });
+const cancelling = onClosingCancelled(() => {
+  if (step.value === "stopping") step.value = "closed";
+});
 onMounted(() => listening);
-onUnmounted(async () => (await listening)());
+onUnmounted(async () => {
+  (await listening)();
+  (await cancelling)();
+});
 </script>
 
 <template>

@@ -346,6 +346,9 @@ export const stopAndExit = () => invoke<void>("stop_and_exit");
 /** Closes the window and leaves the icon. With `stays`, the app goes on also without servers. */
 export const keepInBackground = (stays: boolean) => invoke<void>("keep_in_background", { stays });
 
+/** The app was closing, but something failed, and the user has to read it. */
+export const onClosingCancelled = (react: () => void) => listen("closing-cancelled", react);
+
 /** Tells the app that the page works. Without it, the app closes the window by itself. */
 export const closingQuestionIsOpen = () => invoke<void>("closing_question_is_open");
 
@@ -380,6 +383,7 @@ export const TRAY_TEXTS = [
   "askStop",
   "askQuit",
   "askQuitRestarting",
+  "askQuitUnsaved",
 ] as const;
 export type TrayTexts = Record<(typeof TRAY_TEXTS)[number], string> & {
   /** The text of each code of an error. */
@@ -392,8 +396,8 @@ export const takeWantedStart = () => invoke<string | null>("take_wanted_start");
 /** The same, when the window was already open. */
 export const onStartWanted = (look: () => void) => listen("start-wanted", look);
 
-/** Whether the page has something that is not in the core. Then, closing the window only hides it.
- * While it works, the app does not end either. */
+/** Whether the page has something that is not in the core, such as changes without saving, and
+ * whether a server is about to start again. Then, closing the window only hides it. */
 export const keepPage = (isNeeded: boolean, isWorking: boolean) =>
   invoke<void>("keep_page", { isNeeded, isWorking });
 /** The app wants to know that the page works before it hides the window. */

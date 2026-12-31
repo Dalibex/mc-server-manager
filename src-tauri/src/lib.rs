@@ -587,6 +587,7 @@ pub fn run() {
             }
             Ok(())
         })
+        .on_menu_event(|app, event| background::press(app, event.id().as_ref()))
         .on_window_event(|window, event| match event {
             WindowEvent::CloseRequested { api, .. } => {
                 api.prevent_close();

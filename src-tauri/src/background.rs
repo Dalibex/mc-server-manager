@@ -44,10 +44,11 @@ pub struct Background {
     noticed: AtomicUsize,
     /// The window opens or closes. A double click on the icon asks twice for it.
     opening: Mutex<()>,
-    /// The page has something that is not in the core, such as changes without saving or a server
-    /// that has to start later. Then the window only hides.
+    /// The page has something that is not in the core, such as changes without saving. Then the
+    /// window only hides.
     page_is_needed: AtomicBool,
-    /// A server closes to start again, and only the page knows it. The app must not end before.
+    /// A server closes to start again, and only the page knows it. The window only hides, and the
+    /// app must not end before.
     page_is_working: AtomicBool,
     /// When the window closed for the last time. The user has seen what failed before.
     closed_at: Mutex<Option<Instant>>,
@@ -65,13 +66,19 @@ impl Background {
         texts.unwrap_or_else(PoisonError::into_inner).clone()
     }
 
-    /// Whether Docker has failed since the window closed, so nobody has read the reason.
+    /// Whether the page has something that would be lost with its window.
+    fn page_has_something(&self) -> bool {
+        self.page_is_needed.load(Ordering::SeqCst) || self.page_is_working.load(Ordering::SeqCst)
+    }
+
+    /// Whether an order of the user has failed since the window closed, so nobody has read the
+    /// reason.
     fn has_unread_failure(&self, servers: &Servers) -> bool {
         let closed_at = *self
             .closed_at
             .lock()
             .unwrap_or_else(PoisonError::into_inner);
-        closed_at.is_some_and(|moment| servers.has_failed_since(moment))
+        closed_at.is_some_and(|moment| servers.has_failed_order_since(moment))
     }
 
     /// Why Windows has to wait.
@@ -147,6 +154,9 @@ pub fn ask_before_closing(window: Window) {
 /// icons: the servers stay open, and nothing is lost.
 fn ask(window: &Window, question: Question) {
     let app = window.app_handle();
+    // The taskbar can also close a minimized window, and nobody would see the question
+    let _ = window.unminimize();
+    let _ = window.set_focus();
     if !page_answers(app, "ask-before-closing", Some(question)) {
         let _ = go_to_background(app, false, Page::HasFailed);
     }
@@ -236,11 +246,15 @@ pub fn keep_page(
     is_working: bool,
 ) {
     let _opening = background.opening.lock();
+    // The window has closed while its page said this
+    if app.webview_windows().is_empty() {
+        return;
+    }
     background.page_is_needed.store(is_needed, Ordering::SeqCst);
     background
         .page_is_working
         .store(is_working, Ordering::SeqCst);
-    if !is_needed && background.is_active() {
+    if !background.page_has_something() && background.is_active() {
         // It has ended while nobody could see it
         close_windows(&app);
     }
@@ -279,15 +293,15 @@ fn go_to_background(app: &AppHandle, stays: bool, page: Page) -> Result<(), Stri
         .closed_at
         .lock()
         .unwrap_or_else(PoisonError::into_inner) = Some(closed_at);
+    background.stays.store(stays, Ordering::SeqCst);
     background.is_active.store(true, Ordering::SeqCst);
     if let Err(error) = add_tray(app) {
         background.is_active.store(false, Ordering::SeqCst);
         return Err(error.to_string());
     }
-    background.stays.store(stays, Ordering::SeqCst);
     // A page that does not answer would come back in the same state
     if page == Page::Works
-        && background.page_is_needed.load(Ordering::SeqCst)
+        && background.page_has_something()
         && page_answers(app, "page-check", None)
     {
         for window in app.webview_windows().into_values() {
@@ -309,18 +323,18 @@ fn go_to_background(app: &AppHandle, stays: bool, page: Page) -> Result<(), Stri
             let background = app.state::<Background>();
             background.is_active()
                 && !background.stays.load(Ordering::SeqCst)
-                && !background.page_is_needed.load(Ordering::SeqCst)
+                && !background.page_has_something()
         };
         let is_in_background = || {
             let background = app.state::<Background>();
             background.is_active() && !background.stays.load(Ordering::SeqCst)
         };
         while is_in_background() {
-            if app
-                .state::<Servers>()
-                .close_if_empty(closed_at, wants_to_close)
-            {
-                return app.exit(0);
+            let servers = app.state::<Servers>();
+            match servers.close_if_empty(closed_at, wants_to_close) {
+                Closing::Done => return app.exit(0),
+                Closing::Failed => return show_window(app.clone()),
+                Closing::Cancelled | Closing::Waiting => {}
             }
             thread::sleep(Duration::from_secs(2));
         }
@@ -335,6 +349,10 @@ fn exit_after_the_servers(app: AppHandle, pause: Duration) {
             match closing {
                 Closing::Cancelled => return,
                 Closing::Waiting => thread::sleep(pause),
+                Closing::Failed => {
+                    let _ = app.emit("closing-cancelled", ());
+                    return show_window(app.clone());
+                }
                 Closing::Done => return app.exit(0),
             }
         }
@@ -456,19 +474,6 @@ fn add_tray(app: &AppHandle) -> tauri::Result<()> {
         .tooltip(tooltip(&texts, has_servers))
         .menu(&menu)
         .show_menu_on_left_click(false)
-        .on_menu_event(|app, event| {
-            let (app, id) = (app.clone(), event.id().as_ref().to_owned());
-            // The servers can be busy, and the questions wait for the user
-            thread::spawn(move || match id.as_str() {
-                "open" => open_window(&app),
-                "quit" => quit(&app),
-                _ => {
-                    if let Some((action, server)) = Action::of(&id) {
-                        run_action(&app, action, &server);
-                    }
-                }
-            });
-        })
         .on_tray_icon_event(|icon, event| match event {
             TrayIconEvent::Click {
                 button: MouseButton::Left,
@@ -489,6 +494,22 @@ fn add_tray(app: &AppHandle) -> tauri::Result<()> {
     Ok(())
 }
 
+/// The user has pressed an entry of the menu. The app listens once, because Tauri keeps what each
+/// icon adds, also after the icon has gone, and then every press would count twice.
+pub fn press(app: &AppHandle, id: &str) {
+    let (app, id) = (app.clone(), id.to_owned());
+    // The servers can be busy, and the questions wait for the user
+    thread::spawn(move || match id.as_str() {
+        "open" => open_window(&app),
+        "quit" => quit(&app),
+        _ => {
+            if let Some((action, server)) = Action::of(&id) {
+                run_action(&app, action, &server);
+            }
+        }
+    });
+}
+
 /// A question or an error of the icon, which has no window. It returns whether the user agrees.
 fn ask_from_tray(app: &AppHandle, text: String, agree: Option<String>) -> bool {
     let texts = app.state::<Background>().texts();
@@ -506,24 +527,34 @@ fn quit(app: &AppHandle) {
     let background = app.state::<Background>();
     let texts = background.texts();
     let has_servers = has_servers(app);
-    let is_restarting = background.page_is_working.load(Ordering::SeqCst);
+    // The page is only hidden, and what it has would be lost
+    let mut questions = Vec::new();
+    if has_servers {
+        questions.push(texts.ask_quit);
+    }
+    if background.page_is_working.load(Ordering::SeqCst) {
+        questions.push(texts.ask_quit_restarting);
+    }
+    if background.page_is_needed.load(Ordering::SeqCst) {
+        questions.push(texts.ask_quit_unsaved);
+    }
     let agree = if has_servers {
         texts.stop_and_quit
     } else {
         texts.quit
     };
-    let question = if is_restarting {
-        texts.ask_quit_restarting
-    } else {
-        texts.ask_quit
-    };
-    if (!has_servers && !is_restarting) || ask_from_tray(app, question, Some(agree)) {
-        // A page that is only hidden could start a server again
-        let opening = background.opening.lock();
-        close_windows(app);
-        drop(opening);
-        stop_and_exit(app.clone(), app.state());
+    if !questions.is_empty() && !ask_from_tray(app, questions.join("\n\n"), Some(agree)) {
+        return;
     }
+    {
+        let _opening = background.opening.lock();
+        // A page that is only hidden could start a server again. If the user has opened the window
+        // to look before the answer, it stays, because there is no icon.
+        if background.is_active() {
+            close_windows(app);
+        }
+    }
+    stop_and_exit(app.clone(), app.state());
 }
 
 fn run_action(app: &AppHandle, action: Action, path: &Path) {

@@ -100,6 +100,7 @@ export function useLook() {
       askStop: t("tray.askStop", { name: "{name}" }),
       askQuit: t("tray.askQuit"),
       askQuitRestarting: t("leave.restarting"),
+      askQuitUnsaved: t("leave.drafts"),
       errors: { ...codes(tm("errors")), ...codes(tm("backups.error")) },
     };
     // Without them, the icon has its texts in English

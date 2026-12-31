@@ -90,8 +90,12 @@ struct Servers {
     stopping: HashMap<PathBuf, Stopping>,
     /// The last lines of the servers that closed by themselves.
     failures: HashMap<PathBuf, String>,
-    /// The errors of the last Docker command, and when it failed.
-    errors: HashMap<PathBuf, (String, Instant)>,
+    /// The errors of the last Docker command.
+    errors: HashMap<PathBuf, String>,
+    /// When something that the user asked for failed the last time.
+    order_failed_at: Option<Instant>,
+    /// The same for what happens alone: an automatic backup, or a server that closes by itself.
+    failed_alone_at: Option<Instant>,
     /// The open servers in the last check.
     open: HashMap<PathBuf, Open>,
     /// The containers in the last check, open or not.
@@ -199,16 +203,17 @@ struct Open {
 
 struct Stopping {
     since: Instant,
-    /// The process from another program. When it is gone, the server has closed.
-    process: Option<u32>,
+    /// The process from another program, and when it started, because the system uses the numbers
+    /// again. When it is gone, the server has closed.
+    process: Option<(u32, Option<u64>)>,
 }
 
-#[derive(Default, PartialEq)]
+#[derive(Default, Clone, Copy, PartialEq)]
 enum Exit {
     #[default]
     No,
-    /// The app closes when its servers have closed.
-    Waiting,
+    /// The app closes when its servers have closed. The user asked for it at that moment.
+    Waiting(Instant),
     Now,
 }
 
@@ -217,6 +222,8 @@ enum Exit {
 pub enum Closing {
     Cancelled,
     Waiting,
+    /// Something went wrong meanwhile, so the app stays until the user reads it.
+    Failed,
     Done,
 }
 
@@ -362,7 +369,20 @@ impl Manager {
 
     /// Returns one state for each server, in the same order.
     pub fn check(&self, servers: &[Server]) -> Vec<ServerState> {
-        lock(&self.servers).list = servers.to_vec();
+        {
+            let mut known = lock(&self.servers);
+            let Servers {
+                list,
+                open,
+                children,
+                ..
+            } = &mut *known;
+            *list = servers.to_vec();
+            // Nobody would notice that a server of another folder closes
+            open.retain(|path, _| {
+                children.contains_key(path) || servers.iter().any(|server| server.path == *path)
+            });
+        }
         self.check_with(&mut lock(&self.monitor), servers)
     }
 
@@ -1130,11 +1150,12 @@ impl Manager {
         !known.work.is_empty() || !known.jobs.is_empty()
     }
 
-    /// Whether an order to Docker has failed after a moment, such as the one when the window closed.
-    pub fn has_failed_since(&self, moment: Instant) -> bool {
+    /// Whether something that the user asked for has failed after a moment, such as the one when the
+    /// window closed.
+    pub fn has_failed_order_since(&self, moment: Instant) -> bool {
         let mut known = lock(&self.servers);
         known.notice_ends();
-        known.has_failed_since(moment)
+        known.order_failed_at.is_some_and(|time| time >= moment)
     }
 
     /// Asks an open server to write its world to the disk, and returns when it is there.
@@ -1208,7 +1229,7 @@ impl Manager {
     /// Asks all the servers of the app to save and close, because the app closes too.
     pub fn close_children(&self) {
         let mut known = lock(&self.servers);
-        known.exit = Exit::Waiting;
+        known.exit = Exit::Waiting(Instant::now());
         known.stop_children();
     }
 
@@ -1218,27 +1239,32 @@ impl Manager {
     }
 
     /// Prepares the app to close if it has nothing to do and `wants_to` is still true. A window
-    /// that opens changes the answer inside `stay_open`. The app also stays if Docker has failed
-    /// since `closed_at`, when the window closed, because nobody has read the reason.
-    pub fn close_if_empty(&self, closed_at: Instant, wants_to: impl FnOnce() -> bool) -> bool {
+    /// that opens changes the answer inside `stay_open`.
+    ///
+    /// `closed_at` is when the window closed. If something has failed since then, nobody has read
+    /// the reason, and it would be lost with the app.
+    pub fn close_if_empty(&self, closed_at: Instant, wants_to: impl FnOnce() -> bool) -> Closing {
         let mut known = lock(&self.servers);
         known.notice_ends();
-        if known.needs_app().is_some()
-            || known.is_busy()
-            || known.has_failed_since(closed_at)
-            || !wants_to()
-        {
-            return false;
+        // The app is what makes the computer wait for the other servers
+        if known.is_shutting_down || known.needs_app().is_some() || known.is_busy() {
+            return Closing::Waiting;
+        }
+        if !wants_to() {
+            return Closing::Cancelled;
+        }
+        if known.has_failed_since(closed_at) {
+            return Closing::Failed;
         }
         known.exit = Exit::Now;
-        true
+        Closing::Done
     }
 
     /// Cancels `close_children`, because the user opened the app again. The app cannot decide
     /// to close during `action`.
     pub fn stay_open(&self, action: impl FnOnce()) {
         let mut known = lock(&self.servers);
-        if known.exit == Exit::Waiting {
+        if matches!(known.exit, Exit::Waiting(_)) {
             known.exit = Exit::No;
         }
         action();
@@ -1280,6 +1306,7 @@ impl Servers {
             if !requested && !(exit.success() && child.was_ready) {
                 child.wait_for_lines();
                 self.failures.insert(path.clone(), child.last_lines());
+                self.failed_alone_at = Some(Instant::now());
             }
             console::lock(&child.log).is_closed = true;
             self.old_logs.insert(path, child.log);
@@ -1308,14 +1335,17 @@ impl Servers {
             }
             let result = job.result.join();
             if let Err(error) = result.unwrap_or_else(|_| Err("the app failed".into())) {
-                let text = last_lines(error.lines());
-                self.errors.insert(path, (text, Instant::now()));
+                self.errors.insert(path, last_lines(error.lines()));
+                self.order_failed_at = Some(Instant::now());
             }
         }
     }
 
     fn has_failed_since(&self, moment: Instant) -> bool {
-        self.errors.values().any(|(_, time)| *time >= moment)
+        let mut failures = [self.order_failed_at, self.failed_alone_at]
+            .into_iter()
+            .flatten();
+        failures.any(|time| time >= moment)
     }
 
     /// The servers of the app, the works and the orders to Docker that have not ended.
@@ -1328,7 +1358,7 @@ impl Servers {
     fn is_waiting_for_a_stop(&self) -> bool {
         let mut processes = self.stopping.values().filter_map(|one| one.process);
         self.jobs.values().any(|job| !job.is_start)
-            || processes.any(|process| started(process).is_some())
+            || processes.any(|(id, time)| time.is_some() && started(id) == time)
     }
 
     fn has_unread_failure(&self, folder: &Path) -> bool {
@@ -1346,6 +1376,13 @@ impl Servers {
     }
 
     fn remember(&mut self, folder: &Path, kind: WorkKind, error: Option<WorkError>) {
+        if error.is_some() {
+            let failed_at = match kind {
+                WorkKind::AutomaticBackup => &mut self.failed_alone_at,
+                WorkKind::Backup | WorkKind::Restore => &mut self.order_failed_at,
+            };
+            *failed_at = Some(Instant::now());
+        }
         if kind == WorkKind::AutomaticBackup && !matches!(error, Some(WorkError::SavingIsOff(_))) {
             if error.is_none() {
                 // The server has saved again at the end of this one
@@ -1435,7 +1472,7 @@ impl Servers {
             self.open.remove(path);
         }
         let is_gone = |stopping: &Stopping| match found.process {
-            Some(process) => stopping.process != Some(process),
+            Some(process) => stopping.process.is_none_or(|(id, _)| id != process),
             None => looks_closed(&found.status),
         };
         let is_ours = self.children.contains_key(path) || self.jobs.contains_key(path);
@@ -1443,11 +1480,6 @@ impl Servers {
             self.stopping.remove(path);
         }
 
-        let port = found.port.or(match (server.runtime, &found.status) {
-            // Docker opens the port before the server is ready
-            (Runtime::Docker, Status::Starting) => server.port,
-            _ => None,
-        });
         let mut status = found.status;
         if status == Status::Running
             && let Some(child) = self.children.get_mut(path)
@@ -1460,6 +1492,11 @@ impl Servers {
         if is_starting && looks_closed(&status) {
             status = Status::Starting;
         }
+        // It has its port before anybody can see it there, and no other server may take it
+        let port = found.port.or(match (server.runtime, &status) {
+            (Runtime::Docker, Status::Starting) => server.port,
+            _ => self.children.get(path).map(|child| child.port),
+        });
         if let Some(stopping) = self.stopping.get(path) {
             let is_slow = stopping.since.elapsed() > SLOW_STOP;
             status = Status::Stopping(is_slow.then_some(Reason::SlowStop));
@@ -1477,7 +1514,7 @@ impl Servers {
                 limit_mb: self.children.get(path).map(|child| child.memory_mb),
                 ..usage
             }),
-            error: self.errors.get(path).map(|(text, _)| text.clone()),
+            error: self.errors.get(path).cloned(),
             work: self.work.get(path).map(Work::state),
             result: self.results.get(path).cloned(),
         }
@@ -1497,17 +1534,22 @@ impl Servers {
 
     fn closing(&mut self) -> Closing {
         self.notice_ends();
-        if self.exit == Exit::Waiting {
-            self.stop_children();
+        let since = match self.exit {
+            Exit::No => return Closing::Cancelled,
+            Exit::Now => return Closing::Done,
+            Exit::Waiting(since) => since,
+        };
+        self.stop_children();
+        // The app is what makes the computer wait for the other servers
+        if self.is_busy() || self.is_shutting_down {
+            return Closing::Waiting;
         }
-        match self.exit {
-            Exit::No => Closing::Cancelled,
-            Exit::Waiting if self.is_busy() => Closing::Waiting,
-            Exit::Waiting | Exit::Now => {
-                self.exit = Exit::Now;
-                Closing::Done
-            }
+        if self.has_failed_since(since) {
+            self.exit = Exit::No;
+            return Closing::Failed;
         }
+        self.exit = Exit::Now;
+        Closing::Done
     }
 
     /// The ones with a backup in progress stop after it.
@@ -1590,7 +1632,7 @@ impl Stopping {
     fn now(process: Option<u32>) -> Self {
         Self {
             since: Instant::now(),
-            process,
+            process: process.map(|id| (id, started(id))),
         }
     }
 }
@@ -2948,10 +2990,10 @@ mod tests {
         let manager = Manager::default();
         let now = Instant::now();
         let hold = keep_busy(&manager, &world.servers[0], WorkKind::Backup);
-        assert!(!manager.close_if_empty(now, || true));
+        assert_eq!(manager.close_if_empty(now, || true), Closing::Waiting);
         let other = keep_busy(&manager, &world.servers[1], WorkKind::Backup);
         drop((hold, other));
-        until(|| manager.close_if_empty(now, || true));
+        until(|| manager.close_if_empty(now, || true) == Closing::Done);
         assert!(manager.back_up(&world.servers[0], false).is_err());
     }
 
@@ -2966,11 +3008,97 @@ mod tests {
             manager.start(&servers[0], &servers, &request).unwrap(),
             None
         );
-        until(|| manager.has_failed_since(closed_at));
+        until(|| manager.has_failed_order_since(closed_at));
         assert!(!manager.has_work());
-        assert!(!manager.close_if_empty(closed_at, || true));
+        let close = |closed_at| manager.close_if_empty(closed_at, || true);
+        assert_eq!(close(closed_at), Closing::Failed);
         // The window opened and closed again, so the user has seen it
-        assert!(manager.close_if_empty(Instant::now(), || true));
+        assert_eq!(close(Instant::now()), Closing::Done);
+    }
+
+    #[test]
+    fn the_app_does_not_end_before_somebody_reads_what_failed() {
+        let world = World::new();
+        let server = &world.servers[0];
+        let manager = Manager::default();
+        let fail = |kind| {
+            let work = |_: SharedProgress| Err(WorkError::DiskFull);
+            manager.run_work(server, kind, work).unwrap();
+        };
+        let closed = || {
+            let mut answer = Closing::Waiting;
+            until(|| {
+                answer = manager.closing();
+                answer != Closing::Waiting
+            });
+            answer
+        };
+        for (kind, is_order) in [(WorkKind::Backup, true), (WorkKind::AutomaticBackup, false)] {
+            let closed_at = Instant::now();
+            fail(kind);
+            until(|| manager.close_if_empty(closed_at, || true) == Closing::Failed);
+            // What nobody asked for does not open the window while the app goes on
+            assert_eq!(manager.has_failed_order_since(closed_at), is_order);
+            // The user closes the app during the backup
+            fail(kind);
+            manager.close_children();
+            assert_eq!(closed(), Closing::Failed);
+            assert_eq!(manager.closing(), Closing::Cancelled);
+        }
+
+        let closed_at = Instant::now();
+        world.spawn(&manager, world.port);
+        manager.kill(server).unwrap();
+        until(|| manager.close_if_empty(closed_at, || true) == Closing::Failed);
+        manager.close_children();
+        assert_eq!(closed(), Closing::Done, "the user has seen all of it");
+    }
+
+    #[test]
+    fn the_app_does_not_end_while_the_computer_waits_for_another_server() {
+        let manager = Manager::default();
+        let _shutdown = manager.begin_shutdown();
+        let now = Instant::now();
+        assert_eq!(manager.close_if_empty(now, || true), Closing::Waiting);
+        manager.close_children();
+        assert_eq!(manager.closing(), Closing::Waiting);
+        manager.cancel_shutdown();
+        assert_eq!(manager.closing(), Closing::Done);
+    }
+
+    #[test]
+    fn a_container_that_docker_still_creates_has_its_port() {
+        let (_root, mut servers, docker, manager) = docker_world();
+        servers[0].port = Some(25599);
+        docker.answer("");
+        let hold = docker.0.path().join("hold.txt");
+        fs::write(&hold, "").unwrap();
+        let request = StartRequest::default();
+        manager.start(&servers[0], &servers, &request).unwrap();
+        let state = manager.check(&servers).remove(0);
+        assert_eq!((state.status, state.port), (Status::Starting, Some(25599)));
+        fs::remove_file(hold).unwrap();
+        until(|| {
+            manager.needs_app();
+            !manager.has_work()
+        });
+    }
+
+    #[test]
+    fn forgets_the_open_servers_of_another_folder() {
+        let (_root, servers, _docker, manager) = docker_world();
+        let backups = BackupSettings {
+            every_minutes: Some(30),
+            keep: 2,
+        };
+        let settings = LaunchSettings {
+            backups,
+            ..Default::default()
+        };
+        launch::save_settings(&servers[0].path, &settings).unwrap();
+        assert_eq!(manager.needs_app(), Some(NeedsApp::Backups));
+        manager.check(&[]);
+        assert_eq!(manager.needs_app(), None);
     }
 
     #[test]

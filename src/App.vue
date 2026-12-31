@@ -32,14 +32,16 @@ watchEffect(() => (isWaiting.value = waiting.value.size > 0));
 // The window can close while the page has something that is not in the core
 const isWorking = computed(() => isWaiting.value || busy.value);
 const problems = computed(() => failures.value.size + (blocked.value ? 1 : 0));
+async function tellTheApp() {
+  // The window must be open before the app knows that the page has ended
+  if (problems.value && !(await isWindowVisible())) await api.showWindow();
+  await api.keepPage(hasDrafts.value || problems.value > 0, isWorking.value);
+}
+/** One at a time, because the last one to arrive counts. */
+let telling = Promise.resolve();
 watch(
   [isWorking, hasDrafts, problems],
-  async () => {
-    // The window must be open before the app knows that the page has ended
-    if (problems.value && !(await isWindowVisible())) await api.showWindow();
-    const isNeeded = isWorking.value || hasDrafts.value || problems.value > 0;
-    await api.keepPage(isNeeded, isWorking.value);
-  },
+  () => void (telling = telling.then(tellTheApp).catch(() => undefined)),
   { immediate: true },
 );
 const selectedPath = ref<string | null>(null);
