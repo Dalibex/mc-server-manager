@@ -2,7 +2,7 @@
 
 A desktop app for Windows and Linux that manages the Minecraft servers on your computer, with or without Docker.
 
-> **First version.** Download the installer for Windows or Linux from [the releases](https://github.com/Dalibex/mc-server-manager/releases). Keep your own copy of your worlds. The installers are not signed, so Windows can warn you before it opens the file.
+> **First version.** Download the installer for Windows, Ubuntu or Debian from [the releases](https://github.com/Dalibex/mc-server-manager/releases). Keep your own copy of your worlds. The installers are not signed, so Windows can warn you before it opens the file.
 
 ## What it does
 
