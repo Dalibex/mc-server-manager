@@ -119,9 +119,11 @@ const reasonText = computed(() => reasonOf(state));
   <article class="flex min-h-full flex-col gap-5">
     <header class="grid grid-cols-[minmax(0,1fr)] gap-3">
       <!-- A narrow window needs the room for the name and the buttons -->
-      <div class="group @container overflow-hidden rounded-2xl bg-raised">
+      <div class="@container overflow-hidden rounded-2xl bg-raised">
         <div class="flex">
-          <div class="relative hidden min-h-32 w-64 shrink-0 @xl:block @4xl:min-h-40 @4xl:w-80">
+          <div
+            class="group/banner relative hidden min-h-32 w-64 shrink-0 @xl:block @4xl:min-h-40 @4xl:w-80"
+          >
             <ServerBanner :server="server" class="absolute! inset-0" />
             <BannerButton
               :name="server.name"

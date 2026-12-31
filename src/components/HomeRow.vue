@@ -36,13 +36,17 @@ const backup = computed(() => {
 </script>
 
 <template>
-  <li class="group relative flex items-center gap-4 overflow-hidden rounded-2xl bg-raised pr-4">
-    <div class="relative min-h-20 w-32 shrink-0 self-stretch sm:w-44">
+  <li class="server-card flex items-center gap-4 pr-4">
+    <!-- Over the button of the card, to know when the pointer is on the banner -->
+    <div
+      class="group/banner relative z-10 min-h-20 w-32 shrink-0 self-stretch sm:w-44"
+      @click="emit('open')"
+    >
       <ServerBanner :server="item.server" class="absolute! inset-0" />
       <BannerButton
         :name="item.server.name"
-        class="absolute top-2 left-2 z-10"
-        @click="emit('changeBanner')"
+        class="absolute top-2 left-2"
+        @click.stop="emit('changeBanner')"
       />
     </div>
     <ServerIcon :server="item.server" class="size-9" />

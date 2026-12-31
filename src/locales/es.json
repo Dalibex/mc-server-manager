@@ -688,7 +688,7 @@
     "changeOf": "Cambiar el banner de {name}",
     "title": "Banner de {name}",
     "text": "Solo se ve en esta app.",
-    "remove": "Volver al de siempre",
+    "remove": "Restablecer",
     "none": "El banner de siempre",
     "bestSize": "El mejor tamaño es {width} × {height} píxeles. Puedes elegir la parte de una más grande.",
     "plain": "O un color liso:",

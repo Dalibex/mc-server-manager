@@ -1,8 +1,8 @@
 <script setup lang="ts">
 import { useI18n } from "vue-i18n";
 
-/** It is over the banner, so its colors do not follow the theme. It appears when the pointer or the
- * focus is on the server, whose element needs the class `group`. */
+/** It is over the banner, so its colors do not follow the theme. It appears when the pointer is
+ * on the banner, whose element needs the class `group/banner`, or when it has the focus. */
 const { name } = defineProps<{ name: string }>();
 const { t } = useI18n();
 </script>
@@ -10,7 +10,7 @@ const { t } = useI18n();
 <template>
   <button
     type="button"
-    class="grid size-9 place-items-center rounded-full bg-black/65 text-white opacity-0 transition-opacity group-focus-within:opacity-100 group-hover:opacity-100 hover:bg-black/85 focus-visible:-outline-offset-3! focus-visible:outline-white!"
+    class="grid size-9 place-items-center rounded-full bg-black/65 text-white opacity-0 transition-opacity group-hover/banner:opacity-100 focus-visible:opacity-100 hover:bg-black/85 focus-visible:-outline-offset-3! focus-visible:outline-white!"
     :aria-label="t('banner.changeOf', { name })"
     :title="t('banner.change')"
   >

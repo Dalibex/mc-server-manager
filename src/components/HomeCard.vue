@@ -33,15 +33,19 @@ const names = computed(() => (players.value ? namesOf(item.state) : []));
 </script>
 
 <template>
-  <li class="group @container relative overflow-hidden rounded-2xl bg-raised">
+  <li class="server-card @container">
     <!-- In a wide card, the whole banner would be too high above the rest -->
     <div class="flex h-full flex-col @2xl:flex-row">
-      <div class="relative aspect-[2/1] shrink-0 @2xl:w-[45%] @2xl:max-w-md">
+      <!-- Over the button of the card, to know when the pointer is on the banner -->
+      <div
+        class="group/banner relative z-10 aspect-[2/1] shrink-0 @2xl:w-[45%] @2xl:max-w-md"
+        @click="emit('open')"
+      >
         <ServerBanner :server="item.server" class="absolute! inset-0" />
         <BannerButton
           :name="item.server.name"
-          class="absolute top-2 left-2 z-10"
-          @click="emit('changeBanner')"
+          class="absolute top-2 left-2"
+          @click.stop="emit('changeBanner')"
         />
       </div>
       <div class="flex min-w-0 flex-1 flex-col gap-4 p-4 @2xl:justify-center @2xl:p-6">
