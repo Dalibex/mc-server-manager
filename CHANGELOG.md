@@ -26,3 +26,6 @@ This file lists the changes that a user of the app can notice. It follows [Keep 
 - The app can always stay next to the clock when the window closes, to go on measuring the servers and making the backups.
 - Dark theme, light theme, or the one of the system.
 - Interface in English and Spanish, which you can choose.
+
+[Unreleased]: https://github.com/Dalibex/mc-server-manager/compare/v0.1.0...HEAD
+[0.1.0]: https://github.com/Dalibex/mc-server-manager/releases/tag/v0.1.0
