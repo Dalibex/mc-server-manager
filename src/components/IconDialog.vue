@@ -1,13 +1,15 @@
 <script setup lang="ts">
-import { computed, onMounted, shallowRef, useId, useTemplateRef } from "vue";
+import { computed, onBeforeUnmount, onMounted, shallowRef, useId, useTemplateRef } from "vue";
 import { useI18n } from "vue-i18n";
 import { gameOptions, type GameOptions, type Server } from "../api";
+import { cropOf, ICON_SIZE, needsFrame, type Crop } from "../crop";
 import { useErrorText } from "../errors";
 import { imageOf } from "../faces";
-import { iconFromFile, iconFromUrl } from "../iconImage";
+import { iconFromCrop, iconFromUrl } from "../iconImage";
 import { LOADER_ICONS } from "../loaderIcons";
 import { changeIcon, iconOf, iconsOf } from "../serverIcons";
 import AppDialog from "./AppDialog.vue";
+import ImageFrame from "./ImageFrame.vue";
 import MotdPreview from "./MotdPreview.vue";
 
 /** One picture for the app and for the list of the game. Nothing changes until the user saves. */
@@ -52,6 +54,15 @@ const isSaving = shallowRef(false);
 const isOpening = shallowRef(false);
 const fileInput = useTemplateRef("fileInput");
 
+/** An image of the user, while they choose the part that they want. */
+const frame = shallowRef<{ image: ImageBitmap; name: string; crop: Crop } | null>(null);
+function setFrame(next: typeof frame.value) {
+  // A large image takes a lot of memory
+  if (frame.value && frame.value.image !== next?.image) frame.value.image.close();
+  frame.value = next;
+}
+onBeforeUnmount(() => setFrame(null));
+
 /** The last choice wins, also if an earlier image takes longer to open. */
 let turn = 0;
 async function choose(name: string, make: () => Promise<Uint8Array>, loader: Loader | null) {
@@ -59,6 +70,7 @@ async function choose(name: string, make: () => Promise<Uint8Array>, loader: Loa
   const mine = ++turn;
   error.value = null;
   isOpening.value = true;
+  setFrame(null);
   try {
     const png = await make();
     if (mine !== turn) return;
@@ -74,7 +86,31 @@ function chooseFile(event: Event) {
   const file = event.target.files?.[0];
   // The same file again must also count as a change
   event.target.value = "";
-  if (file) void choose(file.name, () => iconFromFile(file), null);
+  if (!file) return;
+  void choose(
+    file.name,
+    async () => {
+      const mine = turn;
+      const image = await createImageBitmap(file);
+      const crop = cropOf(image);
+      const png = await iconFromCrop(image, crop);
+      if (mine === turn && needsFrame(image)) setFrame({ image, name: file.name, crop });
+      else image.close();
+      return png;
+    },
+    null,
+  );
+}
+
+/** The preview follows the frame. A slow drawing does not replace a newer one. */
+async function reframe(crop: Crop) {
+  if (!frame.value || isSaving.value) return;
+  const { image, name } = frame.value;
+  const mine = ++turn;
+  setFrame({ image, name, crop });
+  const png = await iconFromCrop(image, crop);
+  if (mine !== turn) return;
+  choice.value = { kind: "new", png, image: imageOf(png.slice().buffer), name, loader: null };
 }
 
 function remove() {
@@ -82,6 +118,7 @@ function remove() {
   turn++;
   isOpening.value = false;
   error.value = null;
+  setFrame(null);
   choice.value = { kind: iconsOf(server).own ? "none" : "same" };
   // The button disappears
   fileInput.value?.focus();
@@ -119,6 +156,13 @@ onMounted(async () => {
       :icon="shown"
     />
 
+    <ImageFrame
+      v-if="frame"
+      :image="frame.image"
+      :model-value="frame.crop"
+      @update:model-value="reframe"
+    />
+
     <div class="flex flex-wrap items-center gap-2">
       <label
         :for="`${id}-file`"
@@ -137,6 +181,7 @@ onMounted(async () => {
       <button v-if="canRemove" type="button" class="btn text-text" @click="remove">
         {{ t("icon.remove") }}
       </button>
+      <p class="text-sm">{{ t("icon.bestSize", { size: ICON_SIZE }) }}</p>
     </div>
 
     <div class="grid gap-2" role="group" :aria-labelledby="`${id}-ours`">
