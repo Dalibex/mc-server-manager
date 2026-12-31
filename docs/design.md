@@ -107,8 +107,9 @@ The log hides the two lines that the game writes for each RCON connection from t
 
 `server-icon.png` is the picture of the server in the list of the game, and the app shows the same one. Without it, both show `icon.png` of the world, which the worlds of a single player have, and then the app shows the type of the server.
 
-- **The interface makes the picture** from the image of the user: it cuts the largest square in the middle and writes a PNG file of 64 by 64, the only size that the game accepts. The core checks the size again before it writes the file.
+- **The interface makes the picture** from the part of an image that the user chooses, and writes a PNG file of 64 by 64, the only size that the game accepts. The core checks the size again before it writes the file.
 - **The app never loses a picture that it did not make**, because the user may have no other copy. It signs its own files with the standard `Software` note of PNG, and copies any other one to `server-icon.old.png`, `server-icon.old-2.png` and so on before it changes the file.
+- **The items of Minecraft come from the game on the computer.** They belong to Mojang, so the app does not contain them or download them. The core reads the newest `.jar` file in `.minecraft/versions`, with the names in the language that the launcher has. The interface draws a block as the inventory does.
 - **The game reads the file when the server starts**, so the app says that a running server needs a restart.
 
 ## Players

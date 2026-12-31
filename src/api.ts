@@ -263,6 +263,9 @@ export const saveServerIcon = (server: Server, icon: Uint8Array) =>
 export const removeServerIcon = (server: Server) =>
   invoke<void>("remove_server_icon", { server: server.path });
 
+/** The items of the Minecraft on this computer. `readGameItems` explains the answer. */
+export const gameItems = (language: string) => invoke<ArrayBuffer>("game_items", { language });
+
 /** Opens `server.properties` in the text editor of the system. */
 export const openGameOptions = (server: Server) =>
   invoke<void>("open_game_options", { server: server.path });

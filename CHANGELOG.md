@@ -11,6 +11,7 @@ This file lists the changes that a user of the app can notice. It follows [Keep 
 - Any frequency and number of automatic backups, with the space that they will take.
 - The side panel can collapse to its icons, and its border moves to change the width.
 - Choice of the part of an image that becomes the icon of a server.
+- Any item or block of Minecraft as the icon of a server, if the game is installed on the computer.
 - Backups of a server with Docker while Docker is closed. The app discards the backup if Docker opens in the middle.
 
 ### Changed
