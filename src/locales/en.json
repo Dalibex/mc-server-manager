@@ -123,14 +123,18 @@
     "title": {
       "servers": "A server is running",
       "backups": "Automatic backups are on",
-      "tray": "The app goes on in the hidden icons"
+      "tray": "The app goes on in the hidden icons",
+      "unsaved": "There are changes without saving"
     },
     "text": {
       "servers": "If you close the app, it saves the world and stops the server first. You can also leave it running, and the app stays in the hidden icons until the server stops.",
       "backups": "Your server continues without the app, but its automatic backups only work while the app is open. It can stay in the hidden icons.",
       "tray": "They are in the taskbar, behind the arrow next to the clock. From there, the app goes on with your servers and their automatic backups, and you can open it again. To change it, go to the settings of the app.",
+      "unsaved": "The options of a server have changes that you have not saved. If you close the app, they are lost.",
       "trayOther": "Its icon is with the other icons of the system. From there, the app goes on with your servers and their automatic backups, and you can open it again. To change it, go to the settings of the app."
     },
+    "drafts": "Some options have changes without saving. If you close the app, they are lost.",
+    "restarting": "A server is restarting. If you close the app, it stays off.",
     "again": "If you close the window again, the app saves and stops the server.",
     "keep": "Keep in the hidden icons",
     "understood": "Got it",
@@ -184,7 +188,7 @@
     },
     "levelTitle": {
       "all": "Every line",
-      "mine": "Your commands and what they write in the chat",
+      "mine": "What your commands leave in the log",
       "warning": "Warnings and errors",
       "error": "Only errors"
     },

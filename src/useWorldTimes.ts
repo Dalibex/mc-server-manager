@@ -7,21 +7,22 @@ const PAUSE = 30_000;
 /** The game writes its world every five minutes. After that, it is paused without players. */
 const LONGEST_WITHOUT_SAVE = 5 * 60_000 + PAUSE;
 
-/** How long the world of a server has run, and when it closed. `now` is in milliseconds. */
+/** What the game has counted since its last save, in milliseconds. That save can be from before the
+ * server was `ready`, and the time to load does not count. */
+export function sinceSave(times: WorldTimes, ready: number, now: number): number {
+  if (times.saved === null) return 0;
+  return Math.max(0, Math.min(now - Math.max(times.saved * 1000, ready), LONGEST_WITHOUT_SAVE));
+}
+
+/** How long the world of a server has run, and when it closed. `more` is what the file does not say
+ * yet. */
 export function timesNow(
   times: WorldTimes | null,
   state: ServerState | undefined,
-  now: number,
+  more: number,
 ): { total: number; closed: number | null } | null {
   if (!times) return null;
   const { total, saved, lastLine } = times;
-  let more = 0;
-  if (state?.state === "running" && saved !== null) {
-    // Since then, the game has counted more than what its file says. The last save can be from
-    // before this start.
-    const since = Math.max(saved, state.usage?.started ?? 0) * 1000;
-    more = Math.max(0, Math.min(now - since, LONGEST_WITHOUT_SAVE));
-  }
   const closed = state?.state === "stopped" ? (lastLine ?? saved) : null;
   return { total: total * 1000 + more, closed: closed === null ? null : closed * 1000 };
 }
@@ -32,22 +33,43 @@ export function useWorldTimes(
   now: () => number,
 ) {
   const times = shallowRef<WorldTimes | null>(null);
+  /** When the page saw that the server was ready, or 0 if it already was. */
+  let ready = 0;
+  /** It stays while the server closes, until the file has the new total. */
+  const more = shallowRef(0);
 
   async function update() {
     const asked = server();
     // Without a world that the app can read, the page shows nothing about it
     const found = asked.data === null ? null : await worldTimes(asked).catch(() => null);
-    if (asked.path === server().path) times.value = found;
+    if (asked.path !== server().path) return;
+    if (found?.saved !== times.value?.saved) more.value = 0;
+    times.value = found;
+    count();
   }
+
+  function count() {
+    if (times.value && state()?.state === "running") {
+      more.value = sinceSave(times.value, ready, now());
+    }
+  }
+  watch(now, count);
 
   const polling = startPolling({ task: update, pause: PAUSE, isVisible: isWindowVisible });
   watch(
-    () => [server().path, state()?.state],
-    ([path], [before]) => {
-      if (path !== before) times.value = null;
+    // A restore changes the world, and the server is stopped all the time
+    () => [server().path, state()?.state, Boolean(state()?.work)],
+    ([path, status], [before, earlier]) => {
+      if (path !== before) {
+        times.value = null;
+        more.value = 0;
+        ready = 0;
+      } else if (status === "running" && earlier === "starting") {
+        ready = now();
+      }
       polling.now();
     },
   );
   onScopeDispose(polling.stop);
-  return computed(() => timesNow(times.value, state(), now()));
+  return computed(() => timesNow(times.value, state(), more.value));
 }

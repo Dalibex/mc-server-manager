@@ -1,4 +1,4 @@
-import { readonly, shallowRef, watch, type Ref } from "vue";
+import { computed, readonly, shallowRef, watch, type Ref } from "vue";
 import {
   acceptEula,
   killServer,
@@ -24,11 +24,25 @@ interface Options {
 
 /** Starts and stops servers, and remembers what the user has to solve before a start. */
 export function useStart({ servers, states, refresh }: Options) {
-  const blocked = shallowRef<(Attempt & { problem: StartProblem }) | null>(null);
+  /** The starts that need an answer, one for each server. The user sees the first one. */
+  const questions = shallowRef<readonly (Attempt & { problem: StartProblem })[]>([]);
+  const blocked = computed(() => questions.value[0] ?? null);
   /** The starts that wait until a server closes, by the path of the one that starts. */
   const waiting = shallowRef<ReadonlyMap<string, Attempt & { other: string }>>(new Map());
-  const busy = shallowRef(false);
-  const failure = shallowRef<{ path: string; error: unknown } | null>(null);
+  const running = shallowRef(0);
+  const busy = computed(() => running.value > 0);
+  /** Why the last action of each server failed. */
+  const failures = shallowRef<ReadonlyMap<string, unknown>>(new Map());
+
+  const forgetQuestion = ({ path }: Server) =>
+    void (questions.value = questions.value.filter(({ server }) => server.path !== path));
+
+  function setFailure({ path }: Server, failure?: { error: unknown }) {
+    const next = new Map(failures.value);
+    if (failure) next.set(path, failure.error);
+    else next.delete(path);
+    failures.value = next;
+  }
 
   function waitFor(other: Server, attempt: Attempt) {
     waiting.value = new Map(waiting.value).set(attempt.server.path, {
@@ -46,23 +60,24 @@ export function useStart({ servers, states, refresh }: Options) {
   const stopAllWaiting = () => void (waiting.value = new Map());
 
   async function run(server: Server, action: () => Promise<void>) {
-    failure.value = null;
-    busy.value = true;
+    setFailure(server);
+    running.value++;
     try {
       await action();
     } catch (error) {
-      failure.value = { path: server.path, error };
+      setFailure(server, { error });
     }
-    busy.value = false;
+    running.value--;
     refresh();
   }
 
   const start = (server: Server, request: StartRequest = {}) =>
     run(server, async () => {
-      blocked.value = null;
+      forgetQuestion(server);
       stopWaiting(server);
       const problem = await startServer(server, servers.value, request);
-      if (problem) blocked.value = { server, request, problem };
+      forgetQuestion(server);
+      if (problem) questions.value = [...questions.value, { server, request, problem }];
     });
 
   const stop = (server: Server) => run(server, () => stopServer(server));
@@ -86,7 +101,7 @@ export function useStart({ servers, states, refresh }: Options) {
     const attempt = blocked.value;
     if (!attempt) return;
     await run(attempt.server, async () => {
-      blocked.value = null;
+      forgetQuestion(attempt.server);
       await acceptEula(attempt.server);
       await start(attempt.server, attempt.request);
     });
@@ -98,7 +113,7 @@ export function useStart({ servers, states, refresh }: Options) {
     const path = attempt.problem.server;
     const other = servers.value.find((server) => server.path === path);
     if (!other) return;
-    blocked.value = null;
+    forgetQuestion(attempt.server);
     await run(attempt.server, async () => {
       await stopServer(other);
       waitFor(other, { server: attempt.server, request: attempt.request });
@@ -116,10 +131,10 @@ export function useStart({ servers, states, refresh }: Options) {
   });
 
   return {
-    blocked: readonly(blocked),
-    busy: readonly(busy),
+    blocked,
+    busy,
     waiting: readonly(waiting),
-    failure: readonly(failure),
+    failures: readonly(failures),
     start,
     stop,
     restart,
@@ -131,7 +146,7 @@ export function useStart({ servers, states, refresh }: Options) {
     stopAllWaiting,
     /** Closes the question about a start. */
     cancel() {
-      blocked.value = null;
+      questions.value = questions.value.slice(1);
     },
   };
 }

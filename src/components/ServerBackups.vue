@@ -84,9 +84,9 @@ function kind({ fileName }: api.Backup) {
 }
 
 /** Returns whether it went well. */
-async function run(action: () => Promise<void>, blocks = true) {
+async function run(action: () => Promise<void>) {
   error.value = null;
-  isSending.value = blocks;
+  isSending.value = true;
   let isGood = true;
   try {
     await action();
@@ -98,11 +98,15 @@ async function run(action: () => Promise<void>, blocks = true) {
   return isGood;
 }
 
-const load = () =>
-  run(async () => {
+/** It also runs by itself, so it does not touch the error of what the user did. */
+async function load() {
+  try {
     backups.value = await api.listBackups(server);
     settings.value = (await api.launchOptions(server)).settings;
-  }, false);
+  } catch (reason) {
+    error.value ??= workErrorText(reason);
+  }
+}
 
 function backUp() {
   isAskingToBackUp.value = false;

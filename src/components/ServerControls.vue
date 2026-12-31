@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, shallowRef, watch } from "vue";
+import { computed, shallowRef, watchEffect } from "vue";
 import { useI18n } from "vue-i18n";
 import { looksClosed, type ServerState } from "../api";
 import AppDialog from "./AppDialog.vue";
@@ -32,11 +32,12 @@ const players = computed(() => state.players?.online ?? 0);
 /** The server can close, or start a backup, while the user reads the question. */
 const canStillDoIt = computed(() => {
   if (asked.value === "kill") return canKill.value;
-  const isOpen = state.state === "running" || (state.state === "starting" && asked.value === "stop");
-  return isOpen && state.control !== "none" && state.work === null;
+  const isOpen = asked.value === "stop" ? !isOff.value : state.state === "running";
+  const isFree = state.state !== "stopping" && state.work === null;
+  return isOpen && isFree && state.control !== "none";
 });
-watch(canStillDoIt, (can) => {
-  if (!can) asked.value = null;
+watchEffect(() => {
+  if (asked.value && !canStillDoIt.value) asked.value = null;
 });
 
 function run(action: Action) {

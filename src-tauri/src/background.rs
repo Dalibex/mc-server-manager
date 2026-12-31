@@ -76,6 +76,8 @@ impl Background {
 enum Question {
     /// The first time, the app says where it goes.
     Tray,
+    /// The page has changes without saving.
+    Unsaved,
     #[serde(untagged)]
     Servers(NeedsApp),
 }
@@ -112,6 +114,9 @@ pub fn ask_before_closing(window: Window) {
             && go_to_background(app, false, Page::Works).is_ok()
         {
             return;
+        }
+        if background.page_is_needed.load(Ordering::SeqCst) {
+            return ask(&window, Question::Unsaved);
         }
         // Docker can still be saving a world, so the app ends after that
         let _ = window.hide();
@@ -263,7 +268,7 @@ fn go_to_background(app: &AppHandle, stays: bool, page: Page) -> Result<(), Stri
             let background = app.state::<Background>();
             background.is_active()
                 && !background.stays.load(Ordering::SeqCst)
-                && !background.page_is_working.load(Ordering::SeqCst)
+                && !background.page_is_needed.load(Ordering::SeqCst)
         };
         let is_in_background = || {
             let background = app.state::<Background>();

@@ -7,7 +7,7 @@ This file lists the changes that a user of the app can notice. It follows [Keep 
 ### Added
 
 - Button in the summary of a server that opens its folder.
-- The log of the console shows in green your commands and what they write in the chat, and a filter shows only those lines.
+- The log of the console shows in green what your commands leave there, and a filter shows only those lines.
 - Any frequency and number of automatic backups, with the space that they will take.
 - The side panel can collapse to its icons, and its border moves to change the width.
 - When each server closed, and how long its world has run in total.

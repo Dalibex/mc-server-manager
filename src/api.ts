@@ -400,7 +400,7 @@ export const showWindow = () => invoke<void>("show_window");
 
 /** What ends when the app closes: servers, or only the automatic backups of others. With `tray`,
  * nothing ends, but the user does not know yet where the app goes. */
-export type ClosingQuestion = "servers" | "backups" | "tray";
+export type ClosingQuestion = "servers" | "backups" | "tray" | "unsaved";
 
 export const onAskBeforeClosing = (ask: (question: ClosingQuestion) => void) =>
   listen<ClosingQuestion>("ask-before-closing", (event) => ask(event.payload));

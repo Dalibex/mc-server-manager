@@ -40,6 +40,8 @@ export function useNumberChoice({ value, usual, limits, save }: Options) {
     text.value = textOf(value());
   }
   watch(value, () => {
+    // A newer choice is on its way
+    if (sent.value !== null && sent.value !== textOf(value())) return;
     const isWriting = isFocused.value && text.value !== sent.value;
     if (!isWriting) reset();
   });
@@ -51,7 +53,9 @@ export function useNumberChoice({ value, usual, limits, save }: Options) {
     text.value = mine;
     sent.value = mine;
     const isSaved = await save(number);
-    if (!isSaved && text.value === mine) reset();
+    if (sent.value !== mine) return;
+    if (isSaved) sent.value = null;
+    else reset();
   }
 
   return {
@@ -62,7 +66,7 @@ export function useNumberChoice({ value, usual, limits, save }: Options) {
     reset,
     choose(option: number | typeof CUSTOM) {
       if (option === CUSTOM) isCustom.value = true;
-      else if (option === value()) reset();
+      else if (option === value() && sent.value === null) reset();
       else void send(option);
     },
     /** The text has changed. */
@@ -75,7 +79,7 @@ export function useNumberChoice({ value, usual, limits, save }: Options) {
       const { min, max } = limits();
       const number = parseWhole(text.value, min, max);
       isWrong.value = number === null;
-      if (number === value()) reset();
+      if (number === value() && sent.value === null) reset();
       else if (number !== null && text.value !== sent.value) void send(number);
     },
   };

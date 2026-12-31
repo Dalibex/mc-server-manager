@@ -91,3 +91,12 @@ test("an answer does not replace what the user is writing", async () => {
   await choice.answer();
   expect([choice.value.value, choice.shown()]).toEqual([15, [CUSTOM, "2"]]);
 });
+
+test("the last choice wins, also if it is the number of before", async () => {
+  const choice = open(60);
+  choice.choose(0);
+  choice.choose(60);
+  await choice.answer();
+  await choice.answer();
+  expect([choice.saved, choice.value.value, choice.shown()]).toEqual([[0, 60], 60, [60, "60"]]);
+});

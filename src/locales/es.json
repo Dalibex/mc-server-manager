@@ -123,14 +123,18 @@
     "title": {
       "servers": "Hay un server encendido",
       "backups": "Hay copias automáticas activas",
-      "tray": "La app sigue en los iconos ocultos"
+      "tray": "La app sigue en los iconos ocultos",
+      "unsaved": "Hay cambios sin guardar"
     },
     "text": {
       "servers": "Si cierras la app, antes guarda el mundo y apaga el server. También puedes dejarlo encendido, y la app se queda en los iconos ocultos hasta que se apague.",
       "backups": "Tu server sigue encendido sin la app, pero sus copias automáticas solo se hacen con ella abierta. Puede quedarse en los iconos ocultos.",
       "tray": "Están en la barra de tareas, en la flecha que hay junto al reloj. Desde ahí la app sigue cuidando tus servers y haciendo las copias automáticas, y puedes volver a abrirla. Para que no lo haga, cámbialo en Ajustes de la app.",
+      "unsaved": "Las opciones de algún server tienen cambios que no has guardado. Si cierras la app, se pierden.",
       "trayOther": "Su icono está con los demás iconos del sistema. Desde ahí la app sigue cuidando tus servers y haciendo las copias automáticas, y puedes volver a abrirla. Para que no lo haga, cámbialo en Ajustes de la app."
     },
+    "drafts": "Hay opciones con cambios sin guardar. Si cierras la app, se pierden.",
+    "restarting": "Un server se está reiniciando. Si cierras la app, se queda apagado.",
     "again": "Si vuelves a cerrar la ventana, la app guarda y apaga.",
     "keep": "Dejar en iconos ocultos",
     "understood": "Entendido",
@@ -184,7 +188,7 @@
     },
     "levelTitle": {
       "all": "Todas las líneas",
-      "mine": "Tus comandos y lo que escriben en el chat",
+      "mine": "Lo que tus comandos dejan en el registro",
       "warning": "Avisos y errores",
       "error": "Solo errores"
     },

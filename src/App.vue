@@ -27,17 +27,17 @@ const isWaiting = ref(false);
 watch(servers, loadIcons);
 const { states, refreshStates } = useStates(servers, isWaiting);
 const starting = useStart({ servers, states, refresh: refreshStates });
-const { blocked, busy, waiting, failure } = starting;
+const { blocked, busy, waiting, failures } = starting;
 watchEffect(() => (isWaiting.value = waiting.value.size > 0));
 // The window can close while the page has something that is not in the core
 const isWorking = computed(() => isWaiting.value || busy.value);
-const problem = computed(() => blocked.value ?? failure.value);
+const problems = computed(() => failures.value.size + (blocked.value ? 1 : 0));
 watch(
-  [isWorking, hasDrafts, problem],
+  [isWorking, hasDrafts, problems],
   async () => {
     // The window must be open before the app knows that the page has ended
-    if (problem.value && !(await isWindowVisible())) await api.showWindow();
-    const isNeeded = isWorking.value || hasDrafts.value || problem.value !== null;
+    if (problems.value && !(await isWindowVisible())) await api.showWindow();
+    const isNeeded = isWorking.value || hasDrafts.value || problems.value > 0;
     await api.keepPage(isNeeded, isWorking.value);
   },
   { immediate: true },
@@ -147,7 +147,7 @@ onMounted(() =>
             :text="t('changeFolder')"
             :note="hasOwnServers ? t('stopToChangeFolder') : undefined"
             :is-collapsed="isCollapsed"
-            :disabled="loading || hasOwnServers"
+            :disabled="loading || hasOwnServers || isWaiting"
             @click="chooseFolder"
           >
             <path
@@ -176,7 +176,7 @@ onMounted(() =>
         :server="selected"
         :state="states.get(selected.path)"
         :busy="busy"
-        :failure="failure?.path === selected.path ? errorText(failure.error) : null"
+        :failure="failures.has(selected.path) ? errorText(failures.get(selected.path)) : null"
         :waiting-for="waitingFor"
         @start="starting.start(selected)"
         @stop="starting.stop(selected)"
@@ -203,6 +203,7 @@ onMounted(() =>
 
     <StartDialog
       v-if="blocked"
+      :key="`${blocked.server.path} ${blocked.problem.kind}`"
       :server="blocked.server"
       :servers="servers"
       :problem="blocked.problem"
@@ -211,6 +212,11 @@ onMounted(() =>
       @accept-eula="starting.acceptEulaAndStart"
       @stop-other="starting.stopOtherAndStart"
     />
-    <LeaveDialog :has-servers="hasOwnServers" @stop="starting.stopAllWaiting" />
+    <LeaveDialog
+      :has-servers="hasOwnServers"
+      :has-drafts="hasDrafts"
+      :is-restarting="isWaiting"
+      @stop="starting.stopAllWaiting"
+    />
   </div>
 </template>
