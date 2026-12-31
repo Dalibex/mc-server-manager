@@ -3,6 +3,7 @@ mod settings;
 #[cfg(windows)]
 mod shutdown;
 mod tray;
+mod updates;
 
 use std::{
     collections::BTreeMap,
@@ -26,6 +27,7 @@ use tauri::{
     window::Color,
 };
 use tauri_plugin_dialog::DialogExt;
+use updates::Updates;
 
 /// The interface translates the codes. The system and Docker explain the other errors.
 fn explain(error: io::Error) -> String {
@@ -81,9 +83,20 @@ fn paint_background(window: &WebviewWindow, theme: tauri::Theme) {
     let _ = window.set_background_color(Some(color));
 }
 
+/// The title bar has the name of the app and its version.
+fn show_version(window: &WebviewWindow) {
+    let app = window.app_handle();
+    if let Some(config) = app.config().app.windows.first() {
+        let _ = window.set_title(&format!("{} {}", config.title, app.package_info().version));
+    }
+}
+
 #[tauri::command(async)]
 fn save_preferences(app: AppHandle, preferences: Preferences) -> Result<(), String> {
     let theme = preferences.theme;
+    if !preferences.find_updates {
+        app.state::<Updates>().forget(&app);
+    }
     change_settings(&app, |settings| settings.preferences = preferences)?;
     apply_theme(&app, theme);
     Ok(())
@@ -523,9 +536,11 @@ pub fn run() {
             background::open_window(app);
         }))
         .plugin(tauri_plugin_dialog::init())
+        .plugin(tauri_plugin_updater::Builder::new().build())
         .manage(Manager::default())
         .manage(Known::default())
         .manage(Background::default())
+        .manage(Updates::default())
         .invoke_handler(tauri::generate_handler![
             load_settings,
             save_preferences,
@@ -568,7 +583,9 @@ pub fn run() {
             background::take_wanted_start,
             background::keep_page,
             background::show_window,
-            background::set_tray_texts
+            background::set_tray_texts,
+            updates::update_status,
+            updates::install_update
         ])
         .setup(|app| {
             let folder = app.path().app_local_data_dir()?;
@@ -579,6 +596,10 @@ pub fn run() {
             background::watch_backups(app.handle().clone());
             background::watch_usage(app.handle().clone());
             background::watch_tray(app.handle().clone());
+            updates::watch(app.handle().clone());
+            for window in app.webview_windows().values() {
+                show_version(window);
+            }
             #[cfg(windows)]
             shutdown::watch(app.handle().clone());
             if let Ok(settings) = load_settings(app.handle().clone()) {

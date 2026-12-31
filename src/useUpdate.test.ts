@@ -1,0 +1,70 @@
+import { afterEach, expect, test, vi } from "vitest";
+import { effectScope } from "vue";
+import * as api from "./api";
+import { useUpdate } from "./useUpdate";
+
+vi.mock("@tauri-apps/api/core", () => ({ invoke: vi.fn() }));
+vi.mock("@tauri-apps/api/event", () => ({ listen: vi.fn() }));
+afterEach(() => vi.restoreAllMocks());
+
+const wait = () => new Promise((resolve) => setTimeout(resolve));
+const status = (next: string | null, isInstalling = false) => ({ current: "0.3.0", next, isInstalling });
+
+function open() {
+  let change = () => {};
+  const stop = vi.fn();
+  vi.spyOn(api, "onUpdateChange").mockImplementation(async (look) => {
+    change = look;
+    return stop;
+  });
+  const scope = effectScope();
+  const update = scope.run(useUpdate)!;
+  return { ...update, change: () => change(), scope, stop };
+}
+
+test("shows a version that arrives while the app is open", async () => {
+  const ask = vi.spyOn(api, "updateStatus").mockResolvedValue(status(null));
+  const { status: now, change, scope, stop } = open();
+  await wait();
+  expect(now.value).toEqual(status(null));
+  ask.mockResolvedValue(status("0.4.0"));
+  change();
+  await wait();
+  expect(now.value?.next).toBe("0.4.0");
+  scope.stop();
+  await wait();
+  expect(stop).toHaveBeenCalled();
+});
+
+test("a slow answer does not hide a newer one", async () => {
+  let answer = (_: api.UpdateStatus) => {};
+  const slow = new Promise<api.UpdateStatus>((resolve) => (answer = resolve));
+  vi.spyOn(api, "updateStatus").mockReturnValueOnce(slow).mockResolvedValue(status("0.4.0"));
+  const { status: now, change } = open();
+  change();
+  await wait();
+  answer(status(null));
+  await wait();
+  expect(now.value?.next).toBe("0.4.0");
+});
+
+test("says why it could not install, until the next try", async () => {
+  vi.spyOn(api, "updateStatus").mockResolvedValue(status("0.4.0"));
+  const install = vi.spyOn(api, "installUpdate").mockRejectedValueOnce("code:busy");
+  const update = open();
+  await wait();
+  await update.install();
+  expect(update.failure.value).toEqual({ error: "code:busy" });
+  install.mockResolvedValue();
+  await update.install();
+  expect(update.failure.value).toBeNull();
+});
+
+test("a double click installs once", async () => {
+  vi.spyOn(api, "updateStatus").mockResolvedValue(status("0.4.0", true));
+  const install = vi.spyOn(api, "installUpdate").mockResolvedValue();
+  const update = open();
+  await wait();
+  await update.install();
+  expect(install).not.toHaveBeenCalled();
+});

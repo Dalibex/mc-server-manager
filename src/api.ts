@@ -148,6 +148,8 @@ export interface Preferences {
   language: "system" | "en" | "es";
   /** The app goes on in the hidden icons after the window closes. */
   stayInTray: boolean;
+  /** The app asks GitHub for its new versions. */
+  findUpdates: boolean;
 }
 
 export const loadSettings = () =>
@@ -404,6 +406,18 @@ export const keepPage = (page: { hasDrafts: boolean; hasProblem: boolean; isWork
 export const onPageCheck = (answer: () => void) => listen("page-check", answer);
 /** Opens the hidden window, because the page has something to say. */
 export const showWindow = () => invoke<void>("show_window");
+
+export interface UpdateStatus {
+  /** The version of this app. */
+  current: string;
+  /** The new version that is ready to install. */
+  next: string | null;
+  isInstalling: boolean;
+}
+export const updateStatus = () => invoke<UpdateStatus>("update_status");
+export const onUpdateChange = (look: () => void) => listen("update-changed", look);
+/** The app closes, and opens again with the new version. It only returns with an error. */
+export const installUpdate = () => invoke<void>("install_update");
 
 /** What ends when the app closes: servers, or only the automatic backups of others. With `tray`,
  * nothing ends, but the user does not know yet where the app goes. */

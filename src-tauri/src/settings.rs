@@ -13,6 +13,8 @@ pub struct Settings {
     pub servers_folder: Option<PathBuf>,
     /// The app has said where it goes when its window closes.
     pub knows_tray: bool,
+    /// The last version of the app that it has tried to install.
+    pub tried_update: Option<String>,
     #[serde(flatten)]
     pub preferences: Preferences,
 }
@@ -29,6 +31,8 @@ pub struct Preferences {
     pub language: Language,
     /// The app goes on in the hidden icons after the window closes, also without servers.
     pub stay_in_tray: bool,
+    /// GitHub receives a request at the start and once a day.
+    pub find_updates: bool,
 }
 
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -57,6 +61,7 @@ impl Default for Preferences {
             theme: Theme::default(),
             language: Language::default(),
             stay_in_tray: true,
+            find_updates: true,
         }
     }
 }
@@ -110,11 +115,13 @@ mod tests {
         let settings = Settings {
             servers_folder: Some("servers".into()),
             knows_tray: true,
+            tried_update: Some("0.3.0".into()),
             preferences: Preferences {
                 show_skins: false,
                 theme: Theme::Light,
                 language: Language::En,
                 stay_in_tray: false,
+                find_updates: false,
             },
         };
         save(&file, &settings).unwrap();
@@ -184,10 +191,12 @@ mod tests {
         let shape = serde_json::json!({
             "serversFolder": null,
             "knowsTray": false,
+            "triedUpdate": null,
             "showSkins": true,
             "theme": "system",
             "language": "system",
-            "stayInTray": true
+            "stayInTray": true,
+            "findUpdates": true
         });
         assert_eq!(serde_json::to_value(Settings::default()).unwrap(), shape);
     }

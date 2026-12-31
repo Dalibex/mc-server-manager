@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, shallowRef, useId } from "vue";
+import { computed, shallowRef } from "vue";
 import { useI18n } from "vue-i18n";
 import type { Preferences } from "../api";
 import { useErrorText } from "../errors";
@@ -7,11 +7,15 @@ import { changePreferences, preferences } from "../preferences";
 import AppDialog from "./AppDialog.vue";
 import ChoiceGroup from "./ChoiceGroup.vue";
 import PanelButton from "./PanelButton.vue";
+import SettingCheck from "./SettingCheck.vue";
 
-const { isCollapsed } = defineProps<{ isCollapsed: boolean }>();
+const { isCollapsed } = defineProps<{
+  isCollapsed: boolean;
+  /** The one of the app. */
+  version: string | undefined;
+}>();
 const { t } = useI18n();
 const errorText = useErrorText();
-const id = useId();
 const isOpen = shallowRef(false);
 const error = shallowRef<string | null>(null);
 
@@ -37,12 +41,10 @@ const languages = computed(
     ] as const,
 );
 
-async function changeTray(event: Event) {
-  if (!(event.target instanceof HTMLInputElement)) return;
-  const box = event.target;
-  await change({ stayInTray: box.checked });
-  box.checked = preferences.value.stayInTray;
-}
+/** Only Windows lets the app install its new version alone. */
+const updatesText = computed(() =>
+  t(navigator.userAgent.includes("Windows") ? "app.findUpdatesText" : "app.findUpdatesTextOther"),
+);
 </script>
 
 <template>
@@ -76,20 +78,19 @@ async function changeTray(event: Event) {
         :options="languages"
         @choose="change({ language: $event })"
       />
-      <div class="flex items-start gap-3">
-        <input
-          :id="`${id}-tray`"
-          type="checkbox"
-          class="mt-1 size-4"
-          :checked="preferences.stayInTray"
-          :aria-describedby="`${id}-tray-text`"
-          @change="changeTray"
-        />
-        <div>
-          <label :for="`${id}-tray`" class="text-text">{{ t("app.stayInTray") }}</label>
-          <p :id="`${id}-tray-text`" class="text-sm">{{ t("app.stayInTrayText") }}</p>
-        </div>
-      </div>
+      <SettingCheck
+        :is-on="preferences.stayInTray"
+        :text="t('app.stayInTray')"
+        :note="t('app.stayInTrayText')"
+        :save="(stayInTray) => change({ stayInTray })"
+      />
+      <SettingCheck
+        :is-on="preferences.findUpdates"
+        :text="t('app.findUpdates')"
+        :note="updatesText"
+        :save="(findUpdates) => change({ findUpdates })"
+      />
+      <p v-if="version" class="text-sm">{{ t("app.version", { version }) }}</p>
       <p v-if="error" role="alert" class="text-warn">{{ t("app.error") }}: {{ error }}</p>
     </div>
     <template #actions>

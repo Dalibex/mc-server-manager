@@ -144,6 +144,17 @@ The log hides the two lines that the game writes for each RCON connection from t
 - **A failed backup is visible** in the window until the user reads it, also if a later automatic backup is good.
 - **A volume of Docker is out of reach.** The app needs a folder of the computer in `/data`.
 
+## Updates of the app
+
+The app looks for a new version on GitHub when it opens and once a day, and downloads it. The option is on by default.
+
+- **It never closes a server to update.** The installer needs the app closed, and its servers would lose their console. With a server of the app open, a backup in progress or changes without saving, the button waits and says why.
+- **It installs a version alone only right after it opens**, in the first minute, on Windows and with nothing open. Later, the user is doing something, so the app shows a button. On Linux the system asks for the password, so there is only the button.
+- **It tries each version alone once.** If an installer fails, the old app opens again, and it must not repeat that for ever.
+- **The new version goes over the old one**, without removing it first. The settings are in another folder.
+- **Each installer has a signature**, also for its version number, so nobody can offer an old version as a new one. The private key is only in the secrets of the repository and with the maintainer. Without it, the installed apps could not update again.
+- **A draft release reaches nobody.** The apps read the last release that is public.
+
 ## Theme and language
 
 The user chooses the theme and the language, or leaves both to the system. The interface uses only the color names of `src/style.css`, and each theme gives them values. Text has a contrast of 4.5 or more in both themes. The console and the preview of the message are always dark, as in the game.

@@ -1298,6 +1298,27 @@ impl Manager {
         Closing::Done
     }
 
+    /// Prepares the app to close for its own update, unless it would end a server or some work. The
+    /// containers go on without it, and their automatic backups wait some seconds. After a `true`,
+    /// nothing new begins until `cancel_update`.
+    pub fn close_for_update(&self) -> bool {
+        let mut known = lock(&self.servers);
+        known.notice_ends();
+        let is_free = !known.is_shutting_down
+            && known.exit == Exit::No
+            && !known.is_busy()
+            && !known.is_waiting_for_a_stop();
+        if is_free {
+            known.exit = Exit::Now;
+        }
+        is_free
+    }
+
+    /// The update could not begin, so the app goes on.
+    pub fn cancel_update(&self) {
+        lock(&self.servers).exit = Exit::No;
+    }
+
     /// Cancels `close_children`, because the user opened the app again. The app cannot decide
     /// to close during `action`.
     pub fn stay_open(&self, action: impl FnOnce()) {
@@ -3209,6 +3230,28 @@ mod tests {
         drop((hold, other));
         until(|| manager.close_if_empty(now, || true) == Closing::Done);
         assert!(manager.back_up(&world.servers[0], false).is_err());
+    }
+
+    #[test]
+    fn an_update_waits_for_the_servers_and_nothing_begins_after_it() {
+        let world = World::new();
+        let server = &world.servers[0];
+        let manager = Manager::default();
+        let hold = keep_busy(&manager, server, WorkKind::Backup);
+        assert!(!manager.close_for_update());
+        drop(hold);
+        until(|| manager.close_for_update());
+        assert!(manager.back_up(server, false).is_err());
+        let start = manager.start(server, &world.servers, &StartRequest::default());
+        assert!(start.is_err());
+        // The user presses the button again
+        assert!(!manager.close_for_update());
+
+        manager.cancel_update();
+        world.spawn(&manager, world.port);
+        assert!(!manager.close_for_update());
+        manager.close_children();
+        until(|| manager.closing() == Closing::Done);
     }
 
     #[test]

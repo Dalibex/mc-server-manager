@@ -8,6 +8,7 @@ const DEFAULTS: Preferences = {
   theme: "system",
   language: "system",
   stayInTray: true,
+  findUpdates: true,
 };
 /** The page needs the look before the settings arrive, so that the window does not flash. The
  * settings of the app are the ones that count. */
@@ -26,8 +27,9 @@ function lastLook(): Partial<Preferences> {
 }
 
 /** What the core read when the app opened. */
-export function setPreferences({ showSkins, theme, language, stayInTray }: Preferences) {
-  current.value = { showSkins, theme, language, stayInTray };
+export function setPreferences(settings: Preferences) {
+  const { showSkins, theme, language, stayInTray, findUpdates } = settings;
+  current.value = { showSkins, theme, language, stayInTray, findUpdates };
 }
 
 /** Each change waits for the one before, because it sends all the preferences. */
