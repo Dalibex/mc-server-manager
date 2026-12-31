@@ -55,7 +55,8 @@ const { t, d } = useI18n();
 const errorText = useErrorText();
 const id = useId();
 const TABS = ["summary", "console", "players", "access", "backups", "settings"] as const;
-/** It stays when the user chooses another server. */
+/** It stays when the user goes from one server to another. From the home page, each one opens with its
+ * summary. */
 const tab = shallowRef<(typeof TABS)[number]>("summary");
 const range = shallowRef<Range>(10);
 const isChoosingIcon = shallowRef(false);
@@ -156,7 +157,7 @@ const reasonText = computed(() => reasonOf(state));
                 </span>
               </button>
               <div class="min-w-0">
-                <h2 class="text-2xl font-semibold wrap-anywhere">{{ server.name }}</h2>
+                <h2 class="text-2xl font-semibold wrap-anywhere" tabindex="-1">{{ server.name }}</h2>
                 <p class="text-muted">
                   <ServerStatus role="status" class="font-medium text-text" :status="state" />
                   <template v-if="port"> · {{ t("port", { port }) }}</template>

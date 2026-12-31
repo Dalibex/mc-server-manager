@@ -1,5 +1,14 @@
 <script setup lang="ts">
-import { computed, onMounted, onUnmounted, ref, watch, watchEffect } from "vue";
+import {
+  computed,
+  nextTick,
+  onMounted,
+  onUnmounted,
+  ref,
+  useTemplateRef,
+  watch,
+  watchEffect,
+} from "vue";
 import { useI18n } from "vue-i18n";
 import * as api from "./api";
 import { useErrorText } from "./errors";
@@ -31,7 +40,7 @@ watch(servers, loadIcons);
 watch(servers, loadBanners);
 const { states, refreshStates } = useStates(servers, isWaiting);
 const starting = useStart({ servers, states, refresh: refreshStates });
-const { blocked, busy, waiting, failures } = starting;
+const { blocked, busy, waiting, restarting, failures } = starting;
 watchEffect(() => (isWaiting.value = waiting.value.size > 0));
 // The window can close while the page has something that is not in the core
 useKeptPage({
@@ -41,6 +50,18 @@ useKeptPage({
   problemCount: () => starting.problemCount.value,
 });
 const { selected, select, goHome } = useSelection(servers);
+const page = useTemplateRef("page");
+watch(
+  () => selected.value?.path,
+  async () => {
+    await nextTick();
+    if (!page.value) return;
+    page.value.scrollTop = 0;
+    // The button that opened this page has gone, and a screen reader has to notice the change
+    if (document.activeElement !== document.body) return;
+    page.value.querySelector("h2")?.focus({ preventScroll: true });
+  },
+);
 const loading = ref(true);
 const error = ref<string | null>(null);
 
@@ -163,7 +184,7 @@ onMounted(async () => {
       </template>
     </SidePanel>
 
-    <main class="min-w-0 flex-1 overflow-y-auto p-6 [scrollbar-gutter:stable]">
+    <main ref="page" class="min-w-0 flex-1 overflow-y-auto p-6 [scrollbar-gutter:stable]">
       <p v-if="error" role="alert" class="mb-4 rounded-xl border border-warn p-4 text-warn">
         {{ error }}
       </p>
@@ -191,6 +212,7 @@ onMounted(async () => {
         :states="states"
         :failures="failures"
         :waiting="waiting"
+        :restarting="restarting"
         :busy="busy"
         @open="select"
         @act="(action, server) => starting[action](server)"

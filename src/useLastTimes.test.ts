@@ -58,6 +58,15 @@ test("looks again only when something can have changed", async () => {
   expect(api.listBackups).toHaveBeenCalledTimes(4);
 });
 
+test("looks again when the app finds out that a server is stopped", async () => {
+  const hidden = { ...state("unknown"), reason: { code: "hiddenJava" } } as ServerState;
+  const { times, change } = open([server("a")], {});
+  await change({ a: hidden });
+  expect(times.value.get("a")?.closed).toBeNull();
+  await change({ a: state("stopped") });
+  expect(times.value.get("a")?.closed).toBe(60_000);
+});
+
 test("an error is not the same as no backups", async () => {
   vi.mocked(api.listBackups).mockImplementation(async ({ path }) => {
     if (path === "locked") throw "code:denied";

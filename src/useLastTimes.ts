@@ -16,8 +16,8 @@ export function useLastTimes(
   states: () => ReadonlyMap<string, ServerState>,
 ) {
   const times = shallowRef<ReadonlyMap<string, LastTimes>>(new Map());
-  /** The stopped servers that the app has already asked about. */
-  const asked = new Set<string>();
+  /** The state of the stopped servers that the app has already asked about. */
+  const asked = new Map<string, ServerState["state"]>();
 
   async function look(server: Server, state: ServerState) {
     const [world, backups] = await Promise.all([
@@ -38,8 +38,8 @@ export function useLastTimes(
       for (const server of list) {
         const state = current.get(server.path);
         if (!state || !looksClosed(state) || state.work) asked.delete(server.path);
-        else if (!asked.has(server.path)) {
-          asked.add(server.path);
+        else if (asked.get(server.path) !== state.state) {
+          asked.set(server.path, state.state);
           void look(server, state);
         }
       }

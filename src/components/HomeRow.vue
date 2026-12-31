@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed } from "vue";
+import { computed, useTemplateRef } from "vue";
 import { useI18n } from "vue-i18n";
 import { looksClosed } from "../api";
 import { dayOf } from "../day";
@@ -20,6 +20,8 @@ const { item, times, now } = defineProps<{
 }>();
 const emit = defineEmits<{ open: []; changeBanner: []; act: [action: Action] }>();
 const { t, d } = useI18n();
+const controls = useTemplateRef("controls");
+defineExpose({ focus: () => controls.value?.focus() });
 
 const closed = computed(() => {
   if (!times?.closed) return null;
@@ -61,6 +63,7 @@ const backup = computed(() => {
     </div>
     <ServerControls
       v-if="item.state"
+      ref="controls"
       class="relative z-10"
       :name="item.server.name"
       :state="item.state"

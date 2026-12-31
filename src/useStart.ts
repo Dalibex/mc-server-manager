@@ -33,6 +33,18 @@ export function useStart({ servers, states, refresh }: Options) {
   const blocked = computed(() => questions.value[0] ?? null);
   /** The starts that wait until a server closes, by the path of the one that starts. */
   const waiting = shallowRef<ReadonlyMap<string, Attempt & { other: string }>>(new Map());
+  /** The servers that the user has restarted, by path, until the core says that they start again. */
+  const restarting = shallowRef<ReadonlySet<string>>(new Set());
+  /** The ones that have got the order to start again. The next states already know it. */
+  const restarted = new Set<string>();
+  function setRestarting({ path }: Server, isRestarting: boolean) {
+    const next = new Set(restarting.value);
+    if (isRestarting) next.add(path);
+    else next.delete(path);
+    restarted.delete(path);
+    restarting.value = next;
+  }
+
   const running = shallowRef(0);
   const busy = computed(() => running.value > 0);
   /** Why the last action of each server failed. */
@@ -65,7 +77,10 @@ export function useStart({ servers, states, refresh }: Options) {
   }
 
   /** The app closes, and a server that starts now would stop it. */
-  const stopAllWaiting = () => void (waiting.value = new Map());
+  function stopAllWaiting() {
+    waiting.value = new Map();
+    restarting.value = new Set();
+  }
 
   async function run(server: Server, action: () => Promise<void>) {
     setFailure(server);
@@ -97,7 +112,11 @@ export function useStart({ servers, states, refresh }: Options) {
   const restart = (server: Server) =>
     run(server, async () => {
       const port = states.value.get(server.path)?.port ?? undefined;
-      await stopServer(server);
+      setRestarting(server, true);
+      await stopServer(server).catch((error: unknown) => {
+        setRestarting(server, false);
+        throw error;
+      });
       const request = { port: port === server.port ? undefined : port, allowLowMemory: true };
       waitFor(server, { server, request });
     });
@@ -134,13 +153,19 @@ export function useStart({ servers, states, refresh }: Options) {
   }
 
   watch(states, () => {
+    for (const path of restarted) {
+      const server = servers.value.find((one) => one.path === path);
+      if (server) setRestarting(server, false);
+      else restarted.delete(path);
+    }
     for (const { server, request, other } of waiting.value.values()) {
       const state = states.value.get(other);
       if (!state) continue;
-      if (looksClosed(state)) void start(server, request);
+      if (looksClosed(state)) void start(server, request).then(() => restarted.add(server.path));
       else if (state.error !== null) {
         // Docker could not stop it, and the state of that server explains why
         stopWaiting(server);
+        setRestarting(server, false);
         const name = servers.value.find(({ path }) => path === other)?.name ?? other;
         if (other !== server.path) setFailure(server, { error: t("start.otherNotStopped", { name }) });
       }
@@ -151,6 +176,7 @@ export function useStart({ servers, states, refresh }: Options) {
     blocked,
     busy,
     waiting: readonly(waiting),
+    restarting: readonly(restarting),
     failures: readonly(failures),
     problemCount: readonly(problemCount),
     start,
@@ -160,7 +186,11 @@ export function useStart({ servers, states, refresh }: Options) {
     retry,
     acceptEulaAndStart,
     stopOtherAndStart,
-    stopWaiting,
+    /** The user does not want the start that waits. */
+    stopWaiting(server: Server) {
+      stopWaiting(server);
+      setRestarting(server, false);
+    },
     stopAllWaiting,
     /** The user has read why the last action failed. */
     forgetFailure: (server: Server) => setFailure(server),

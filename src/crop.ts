@@ -19,6 +19,11 @@ export interface Crop {
   readonly height: number;
 }
 
+/** Pixel art keeps its edges when it grows. A photo does not have so few pixels. */
+export const isPixelArt = ({ width }: Crop, picture: Size) =>
+  width <= Math.min(picture.width, MOST_PIXEL_ART);
+const MOST_PIXEL_ART = 128;
+
 const between = (value: number, min: number, max: number) => Math.max(min, Math.min(value, max));
 
 const heightFor = (picture: Size, width: number) => (width * picture.height) / picture.width;

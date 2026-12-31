@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed, onMounted, shallowRef, useId, useTemplateRef, watch } from "vue";
 import { useI18n } from "vue-i18n";
-import { cropLimits, moveCrop, zoomCrop, type Crop, type Size } from "../crop";
+import { cropLimits, isPixelArt, moveCrop, zoomCrop, type Crop, type Size } from "../crop";
 
 /** The user moves and zooms an image behind a fixed frame, which is what the picture shows. */
 const { image, picture } = defineProps<{
@@ -38,7 +38,7 @@ function draw() {
   target.width = view.value.width * density;
   target.height = view.value.height * density;
   context.scale(density, density);
-  context.imageSmoothingEnabled = scale.value < 1;
+  context.imageSmoothingEnabled = !isPixelArt(crop.value, picture);
   const { x, y } = crop.value;
   const place = [
     EDGE - x * scale.value,

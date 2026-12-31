@@ -1,4 +1,4 @@
-import { cropOf, ICON, type Crop, type Size } from "./crop";
+import { cropOf, ICON, isPixelArt, type Crop, type Size } from "./crop";
 
 type Paint = (context: CanvasRenderingContext2D) => void;
 
@@ -14,10 +14,10 @@ function draw({ width, height }: Size, paint: Paint) {
 }
 
 const paintCrop =
-  (image: ImageBitmap, picture: Size, { x, y, width, height }: Crop): Paint =>
+  (image: ImageBitmap, picture: Size, crop: Crop): Paint =>
   (context) => {
-    // Pixel art keeps its edges when it grows
-    context.imageSmoothingEnabled = width > picture.width;
+    const { x, y, width, height } = crop;
+    context.imageSmoothingEnabled = !isPixelArt(crop, picture);
     context.drawImage(image, x, y, width, height, 0, 0, picture.width, picture.height);
   };
 

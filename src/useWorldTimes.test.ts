@@ -2,7 +2,7 @@ import { afterEach, expect, test, vi } from "vitest";
 import { effectScope, shallowRef } from "vue";
 import * as api from "./api";
 import type { ServerState } from "./api";
-import { sinceSave, timesNow, useWorldTimes } from "./useWorldTimes";
+import { sinceSave, timesMemory, timesNow, useWorldTimes } from "./useWorldTimes";
 
 vi.mock("@tauri-apps/api/core", () => ({ invoke: vi.fn() }));
 vi.mock("./windowVisible", () => ({ isWindowVisible: async () => true }));
@@ -37,7 +37,7 @@ test("without a state or a world there is nothing to say", () => {
 });
 
 /** The page of two servers. The times are in seconds. */
-function open(saved: number) {
+function open(saved: number, memory = timesMemory()) {
   vi.useFakeTimers();
   vi.spyOn(api, "worldTimes").mockResolvedValue({ total: 3600, saved, lastLine: null });
   const servers = {
@@ -53,6 +53,7 @@ function open(saved: number) {
       () => server.value,
       () => current.value,
       () => now.value,
+      memory,
     ),
   )!;
   const show = async (name: "one" | "two", status: string, second: number, started?: number) => {
@@ -82,6 +83,18 @@ test("the total stays the same after the user looks at another server", async ()
   await show("two", "stopped", 1200);
   expect(await show("one", "running", 1300, 1250)).toBe(30);
   close();
+});
+
+test("the total stays the same after the user goes to the home page", async () => {
+  const memory = timesMemory();
+  const before = open(1000, memory);
+  await before.show("one", "starting", 1100, 1090);
+  expect(await before.show("one", "running", 1400, 1090)).toBe(0);
+  expect(await before.show("one", "running", 1650, 1090)).toBe(250);
+  before.close();
+  const after = open(1000, memory);
+  expect(await after.show("one", "running", 1660, 1090)).toBe(260);
+  after.close();
 });
 
 test("a save that says less than the page does not move the total back", async () => {

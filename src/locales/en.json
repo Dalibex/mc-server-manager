@@ -7,6 +7,7 @@
     "playing": "{n} playing | {n} playing",
     "allOff": "All of them are stopped.",
     "off": "Stopped",
+    "others": "Other servers",
     "noPlayers": "No players",
     "since": {
       "today": "since today, {time}",

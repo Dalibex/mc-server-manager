@@ -127,7 +127,7 @@ The log hides the two lines that the game writes for each RCON connection from t
 
 ## Home page
 
-The app opens on a page with every server. The ones that are on come first, with their players and the time when they started. The others say when they closed and when their last backup was.
+The app opens on a page with every server. The ones that are on come first, with their players and, without Docker, the time when they started. The others say when they closed and when their last backup was. A server that nobody can ask about, such as one with Docker while Docker is missing, goes with the others.
 
 - **Each server has a banner.** The user chooses a landscape of Minecraft or their own image, and the part of it that they want, or a plain color. A banner with nothing is a transparent picture, so it has the gray of the theme. The app keeps it as `gestor-banner.png` in the folder of the server, next to `gestor.json`, so it moves with the server. The game does not use it.
 - **The landscapes come from the game on the computer**, like the items. They are the ones behind its menu, and each version can bring others. The `.jar` files do not have them, so the core looks for them in `.minecraft/assets`.

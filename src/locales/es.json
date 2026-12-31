@@ -7,6 +7,7 @@
     "playing": "{n} jugando | {n} jugando",
     "allOff": "Están todos apagados.",
     "off": "Apagados",
+    "others": "Los demás",
     "noPlayers": "Sin jugadores",
     "since": {
       "today": "desde hoy, {time}",

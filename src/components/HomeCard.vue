@@ -1,8 +1,8 @@
 <script setup lang="ts">
-import { computed } from "vue";
+import { computed, useTemplateRef } from "vue";
 import { useI18n } from "vue-i18n";
 import { dayOf } from "../day";
-import type { Action, HomeServer } from "../home";
+import { namesOf, type Action, type HomeServer } from "../home";
 import BannerButton from "./BannerButton.vue";
 import PlayerFace from "./PlayerFace.vue";
 import ServerBanner from "./ServerBanner.vue";
@@ -14,6 +14,8 @@ import ServerStatus from "./ServerStatus.vue";
 const { item, now } = defineProps<{ item: HomeServer; now: number; busy: boolean }>();
 const emit = defineEmits<{ open: []; changeBanner: []; act: [action: Action] }>();
 const { t, d } = useI18n();
+const controls = useTemplateRef("controls");
+defineExpose({ focus: () => controls.value?.focus() });
 
 /** More faces do not fit next to each other in a narrow window. */
 const MOST_FACES = 5;
@@ -27,7 +29,7 @@ const since = computed(() => {
   return t(`home.since.${day}`, { time: d(started * 1000, format) });
 });
 const players = computed(() => (isRunning.value ? item.state?.players : null));
-const names = computed(() => players.value?.names ?? []);
+const names = computed(() => (players.value ? namesOf(item.state) : []));
 </script>
 
 <template>
@@ -58,6 +60,7 @@ const names = computed(() => players.value?.names ?? []);
           </div>
           <ServerControls
             v-if="item.state"
+            ref="controls"
             class="relative z-10"
             :name="item.server.name"
             :state="item.state"
@@ -72,7 +75,7 @@ const names = computed(() => players.value?.names ?? []);
         <p v-if="item.warning" class="text-sm text-warn">{{ item.warning }}</p>
         <p v-if="item.note" class="text-sm wrap-anywhere text-muted">{{ item.note }}</p>
         <div v-if="players" class="flex min-h-10 flex-wrap items-center gap-x-3 gap-y-2">
-          <div v-if="names.length" class="flex gap-1.5">
+          <div v-if="names.length" class="pointer-events-none flex gap-1.5">
             <PlayerFace
               v-for="name in names.slice(0, MOST_FACES)"
               :key="name"
@@ -85,7 +88,13 @@ const names = computed(() => players.value?.names ?? []);
             <span :class="players.online ? 'font-medium' : 'text-muted'">
               {{ players.online ? t("home.playing", players.online) : t("home.noPlayers") }}
             </span>
-            <span v-if="names.length" class="line-clamp-1 wrap-anywhere text-muted" :title="names.join(', ')">
+            <!-- Over the button of the card, so that the pointer can read the ones that do not fit -->
+            <span
+              v-if="names.length"
+              class="relative z-10 line-clamp-1 wrap-anywhere text-muted"
+              :title="names.join(', ')"
+              @click="emit('open')"
+            >
               {{ names.join(", ") }}
             </span>
           </p>

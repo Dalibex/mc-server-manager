@@ -1,8 +1,8 @@
 <script setup lang="ts">
-import { computed, shallowRef, watch } from "vue";
+import { computed, onBeforeUpdate, onUpdated, shallowRef, watch } from "vue";
 import { useI18n } from "vue-i18n";
-import { looksClosed, type Server, type ServerState } from "../api";
-import type { Action, HomeServer } from "../home";
+import type { Server, ServerState } from "../api";
+import { isOn, summaryOf, type Action, type HomeServer } from "../home";
 import { useLastTimes } from "../useLastTimes";
 import { useReasonText } from "../useReasonText";
 import { warningsOf } from "../warnings";
@@ -11,13 +11,15 @@ import HomeCard from "./HomeCard.vue";
 import HomeRow from "./HomeRow.vue";
 
 /** The start of the app: every server at a glance, first the ones that are on. */
-const { servers, states, failures, waiting } = defineProps<{
+const { servers, states, failures, waiting, restarting } = defineProps<{
   servers: readonly Server[];
   states: ReadonlyMap<string, ServerState>;
   /** Why the last action of each server failed. */
   failures: ReadonlyMap<string, unknown>;
   /** The servers that start when another one closes. In a restart, it is the same one. */
   waiting: ReadonlyMap<string, { other: string }>;
+  /** From the order to stop until they start again. */
+  restarting: ReadonlySet<string>;
   busy: boolean;
 }>();
 const emit = defineEmits<{ open: [server: Server]; act: [action: Action, server: Server] }>();
@@ -58,18 +60,45 @@ const items = computed<HomeServer[]>(() =>
   }),
 );
 /** In a restart, the server stays in its place while it is off. */
-const isOn = ({ server, state }: HomeServer) =>
-  (state !== undefined && !looksClosed(state)) || waiting.get(server.path)?.other === server.path;
-const on = computed(() => items.value.filter(isOn));
-const off = computed(() => items.value.filter((item) => !isOn(item)));
+const isUp = ({ server, state }: HomeServer) => isOn(state) || restarting.has(server.path);
+const on = computed(() => items.value.filter(isUp));
+const off = computed(() => items.value.filter((item) => !isUp(item)));
+/** Without an answer about any of them, the servers would jump from one list to the other. The
+ * states can still be the ones of another folder. */
+const isReady = computed(() => items.value.some(({ state }) => state));
 
 const summary = computed(() => {
-  const running = on.value.filter(({ state }) => state?.state === "running");
-  if (!running.length) return on.value.length ? null : t("home.allOff");
-  const playing = running.reduce((sum, { state }) => sum + (state?.players?.online ?? 0), 0);
-  const texts = [t("home.running", running.length)];
+  if (!isReady.value) return "";
+  const { running, playing, areAllOff } = summaryOf(items.value.map(({ state }) => state));
+  if (areAllOff) return t("home.allOff");
+  const texts = running ? [t("home.running", running)] : [];
   if (playing) texts.push(t("home.playing", playing));
   return texts.join(", ");
+});
+const offTitle = computed(() =>
+  t(off.value.every(({ state }) => state?.state === "stopped") ? "home.off" : "home.others"),
+);
+
+type Row = InstanceType<typeof HomeCard> | InstanceType<typeof HomeRow>;
+/** By the path of the server. A server that changes its place has a new one before the old one
+ * goes, so each list has its own. */
+const cards = new Map<string, Row>();
+const rows = new Map<string, Row>();
+function keep(list: Map<string, Row>, path: string, row: unknown) {
+  if (row) list.set(path, row as Row);
+  else list.delete(path);
+}
+/** A server that starts or stops changes its place, and the button with the focus disappears. */
+let focused: string | null = null;
+onBeforeUpdate(() => {
+  const active = document.activeElement;
+  focused = [...cards, ...rows].find(([, row]) => row.$el.contains(active))?.[0] ?? focused;
+});
+onUpdated(() => {
+  if (focused !== null && document.activeElement === document.body) {
+    (cards.get(focused) ?? rows.get(focused))?.focus();
+  }
+  focused = null;
 });
 
 const changing = shallowRef<Server | null>(null);
@@ -78,11 +107,10 @@ const changing = shallowRef<Server | null>(null);
 <template>
   <div class="appear flex flex-col gap-6">
     <header>
-      <h2 class="text-2xl font-semibold">{{ t("home.heading") }}</h2>
-      <p class="min-h-6 text-muted">{{ states.size ? summary : "" }}</p>
+      <h2 class="text-2xl font-semibold" tabindex="-1">{{ t("home.heading") }}</h2>
+      <p class="min-h-6 text-muted">{{ summary }}</p>
     </header>
-    <!-- Before the first answer, the servers would jump from one list to the other -->
-    <template v-if="states.size">
+    <template v-if="isReady">
       <ul
         v-if="on.length"
         class="grid grid-cols-[repeat(auto-fit,minmax(min(100%,21rem),1fr))] gap-4"
@@ -90,24 +118,26 @@ const changing = shallowRef<Server | null>(null);
         <HomeCard
           v-for="item in on"
           :key="item.server.path"
+          :ref="(row) => keep(cards, item.server.path, row)"
           :item="item"
           :now="now"
-          :busy="busy || waiting.has(item.server.path)"
+          :busy="busy || waiting.has(item.server.path) || restarting.has(item.server.path)"
           @open="emit('open', item.server)"
           @change-banner="changing = item.server"
           @act="(action) => emit('act', action, item.server)"
         />
       </ul>
       <section v-if="off.length" class="grid gap-3">
-        <h3 v-if="on.length" class="font-medium text-muted">{{ t("home.off") }}</h3>
+        <h3 v-if="on.length" class="font-medium text-muted">{{ offTitle }}</h3>
         <ul class="grid gap-3">
           <HomeRow
             v-for="item in off"
             :key="item.server.path"
+            :ref="(row) => keep(rows, item.server.path, row)"
             :item="item"
             :times="times.get(item.server.path)"
             :now="now"
-            :busy="busy || waiting.has(item.server.path)"
+            :busy="busy || waiting.has(item.server.path) || restarting.has(item.server.path)"
             @open="emit('open', item.server)"
             @change-banner="changing = item.server"
             @act="(action) => emit('act', action, item.server)"
