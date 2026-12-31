@@ -1,12 +1,15 @@
 //! Logic of the manager. It knows nothing about Tauri, so another front end can use it later.
 
 mod backup;
+mod banner;
 mod compose;
 mod console;
 mod detect;
 mod docker;
 mod files;
+mod game_assets;
 mod game_items;
+mod game_views;
 mod history;
 mod icon;
 mod java;
@@ -30,10 +33,12 @@ mod version;
 mod world;
 
 pub use backup::{Backup, Stage};
+pub use banner::{remove_server_banner, save_server_banner, server_banner};
 pub use console::ConsoleLines;
 pub use detect::{Loader, Runtime, Server, scan};
 pub use docker::DockerUsage;
 pub use game_items::{GameItem, GameItems, game_items};
+pub use game_views::{game_view, game_views};
 pub use history::{Summary, UsageHistory, UsagePoint};
 pub use icon::{IconPlace, remove_server_icon, save_server_icon, server_icon};
 pub use java::Java;
