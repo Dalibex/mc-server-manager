@@ -1893,6 +1893,7 @@ dependencies = [
  "tar",
  "tempfile",
  "ureq",
+ "windows-sys 0.61.2",
  "yaml-rust2",
  "zip",
 ]

@@ -1,7 +1,6 @@
 use std::{
     collections::{BTreeMap, HashMap, HashSet},
     fs, io,
-    net::{IpAddr, Ipv4Addr, Ipv6Addr, TcpListener},
     path::{Path, PathBuf},
     process::{Child, ChildStdin, Command, Stdio},
     sync::{Arc, Mutex, MutexGuard, OnceLock, PoisonError, Weak},
@@ -24,6 +23,7 @@ use crate::{
     options::{self, PlayerLists},
     ping::Players,
     players::{self, KnownPlayer},
+    port::is_in_use,
     process::hide_window,
     properties,
     rcon::Rcon,
@@ -1994,29 +1994,12 @@ fn plain(answer: &str) -> String {
     lines.join("\n")
 }
 
-/// Whether a program of this computer listens in a port. It tries to open the port in each way that
-/// a server can use, because Windows lets two programs share a port with different addresses. To
-/// connect to a free port takes much longer.
-fn is_in_use(port: u16) -> bool {
-    let addresses = [
-        IpAddr::from(Ipv4Addr::LOCALHOST),
-        Ipv4Addr::UNSPECIFIED.into(),
-        Ipv6Addr::UNSPECIFIED.into(),
-    ];
-    addresses.into_iter().any(|address| {
-        TcpListener::bind((address, port))
-            // Another error, such as a computer without IPv6, says nothing about the port. Windows
-            // denies the permission when the other program wants the port only for itself.
-            .is_err_and(|error| {
-                let taken = [io::ErrorKind::AddrInUse, io::ErrorKind::PermissionDenied];
-                taken.contains(&error.kind())
-            })
-    })
-}
-
 #[cfg(test)]
 mod tests {
-    use std::io::{Read, Write};
+    use std::{
+        io::{Read, Write},
+        net::TcpListener,
+    };
 
     use super::*;
     use crate::{
@@ -3553,21 +3536,6 @@ mod tests {
             percent(Stage::Copying, 100, 100),
         ];
         assert_eq!(seen, [0, 22, 45, 52, 60, 61, 70, 100]);
-    }
-
-    #[test]
-    fn notices_a_port_in_use_at_once() {
-        for address in ["127.0.0.1:0", "0.0.0.0:0", "[::]:0"] {
-            let Ok(listener) = TcpListener::bind(address) else {
-                continue;
-            };
-            let port = listener.local_addr().unwrap().port();
-            assert!(is_in_use(port), "{address}");
-            drop(listener);
-            let start = Instant::now();
-            assert!(!is_in_use(port), "{address}");
-            assert!(start.elapsed() < Duration::from_millis(200));
-        }
     }
 
     #[test]
