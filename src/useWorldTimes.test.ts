@@ -1,8 +1,12 @@
-import { expect, test, vi } from "vitest";
+import { afterEach, expect, test, vi } from "vitest";
+import { effectScope, shallowRef } from "vue";
+import * as api from "./api";
 import type { ServerState } from "./api";
-import { sinceSave, timesNow } from "./useWorldTimes";
+import { sinceSave, timesNow, useWorldTimes } from "./useWorldTimes";
 
 vi.mock("@tauri-apps/api/core", () => ({ invoke: vi.fn() }));
+vi.mock("./windowVisible", () => ({ isWindowVisible: async () => true }));
+afterEach(() => void vi.useRealTimers());
 
 const state = (name: string) => ({ state: name, reason: null }) as ServerState;
 const times = { total: 3600, saved: 1000, lastLine: 1060 };
@@ -30,4 +34,57 @@ test("counts since the last save, but not the pauses or the time to load", () =>
 test("without a state or a world there is nothing to say", () => {
   expect(timesNow(times, undefined, 0)?.closed).toBeNull();
   expect(timesNow(null, state("stopped"), 0)).toBeNull();
+});
+
+/** The page of two servers. The times are in seconds. */
+function open(saved: number) {
+  vi.useFakeTimers();
+  vi.spyOn(api, "worldTimes").mockResolvedValue({ total: 3600, saved, lastLine: null });
+  const servers = {
+    one: { path: "one", data: "one" } as api.Server,
+    two: { path: "two", data: "two" } as api.Server,
+  };
+  const server = shallowRef(servers.one);
+  const current = shallowRef(state("stopped"));
+  const now = shallowRef(0);
+  const scope = effectScope();
+  const times = scope.run(() =>
+    useWorldTimes(
+      () => server.value,
+      () => current.value,
+      () => now.value,
+    ),
+  )!;
+  const show = async (name: "one" | "two", status: string, second: number, started?: number) => {
+    server.value = servers[name];
+    const usage = started === undefined ? null : { started };
+    current.value = { ...state(status), usage } as ServerState;
+    now.value = second * 1000;
+    await vi.advanceTimersByTimeAsync(0);
+    return times.value && times.value.total / 1000 - 3600;
+  };
+  return { show, close: () => scope.stop() };
+}
+
+test("the total stays the same after the user looks at another server", async () => {
+  const { show, close } = open(1000);
+  await show("one", "starting", 1100, 1090);
+  expect(await show("one", "running", 1150, 1090)).toBe(0);
+  expect(await show("one", "running", 1160, 1090)).toBe(10);
+  await show("two", "stopped", 1170);
+  expect(await show("one", "running", 1180, 1090)).toBe(30);
+
+  // It started again while the user looked at the other one, so that time is not true any more
+  await show("two", "stopped", 1200);
+  expect(await show("one", "running", 1300, 1250)).toBe(0);
+  close();
+});
+
+test("without the time when it was ready, the total waits for a save of this start", async () => {
+  const before = open(1000);
+  expect(await before.show("one", "running", 1300, 1090)).toBe(0);
+  before.close();
+  const after = open(1200);
+  expect(await after.show("one", "running", 1300, 1090)).toBe(100);
+  after.close();
 });

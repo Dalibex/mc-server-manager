@@ -33,8 +33,9 @@ export function useWorldTimes(
   now: () => number,
 ) {
   const times = shallowRef<WorldTimes | null>(null);
-  /** When the page saw that the server was ready, or 0 if it already was. */
-  let ready = 0;
+  /** When the page saw that each server was ready, by its path. It stays while the user looks at
+   * another one. */
+  const readyTimes = new Map<string, number>();
   /** It stays while the server closes, until the file has the new total. */
   const more = shallowRef(0);
 
@@ -49,9 +50,13 @@ export function useWorldTimes(
   }
 
   function count() {
-    if (times.value && state()?.state === "running") {
-      more.value = sinceSave(times.value, ready, now());
-    }
+    const current = state();
+    if (!times.value || current?.state !== "running") return;
+    const ready = readyTimes.get(server().path) ?? 0;
+    const started = (current.usage?.started ?? 0) * 1000;
+    // Nobody saw when it was ready. The total waits for the next save, so that it never goes back.
+    const isUnknown = ready < started && (times.value.saved ?? 0) * 1000 < started;
+    more.value = isUnknown ? 0 : sinceSave(times.value, ready, now());
   }
   watch(now, count);
 
@@ -63,9 +68,8 @@ export function useWorldTimes(
       if (path !== before) {
         times.value = null;
         more.value = 0;
-        ready = 0;
       } else if (status === "running" && earlier === "starting") {
-        ready = now();
+        readyTimes.set(server().path, now());
       }
       polling.now();
     },
