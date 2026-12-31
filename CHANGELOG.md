@@ -14,6 +14,8 @@ This file lists the changes that a user of the app can notice. It follows [Keep 
 ### Changed
 
 - A command with no answer says what happened, such as "Sent to the chat" after `say`.
+- The app asks before a backup, and says how much space it will take.
+- Before a restore, the app says clearly that it saves the current world first, and how much space that takes.
 - In Spanish, the hardcore mode has the name that players use.
 - Round buttons with an icon start, stop and restart a server. The app always asks before a stop or a restart.
 
