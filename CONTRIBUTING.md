@@ -6,7 +6,7 @@ Thank you for helping. Write issues, pull requests and code in English, and foll
 
 [Open an issue](https://github.com/Dalibex/mc-server-manager/issues/new/choose). Report a vulnerability in private, as [SECURITY.md](SECURITY.md) explains.
 
-Mods and modpacks are out of scope. [The design](docs/design.md) explains what the app does and why.
+Mods and modpacks are out of scope, at least in the short term. [The design](docs/design.md) explains what the app does and why.
 
 ## Set up the project
 
