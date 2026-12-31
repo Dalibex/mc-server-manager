@@ -1,5 +1,5 @@
 import { expect, test } from "vitest";
-import { EXPLAINED_TEXTS, fieldsOf } from "./gameFields";
+import { EXPLAINED_TEXTS, fieldsOf, isValid } from "./gameFields";
 import en from "./locales/en.json";
 import es from "./locales/es.json";
 
@@ -29,6 +29,16 @@ test("knows the numbers that old versions use for the difficulty", () => {
   const control = (value: string) => fieldsOf({ difficulty: value })[0].control;
   expect(control("2")).toMatchObject({ kind: "choice", isOld: true });
   expect(control("hard")).toMatchObject({ kind: "choice", isOld: false });
+});
+
+test("notices a number that the browser would refuse, also without its box", () => {
+  const [players] = fieldsOf({ "max-players": "20" });
+  for (const text of ["1", "10000", "1e3"]) expect(isValid(players, text), text).toBe(true);
+  for (const text of ["", " ", "0", "10001", "2.5", "many"]) {
+    expect(isValid(players, text), text).toBe(false);
+  }
+  const [seed, time] = fieldsOf({ "max-tick-time": "60000", "level-seed": "" });
+  expect([isValid(seed, ""), isValid(time, "-1")]).toEqual([true, true]);
 });
 
 test("explains every option in both languages", () => {

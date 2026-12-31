@@ -1,4 +1,9 @@
-use std::{ffi::OsString, fs, io, path::Path};
+use std::{
+    ffi::OsString,
+    fs, io,
+    path::Path,
+    sync::{Mutex, PoisonError},
+};
 
 use serde::{Deserialize, Serialize};
 use sysinfo::System;
@@ -6,8 +11,9 @@ use sysinfo::System;
 use crate::{
     Server,
     detect::{FORGE, NEOFORGE, loader_version},
+    files,
     java::{self, Java},
-    json_file,
+    json_file, properties,
     version::numbers,
 };
 
@@ -104,7 +110,10 @@ pub fn launch_options(server: &Server, own_java: Option<&Path>) -> io::Result<La
     ))
 }
 
+/// Two changes at once would use the same temporary file.
 pub fn save_settings(folder: &Path, settings: &LaunchSettings) -> io::Result<()> {
+    static WRITING: Mutex<()> = Mutex::new(());
+    let _writing = WRITING.lock().unwrap_or_else(PoisonError::into_inner);
     json_file::save(&folder.join(SETTINGS_FILE), settings)
 }
 
@@ -191,13 +200,14 @@ pub fn arguments(
 }
 
 pub fn accepted_eula(folder: &Path) -> bool {
-    fs::read_to_string(folder.join("eula.txt"))
-        .is_ok_and(|text| crate::properties::get(&text, "eula") == Some("true"))
+    let is_true = |value: &str| value.eq_ignore_ascii_case("true");
+    properties::read_file(&folder.join("eula.txt"))
+        .is_ok_and(|text| properties::get(&text, "eula").is_some_and(is_true))
 }
 
 /// Only after the user has accepted it: <https://aka.ms/MinecraftEULA>
 pub fn accept_eula(folder: &Path) -> io::Result<()> {
-    fs::write(folder.join("eula.txt"), "eula=true\n")
+    files::replace(&folder.join("eula.txt"), "eula=true\n")
 }
 
 fn find_program(folder: &Path) -> Option<Program> {
@@ -253,7 +263,7 @@ fn file_args(folder: &Path) -> String {
     if !matches!(find_program(folder), Some(Program::ArgsFile(_))) {
         return String::new();
     }
-    let bytes = fs::read(folder.join(JVM_ARGS_FILE)).unwrap_or_default();
+    let bytes = files::read(&folder.join(JVM_ARGS_FILE), files::LARGEST).unwrap_or_default();
     let text = String::from_utf8_lossy(&bytes);
     let lines = text.lines().map(str::trim);
     let lines: Vec<_> = lines.filter(|line| !line.starts_with('#')).collect();
@@ -262,7 +272,7 @@ fn file_args(folder: &Path) -> String {
 
 fn default_memory(folder: &Path, total_mb: u32) -> Memory {
     let from = |file: &str| {
-        let bytes = fs::read(folder.join(file)).ok()?;
+        let bytes = files::read(&folder.join(file), files::LARGEST).ok()?;
         Some(Memory {
             mb: maximum_memory(&String::from_utf8_lossy(&bytes))?,
             source: MemorySource::File(file.to_owned()),
@@ -497,9 +507,51 @@ mod tests {
     fn needs_the_eula_before_the_first_start() {
         let root = tempfile::tempdir().unwrap();
         assert!(!accepted_eula(root.path()));
-        fs::write(root.path().join("eula.txt"), "#comment\neula=false\n").unwrap();
-        assert!(!accepted_eula(root.path()));
+        for (text, is_accepted) in [
+            ("#comment\neula=false\n", false),
+            ("#eula=true\n", false),
+            ("eula=TRUE\n", true),
+        ] {
+            fs::write(root.path().join("eula.txt"), text).unwrap();
+            assert_eq!(accepted_eula(root.path()), is_accepted, "{text}");
+        }
+        fs::write(root.path().join("eula.txt"), "eula=false").unwrap();
         accept_eula(root.path()).unwrap();
         assert!(accepted_eula(root.path()));
+    }
+
+    #[test]
+    fn a_link_in_the_folder_does_not_damage_a_file_outside() {
+        let root = tempfile::tempdir().unwrap();
+        let outside = root.path().join("outside");
+        fs::write(&outside, "mine").unwrap();
+        let server = root.path().join("server");
+        fs::create_dir(&server).unwrap();
+        for link in ["eula.txt", "eula.txt.tmp", "gestor.json.tmp"] {
+            // Windows asks for no permission to make this kind of link
+            fs::hard_link(&outside, server.join(link)).unwrap();
+        }
+        save_settings(&server, &LaunchSettings::default()).unwrap();
+        assert_eq!(fs::read_to_string(&outside).unwrap(), "mine");
+        accept_eula(&server).unwrap();
+        assert_eq!(fs::read_to_string(&outside).unwrap(), "mine");
+        assert!(accepted_eula(&server));
+    }
+
+    #[test]
+    fn several_changes_at_once_do_not_fail() {
+        let root = tempfile::tempdir().unwrap();
+        std::thread::scope(|scope| {
+            for _ in 0..4 {
+                scope.spawn(|| {
+                    for _ in 0..20 {
+                        save_settings(root.path(), &LaunchSettings::default()).unwrap();
+                    }
+                });
+            }
+        });
+        let settings = load_settings(root.path()).unwrap();
+        assert_eq!(settings, LaunchSettings::default());
+        assert_eq!(fs::read_dir(root.path()).unwrap().count(), 1);
     }
 }

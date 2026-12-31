@@ -2,7 +2,7 @@
 
 use std::{
     collections::VecDeque,
-    fs::File,
+    fs::{self, File},
     io::{self, BufRead, BufReader, Read, Seek, SeekFrom},
     path::{Path, PathBuf},
     process::{Child, Command, Stdio},
@@ -36,6 +36,8 @@ pub struct Log {
     first: u64,
     /// The server said that its remote console is open. That line can be gone after a while.
     pub has_opened_rcon: bool,
+    /// The process has ended, so nobody writes here any more.
+    pub is_closed: bool,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
@@ -61,6 +63,7 @@ impl Default for Log {
             lines: VecDeque::new(),
             first: 0,
             has_opened_rcon: false,
+            is_closed: false,
         }
     }
 }
@@ -190,9 +193,11 @@ impl LogFile {
 
     /// Reads what the server has written since the last time.
     pub fn update(&mut self) -> io::Result<()> {
-        let mut file = match File::open(&self.file) {
+        let mut file = match fs::metadata(&self.file) {
             Err(error) if error.kind() == io::ErrorKind::NotFound => return Ok(()),
-            file => file?,
+            // A pipe would wait for ever
+            Ok(metadata) if !metadata.is_file() => return Ok(()),
+            _ => File::open(&self.file)?,
         };
         let length = file.metadata()?.len();
         let mut start = Vec::new();

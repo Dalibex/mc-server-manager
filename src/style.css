@@ -84,17 +84,26 @@ select {
   outline-offset: 2px;
 }
 
+/* Its green is for a dark background, and around it the page can be light */
+.always-dark:focus-visible {
+  outline-offset: -2px;
+}
+
+::placeholder {
+  color: var(--color-muted);
+}
+
 @utility field {
   @apply rounded-lg border border-control bg-base px-3 py-2;
 }
 
 @utility btn {
-  @apply rounded-lg bg-line px-4 py-2 font-medium transition-[background-color,scale] duration-150 ease-out not-disabled:active:scale-[0.97] hover:bg-line/70 disabled:opacity-60;
+  @apply rounded-lg bg-line px-4 py-2 font-medium transition-[background-color,scale] duration-150 ease-out not-disabled:not-aria-disabled:active:scale-[0.97] hover:bg-line/70 disabled:opacity-60 aria-disabled:opacity-60;
 }
 
 /* A button with only an icon. It needs a `title` and an `aria-label`. */
 @utility btn-round {
-  @apply grid size-11 shrink-0 place-items-center rounded-full bg-line transition-[background-color,scale] duration-150 ease-out not-disabled:active:scale-[0.97] hover:bg-line/70 disabled:opacity-60;
+  @apply grid size-11 shrink-0 place-items-center rounded-full bg-line transition-[background-color,scale] duration-150 ease-out not-disabled:not-aria-disabled:active:scale-[0.97] hover:bg-line/70 disabled:opacity-60 aria-disabled:opacity-60;
 }
 
 @utility chip {

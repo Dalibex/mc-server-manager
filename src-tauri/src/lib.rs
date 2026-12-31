@@ -15,8 +15,8 @@ use std::{
 use background::Background;
 use mcsm_core::{
     Backup, ConsoleLines, DockerUsage, IconPlace, KnownPlayer, LaunchOptions, LaunchSettings,
-    Manager, PlayerLists, Release, Server, ServerState, Skins, StartProblem, StartRequest,
-    UsageHistory, WorkError, WorldTimes, json_file,
+    Manager, NeedsApp, PlayerLists, Release, Server, ServerState, Skins, StartProblem,
+    StartRequest, UsageHistory, WorkError, WorldTimes, json_file,
 };
 use serde::Serialize;
 use settings::{Preferences, Settings, Theme};
@@ -53,14 +53,8 @@ fn load_settings(app: AppHandle) -> Result<Settings, String> {
     json_file::load(&settings_file(&app)?).map_err(explain)
 }
 
-/// Two commands can change the file at once, and each one keeps what the other wrote.
 fn change_settings(app: &AppHandle, change: impl FnOnce(&mut Settings)) -> Result<(), String> {
-    static WRITING: Mutex<()> = Mutex::new(());
-    let _writing = WRITING.lock().unwrap_or_else(PoisonError::into_inner);
-    let file = settings_file(app)?;
-    let mut settings: Settings = json_file::load(&file).map_err(explain)?;
-    change(&mut settings);
-    json_file::save(&file, &settings).map_err(explain)
+    settings::change(&settings_file(app)?, change).map_err(explain)
 }
 
 /// The title bar and the color behind the page. The page follows them for the theme of the system.
@@ -135,8 +129,13 @@ struct Chosen {
 fn choose_folder(
     app: AppHandle,
     window: WebviewWindow,
+    manager: State<'_, Manager>,
     known: State<'_, Known>,
 ) -> Result<Option<Chosen>, String> {
+    // The app has their consoles, so they must stay in the list
+    if manager.needs_app() == Some(NeedsApp::Servers) {
+        return Err("code:busy".into());
+    }
     let dialog = app.dialog().file().set_parent(&window);
     let Some(folder) = dialog.blocking_pick_folder() else {
         return Ok(None);
@@ -567,6 +566,8 @@ pub fn run() {
             background::keep_in_background,
             background::closing_question_is_open,
             background::take_wanted_start,
+            background::keep_page,
+            background::show_window,
             background::set_tray_texts
         ])
         .setup(|app| {
@@ -585,6 +586,7 @@ pub fn run() {
             }
             Ok(())
         })
+        .on_menu_event(|app, event| background::press(app, event.id().as_ref()))
         .on_window_event(|window, event| match event {
             WindowEvent::CloseRequested { api, .. } => {
                 api.prevent_close();
@@ -604,7 +606,12 @@ pub fn run() {
             // Without a code, the reason is that the last window has closed
             RunEvent::ExitRequested {
                 api, code: None, ..
-            } if app.state::<Background>().is_active() => api.prevent_exit(),
+            } if app.state::<Background>().is_active()
+                || app.state::<Manager>().needs_app().is_some()
+                || app.state::<Manager>().has_work() =>
+            {
+                api.prevent_exit();
+            }
             RunEvent::Exit => {
                 let _ = app.state::<Manager>().save_usage();
             }

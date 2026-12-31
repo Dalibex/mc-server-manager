@@ -15,6 +15,7 @@
   "emptyText": "Each server must be in its own subfolder.",
   "loading": "Looking for servers",
   "error": "The folder could not be read",
+  "settingsError": "The settings of the app could not be read",
   "type": "Type",
   "version": "Minecraft version",
   "port": "Port {port}",
@@ -59,9 +60,9 @@
   "turnOn": "Start",
   "turnOff": "Save and stop",
   "confirm": {
-    "stop": "Stop the server?",
+    "stop": "Stop {name}?",
     "stopText": "The server saves the world and stops.",
-    "restart": "Restart the server?",
+    "restart": "Restart {name}?",
     "restartText": "The server saves the world, stops and starts again."
   },
   "openedOutside": "It was opened outside the app and has no RCON. Stop it from its own window.",
@@ -69,9 +70,14 @@
   "dockerError": "Docker gave this error:",
   "waitingFor": "It starts when {name} has saved and stopped.",
   "actionFailed": "That did not work",
+  "warning": {
+    "action": "The last action failed",
+    "docker": "Docker gave an error",
+    "savingIsOff": "It does not save by itself any more"
+  },
   "kill": {
     "action": "Force it to close",
-    "title": "Force it to close?",
+    "title": "Force {name} to close?",
     "text": "You lose what the server has not saved yet, and the world can be damaged.",
     "wait": "Keep waiting"
   },
@@ -89,6 +95,8 @@
     "portInUseByProgram": "Another program already uses port {port}.",
     "cannotStopOther": "The app cannot stop it. Stop it yourself and try again.",
     "stopOther": "Save and stop the other",
+    "otherNotStopped": "Docker could not stop {name}, so this server did not start.",
+    "otherFailed": "Could not stop {name}: {reason}",
     "otherPort": "Use port {port}",
     "lowMemory": "The server can use up to {needed} of memory, and {free} are free now. The computer can become very slow.",
     "anyway": "Start anyway",
@@ -123,13 +131,18 @@
     "title": {
       "servers": "A server is running",
       "backups": "Automatic backups are on",
-      "tray": "The app goes on in the hidden icons"
+      "tray": "The app goes on in the hidden icons",
+      "unsaved": "There are changes without saving"
     },
     "text": {
       "servers": "If you close the app, it saves the world and stops the server first. You can also leave it running, and the app stays in the hidden icons until the server stops.",
       "backups": "Your server continues without the app, but its automatic backups only work while the app is open. It can stay in the hidden icons.",
-      "tray": "They are in the taskbar, behind the arrow next to the clock. From there, the app goes on with your servers and their automatic backups, and you can open it again. To change it, go to the settings of the app."
+      "tray": "They are in the taskbar, behind the arrow next to the clock. From there, the app goes on with your servers and their automatic backups, and you can open it again. To change it, go to the settings of the app.",
+      "unsaved": "The options of a server have changes that you have not saved. If you close the app, they are lost.",
+      "trayOther": "Its icon is with the other icons of the system. From there, the app goes on with your servers and their automatic backups, and you can open it again. To change it, go to the settings of the app."
     },
+    "drafts": "Some options have changes without saving. If you close the app, they are lost.",
+    "restarting": "A server is restarting. If you close the app, it stays off.",
     "again": "If you close the window again, the app saves and stops the server.",
     "keep": "Keep in the hidden icons",
     "understood": "Got it",
@@ -147,7 +160,10 @@
     "save": "Save the world",
     "openedOutside": "Opened outside the app",
     "backupFailed": "The last backup failed",
+    "restoreFailed": "The backup could not be restored",
     "saved": "The world is saved",
+    "closedAlone": "It closed by itself",
+    "dockerFailed": "Docker could not do it. Open the app to see why",
     "askStop": "Stop {name}? The server saves the world and stops.",
     "askQuit": "Close the app? It saves the worlds and stops its servers first."
   },
@@ -182,7 +198,7 @@
     },
     "levelTitle": {
       "all": "Every line",
-      "mine": "What your commands write",
+      "mine": "What your commands leave in the log",
       "warning": "Warnings and errors",
       "error": "Only errors"
     },
@@ -201,7 +217,7 @@
   },
   "backups": {
     "create": "Back up now",
-    "createTitle": "Make a backup now?",
+    "createTitle": "Back up {name} now?",
     "createText": "The app saves the world as it is now in a new backup.",
     "createSize": "It will take about {size}, if it is like the last one. The app does not delete it by itself.",
     "createFirst": "This is the first backup, so the app does not know yet how much space it will take. The app does not delete it by itself.",
@@ -221,14 +237,14 @@
     "total": "{n} backup, {size} | {n} backups, {size} in total",
     "restore": "Restore",
     "restoreOne": "Restore the backup of {date}",
-    "restoreTitle": "Restore this backup?",
+    "restoreTitle": "Restore this backup of {name}?",
     "restoreText": "The world goes back to how it was on {date}.",
     "savedFirst": "You do not lose your current world: the app saves it first in a new backup.",
     "savedFirstText": "It will take about {size}, and the list shows it as \"Before a restore\". The app does not delete it by itself.",
     "saveAndRestore": "Save and restore",
     "delete": "Delete",
     "deleteOne": "Delete the backup of {date}",
-    "deleteTitle": "Delete this backup?",
+    "deleteTitle": "Delete this backup of {name}?",
     "deleteText": "The backup of {date} is deleted forever.",
     "openDockerToRestore": "Open Docker to restore a backup. The app then knows that the server does not start at the same time.",
     "keepDockerClosed": "Docker is closed. Do not open it until the backup ends: the server could start by itself, and the app would discard the backup.",
@@ -249,7 +265,7 @@
       "other": "It failed",
       "worldInUse": "Another server with the same world is running",
       "dockerClosed": "Docker is closed, and without it the app does not know whether the server is stopped. Open it and try again.",
-      "worldChanged": "Docker opened or the world changed in the middle of the backup, so the app discarded it. Make it again."
+      "worldChanged": "The server or Docker opened, or the world changed, before the end. The app stopped, and your world is as it was. Try again."
     },
     "otherProgram": "This server also has backups of another program. If that program creates them by itself, keep the ones of the app off: two backups at once can spoil each other."
   },
@@ -274,7 +290,7 @@
   "restart": "Restart",
   "restarting": "It starts again when it has saved and stopped.",
   "playersInside": "{n} player is inside | {n} players are inside",
-  "playersInsideText": "They will be disconnected.",
+  "playersInsideText": "They will be disconnected. | They will be disconnected.",
   "times": {
     "closed": "Closed on {date}",
     "total": "Total running time",
@@ -498,6 +514,8 @@
     "add": "Add",
     "remove": "Remove {name}",
     "notAdded": "The server did not add {name}. Check the name, or read its answer in the console.",
+    "notRemoved": "The server did not remove {name}. Read its answer in the console.",
+    "notSwitched": "The server did not change its whitelist. Read its answer in the console.",
     "unreachable": "The lists of this server are in a Docker volume, and the app cannot read them."
   },
   "java": {
@@ -519,7 +537,12 @@
     "closed": "The server has closed.",
     "sameProject": "Another folder has the same Docker project name, and Docker would stop its server to start this one. Write another value in `name` in the Compose file of this server.",
     "noAnswer": "The command was sent, but the server did not say how it went. Look at the log before you repeat it.",
-    "noFolder": "This server has no folder for its data yet. Start it once first."
+    "noFolder": "This server has no folder for its data yet. Start it once first.",
+    "shuttingDown": "The computer is shutting down, so the server has not started.",
+    "closing": "The app is closing.",
+    "mustBeStopped": "The server must be stopped.",
+    "unknownState": "It is not known whether the server is running.",
+    "otherWorld": "The server uses another world than the one in its files. Restart it to back it up."
   },
   "stopToChangeFolder": "Stop the servers of the app to change the folder.",
   "javaOptions": {
@@ -617,14 +640,15 @@
     "remove": "Remove the icon",
     "bestSize": "The best size is {size} × {size} pixels. You can choose the part of a larger one.",
     "frame": "Part of the image",
-    "frameHelp": "Drag the image to move it. Zoom with the bar or the mouse wheel.",
+    "frameHelp": "Drag the image to move it, or use the arrow keys. Zoom with the bar or the mouse wheel.",
     "zoom": "Zoom",
     "ours": "Or one of these:",
     "game": "Or an item of Minecraft:",
     "gameSearch": "Search, for example: sword",
     "gameMore": "Write to search in the {count} items and blocks of your Minecraft.",
-    "gameTooMany": "There are {count} more. Write more to find them.",
-    "gameNone": "No item has that name.",
+    "gameTooMany": "There is {n} more. Write more to find it. | There are {n} more. Write more to find them.",
+    "gameFound": "{n} item found. | {n} items found.",
+    "gameNone": "The app has no picture with that name.",
     "gray": "Gray cube",
     "restart": "The app shows it at once. The game shows it after you restart the server.",
     "wrongImage": "That file could not be opened as an image. Try a PNG, JPG or WebP file.",

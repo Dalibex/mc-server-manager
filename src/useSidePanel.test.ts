@@ -1,4 +1,5 @@
 import { beforeEach, expect, test, vi } from "vitest";
+import { effectScope } from "vue";
 
 const stored = new Map<string, string>();
 vi.stubGlobal("localStorage", {
@@ -6,11 +7,21 @@ vi.stubGlobal("localStorage", {
   setItem: (key: string, value: string) => stored.set(key, value),
 });
 
+let resized = () => {};
+vi.stubGlobal("addEventListener", (_: string, listener: () => void) => (resized = listener));
+vi.stubGlobal("removeEventListener", () => {});
+
+function setWindow(width: number) {
+  vi.stubGlobal("innerWidth", width);
+  resized();
+}
+
 /** Each call is a new start of the app. */
 async function open(windowWidth = 1100) {
-  vi.stubGlobal("innerWidth", windowWidth);
+  setWindow(windowWidth);
   vi.resetModules();
-  return (await import("./useSidePanel")).useSidePanel();
+  const { useSidePanel } = await import("./useSidePanel");
+  return effectScope().run(useSidePanel)!;
 }
 
 beforeEach(() => stored.clear());
@@ -36,6 +47,15 @@ test("the open panel has limits, and the server always has more room than it", a
   const narrow = await open(760);
   narrow.resize(900);
   expect(narrow.width.value).toBe(342);
+});
+
+test("a smaller window makes the panel narrower, and a larger one gives the width back", async () => {
+  const { width, highest, resize } = await open();
+  resize(420);
+  setWindow(760);
+  expect([width.value, highest.value]).toEqual([342, 342]);
+  setWindow(1100);
+  expect(width.value).toBe(420);
 });
 
 test("the border collapses the panel and opens it again", async () => {

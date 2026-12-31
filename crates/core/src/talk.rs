@@ -15,7 +15,8 @@ use serde::Serialize;
 use crate::{
     console::{self, SharedLog},
     docker::Docker,
-    rcon::Rcon,
+    files,
+    rcon::{self, Rcon},
     status::started,
 };
 
@@ -23,6 +24,12 @@ use crate::{
 pub const SLOW_COMMAND: Duration = Duration::from_secs(60);
 /// To write a large world to the disk.
 const SLOW_SAVE: Duration = Duration::from_secs(5 * 60);
+
+/// A server that closes stops listening some time before its process ends, and until then nobody
+/// knows whether it closes or only fails.
+const PATIENCE: Duration = Duration::from_secs(if cfg!(test) { 2 } else { 60 });
+
+const CLOSING: [&str; 2] = ["Stopping server", "Stopping the server"];
 
 #[derive(Clone)]
 pub enum Talk {
@@ -50,7 +57,8 @@ pub enum WorkError {
     WorldInUse(String),
     /// Without Docker, the app does not know whether the server is open.
     DockerClosed,
-    /// Docker opened, or somebody wrote in the world, during a copy that needs both quiet.
+    /// Docker or the server opened, or somebody wrote in the world, during a work that needs all
+    /// of them quiet.
     WorldChanged,
     /// The server does not save by itself since the backup. It is the most urgent one.
     SavingIsOff(String),
@@ -112,6 +120,9 @@ impl Talk {
             if log.has_message_since(first, &FAILED) {
                 return Err(failed());
             }
+            if log.is_closed || log.has_message_since(first, &CLOSING) {
+                return Err(io::ErrorKind::BrokenPipe.into());
+            }
             drop(log);
             thread::sleep(Duration::from_millis(100));
         }
@@ -137,8 +148,8 @@ impl Talk {
     /// Runs something while the server does not write in its world. `marker` is a file that
     /// exists while the server does not save by itself, in case the app does not come back.
     ///
-    /// With `CannotSave`, the result of `action` is not good, because the server closed and wrote
-    /// its world in the middle.
+    /// With `CannotSave` or `WorldChanged`, the result of `action` is not good, because the server
+    /// wrote its world in the middle.
     pub fn while_saved(
         &self,
         marker: &Path,
@@ -146,43 +157,72 @@ impl Talk {
     ) -> Result<(), WorkError> {
         let cannot_save = |error: io::Error| WorkError::CannotSave(error.to_string());
         let before = self.identity();
-        if let Some(folder) = marker.parent() {
-            fs::create_dir_all(folder)?;
-        }
-        fs::write(marker, "")?;
+        let had_marker = marker.exists();
+        files::replace(marker, "")?;
         // Even if the answer is lost, the command can have arrived
         let mut saving = TurnSavingOn {
             talk: self,
             marker,
             is_done: false,
         };
-        self.run("save-off").map_err(cannot_save)?;
+        if let Err(error) = self.turn_saving_off() {
+            // The server saves as before, so there is nothing to repair
+            saving.is_done = self.never_arrived(&error);
+            if saving.is_done && !had_marker {
+                let _ = fs::remove_file(marker);
+            }
+            return Err(cannot_save(error));
+        }
         self.save().map_err(cannot_save)?;
         let result = action();
         saving.is_done = true;
-        let is_on = self.turn_saving_on(marker);
+        let was_off = self.turn_saving_on(marker);
         let after = self.identity();
-        if before.is_some() && after.is_some() && before != after {
+        if before.is_none() || after.is_none() {
+            // Docker can have closed, and the server with it. The marker stays if the server has
+            // not answered, so the app tries again later.
+            return Err(closed());
+        }
+        if before != after {
             // The new process saves by itself, even if it does not answer yet
             let _ = fs::remove_file(marker);
             return Err(closed());
         }
-        is_on?;
-        if before.is_none() || after.is_none() {
-            return Err(closed());
+        let was_off = was_off?;
+        result?;
+        if !was_off {
+            // Somebody turned it on in the game, and it can have saved since then
+            return Err(WorkError::WorldChanged);
         }
-        result
+        Ok(())
     }
 
-    /// Lets the server save by itself again, and removes the marker.
-    pub fn turn_saving_on(&self, marker: &Path) -> Result<(), WorkError> {
+    /// Lets the server save by itself again, and removes the marker. Returns whether it did not
+    /// save by itself until now.
+    fn turn_saving_on(&self, marker: &Path) -> Result<bool, WorkError> {
+        self.try_saving_on(marker, 3, PATIENCE)
+    }
+
+    /// The same for a server that the app looks at again each minute, so one attempt is enough.
+    pub fn repair_saving(&self, marker: &Path) -> Result<(), WorkError> {
+        self.try_saving_on(marker, 1, Duration::ZERO).map(drop)
+    }
+
+    fn try_saving_on(
+        &self,
+        marker: &Path,
+        least_attempts: u32,
+        patience: Duration,
+    ) -> Result<bool, WorkError> {
+        let start = Instant::now();
         let mut attempts = 0;
         let result = loop {
             attempts += 1;
             match self.ask_to_save_again() {
-                Ok(_) => break Ok(()),
-                Err(error) if is_closed(&error) => break Err(closed()),
-                Err(error) if attempts == 3 => {
+                // If the first answer was lost, the order of the app was the one that did it
+                Ok(was_off) => break Ok(was_off || attempts > 1),
+                Err(error) if self.has_closed(&error) => break Err(closed()),
+                Err(error) if attempts >= least_attempts && start.elapsed() >= patience => {
                     return Err(WorkError::SavingIsOff(error.to_string()));
                 }
                 Err(_) => thread::sleep(Duration::from_secs(1)),
@@ -191,22 +231,77 @@ impl Talk {
         let _ = fs::remove_file(marker);
         result
     }
+
+    /// Whether an error means that the server has not received a command.
+    fn never_arrived(&self, error: &io::Error) -> bool {
+        match self {
+            Self::Console { .. } => false,
+            Self::Rcon { .. } => rcon::never_arrived(error),
+            Self::Docker { .. } => {
+                let text = error.to_string().to_lowercase();
+                ["connection refused", "is not running"]
+                    .iter()
+                    .any(|sign| text.contains(sign))
+            }
+        }
+    }
+
+    /// Whether an error means that the server is no longer there, or that it says that it closes.
+    fn has_closed(&self, error: &io::Error) -> bool {
+        match self {
+            Self::Console { .. } => error.kind() == io::ErrorKind::BrokenPipe,
+            Self::Rcon { process, .. } => process.and_then(started).is_none(),
+            Self::Docker { .. } => error.to_string().contains("is not running"),
+        }
+    }
 }
 
 impl Talk {
-    /// A server that is closing accepts a command in its console, but it does not answer.
-    fn ask_to_save_again(&self) -> io::Result<()> {
+    /// Returns when the game has read the order. The game runs its commands in turn, so an earlier
+    /// save has ended then, and nobody takes its answer as the one of the next save.
+    fn turn_saving_off(&self) -> io::Result<()> {
+        const COMMAND: &str = "save-off";
+        const OFF: [&str; 4] = [
+            "Automatic saving is now disabled",
+            "Saving is already turned off",
+            // Before Minecraft 1.13
+            "Turned off world auto-saving",
+            "Disabled level saving",
+        ];
+        let Self::Console { log, .. } = self else {
+            return self.run(COMMAND).map(drop);
+        };
+        let first = console::lock(log).next();
+        self.run(COMMAND)?;
+        let start = Instant::now();
+        // A server with other words does not lose its backups because of them
+        while start.elapsed() < SLOW_SAVE {
+            let log = console::lock(log);
+            if log.has_message_since(first, &OFF) {
+                break;
+            }
+            if log.is_closed || log.has_message_since(first, &CLOSING) {
+                return Err(io::ErrorKind::BrokenPipe.into());
+            }
+            drop(log);
+            thread::sleep(Duration::from_millis(100));
+        }
+        Ok(())
+    }
+
+    /// A server that is closing accepts a command in its console, but it does not answer. Returns
+    /// whether the server did not save by itself until now.
+    fn ask_to_save_again(&self) -> io::Result<bool> {
         const COMMAND: &str = "save-on";
-        const ON: [&str; 4] = [
+        const ALREADY_ON: &str = "Saving is already turned on";
+        const ON: [&str; 3] = [
             "Automatic saving is now enabled",
-            "Saving is already turned on",
             // Before Minecraft 1.13
             "Turned on world auto-saving",
             "Enabled level saving",
         ];
-        const CLOSING: [&str; 2] = ["Stopping server", "Stopping the server"];
         let Self::Console { log, .. } = self else {
-            return self.run(COMMAND).map(drop);
+            return Ok(!self.run(COMMAND)?.contains(ALREADY_ON));
         };
         let first = console::lock(log).next();
         self.run(COMMAND)?;
@@ -214,26 +309,23 @@ impl Talk {
         while start.elapsed() < SLOW_COMMAND {
             let log = console::lock(log);
             if log.has_message_since(first, &ON) {
-                return Ok(());
+                return Ok(true);
             }
-            if log.has_message_since(first, &CLOSING) {
-                break;
+            if log.has_message_since(first, &[ALREADY_ON]) {
+                return Ok(false);
+            }
+            if log.is_closed || log.has_message_since(first, &CLOSING) {
+                return Err(io::ErrorKind::BrokenPipe.into());
             }
             drop(log);
             thread::sleep(Duration::from_millis(100));
         }
-        Err(io::ErrorKind::BrokenPipe.into())
+        Err(io::ErrorKind::TimedOut.into())
     }
 }
 
 fn closed() -> WorkError {
-    WorkError::CannotSave("the server closed during the backup".into())
-}
-
-fn is_closed(error: &io::Error) -> bool {
-    use io::ErrorKind::{BrokenPipe, ConnectionRefused};
-    [BrokenPipe, ConnectionRefused].contains(&error.kind())
-        || error.to_string().contains("is not running")
+    WorkError::CannotSave("code:closed".into())
 }
 
 /// After an error, the server must save again too.

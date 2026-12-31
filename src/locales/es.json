@@ -15,6 +15,7 @@
   "emptyText": "Cada server debe estar en su propia subcarpeta.",
   "loading": "Buscando servers",
   "error": "No se ha podido leer la carpeta",
+  "settingsError": "No se han podido leer los ajustes de la app",
   "type": "Tipo",
   "version": "Versión de Minecraft",
   "port": "Puerto {port}",
@@ -59,9 +60,9 @@
   "turnOn": "Encender",
   "turnOff": "Guardar y apagar",
   "confirm": {
-    "stop": "¿Apagar el server?",
+    "stop": "¿Apagar {name}?",
     "stopText": "El server guarda el mundo y se apaga.",
-    "restart": "¿Reiniciar el server?",
+    "restart": "¿Reiniciar {name}?",
     "restartText": "El server guarda el mundo, se apaga y se vuelve a encender."
   },
   "openedOutside": "Se abrió fuera de la app y no tiene RCON. Apágalo desde su ventana.",
@@ -69,9 +70,14 @@
   "dockerError": "Docker ha dado este error:",
   "waitingFor": "Se encenderá cuando {name} termine de guardar y se apague.",
   "actionFailed": "No se ha podido hacer",
+  "warning": {
+    "action": "La última acción ha fallado",
+    "docker": "Docker ha dado un error",
+    "savingIsOff": "Ya no guarda solo"
+  },
   "kill": {
     "action": "Forzar cierre",
-    "title": "¿Forzar el cierre?",
+    "title": "¿Forzar el cierre de {name}?",
     "text": "Se perderá lo que el server aún no haya guardado, y el mundo puede quedar dañado.",
     "wait": "Seguir esperando"
   },
@@ -89,6 +95,8 @@
     "portInUseByProgram": "Otro programa ya usa el puerto {port}.",
     "cannotStopOther": "La app no puede apagarlo. Apágalo tú y vuelve a intentarlo.",
     "stopOther": "Guardar y apagar el otro",
+    "otherNotStopped": "Docker no ha podido apagar {name}, así que este server no se ha encendido.",
+    "otherFailed": "No se ha podido apagar {name}: {reason}",
     "otherPort": "Usar el puerto {port}",
     "lowMemory": "El server puede usar hasta {needed} de memoria y ahora hay {free} libres. El PC puede ir muy lento.",
     "anyway": "Encender igualmente",
@@ -123,13 +131,18 @@
     "title": {
       "servers": "Hay un server encendido",
       "backups": "Hay copias automáticas activas",
-      "tray": "La app sigue en los iconos ocultos"
+      "tray": "La app sigue en los iconos ocultos",
+      "unsaved": "Hay cambios sin guardar"
     },
     "text": {
       "servers": "Si cierras la app, antes guarda el mundo y apaga el server. También puedes dejarlo encendido, y la app se queda en los iconos ocultos hasta que se apague.",
       "backups": "Tu server sigue encendido sin la app, pero sus copias automáticas solo se hacen con ella abierta. Puede quedarse en los iconos ocultos.",
-      "tray": "Están en la barra de tareas, en la flecha que hay junto al reloj. Desde ahí la app sigue cuidando tus servers y haciendo las copias automáticas, y puedes volver a abrirla. Para que no lo haga, cámbialo en Ajustes de la app."
+      "tray": "Están en la barra de tareas, en la flecha que hay junto al reloj. Desde ahí la app sigue cuidando tus servers y haciendo las copias automáticas, y puedes volver a abrirla. Para que no lo haga, cámbialo en Ajustes de la app.",
+      "unsaved": "Las opciones de algún server tienen cambios que no has guardado. Si cierras la app, se pierden.",
+      "trayOther": "Su icono está con los demás iconos del sistema. Desde ahí la app sigue cuidando tus servers y haciendo las copias automáticas, y puedes volver a abrirla. Para que no lo haga, cámbialo en Ajustes de la app."
     },
+    "drafts": "Hay opciones con cambios sin guardar. Si cierras la app, se pierden.",
+    "restarting": "Un server se está reiniciando. Si cierras la app, se queda apagado.",
     "again": "Si vuelves a cerrar la ventana, la app guarda y apaga.",
     "keep": "Dejar en iconos ocultos",
     "understood": "Entendido",
@@ -147,7 +160,10 @@
     "save": "Guardar el mundo",
     "openedOutside": "Abierto fuera de la app",
     "backupFailed": "La última copia ha fallado",
+    "restoreFailed": "No se ha podido restaurar la copia",
     "saved": "El mundo está guardado",
+    "closedAlone": "Se ha cerrado solo",
+    "dockerFailed": "Docker no ha podido. Abre la app para ver por qué",
     "askStop": "¿Apagar {name}? El server guarda el mundo y se apaga.",
     "askQuit": "¿Cerrar la app? Antes guarda los mundos y apaga sus servers."
   },
@@ -182,7 +198,7 @@
     },
     "levelTitle": {
       "all": "Todas las líneas",
-      "mine": "Lo que escriben tus comandos",
+      "mine": "Lo que tus comandos dejan en el registro",
       "warning": "Avisos y errores",
       "error": "Solo errores"
     },
@@ -201,7 +217,7 @@
   },
   "backups": {
     "create": "Hacer copia ahora",
-    "createTitle": "¿Hacer una copia ahora?",
+    "createTitle": "¿Hacer ahora una copia de {name}?",
     "createText": "La app guarda el mundo como está ahora en una copia nueva.",
     "createSize": "Ocupará unos {size}, si es como la última. No se borra sola.",
     "createFirst": "Es la primera copia, así que la app todavía no sabe cuánto ocupará. No se borra sola.",
@@ -221,14 +237,14 @@
     "total": "{n} copia, {size} | {n} copias, {size} en total",
     "restore": "Restaurar",
     "restoreOne": "Restaurar la copia del {date}",
-    "restoreTitle": "¿Restaurar esta copia?",
+    "restoreTitle": "¿Restaurar esta copia de {name}?",
     "restoreText": "El mundo volverá a estar como el {date}.",
     "savedFirst": "Tu mundo actual no se pierde: se guarda antes en una copia nueva.",
     "savedFirstText": "Ocupará unos {size} y saldrá en la lista como «Antes de restaurar». No se borra sola.",
     "saveAndRestore": "Guardar y restaurar",
     "delete": "Borrar",
     "deleteOne": "Borrar la copia del {date}",
-    "deleteTitle": "¿Borrar esta copia?",
+    "deleteTitle": "¿Borrar esta copia de {name}?",
     "deleteText": "La copia del {date} se borra para siempre.",
     "stopToRestore": "Apaga el server para restaurar una copia.",
     "openDockerToRestore": "Abre Docker para restaurar una copia. Así la app sabe que el server no va a arrancar a la vez.",
@@ -249,7 +265,7 @@
       "other": "Ha fallado",
       "worldInUse": "Otro server con el mismo mundo está encendido",
       "dockerClosed": "Docker está cerrado, y sin él la app no sabe si el server está apagado. Ábrelo y vuelve a intentarlo.",
-      "worldChanged": "Docker se ha abierto o el mundo ha cambiado a mitad de la copia, así que la app la ha descartado. Vuelve a hacerla."
+      "worldChanged": "El server o Docker se ha abierto, o el mundo ha cambiado, antes de terminar. La app lo ha dejado, y tu mundo sigue como estaba. Vuelve a intentarlo."
     },
     "otherProgram": "Este server también tiene copias de otro programa. Si ese programa las hace solo, no actives las de la app: dos copias a la vez pueden estropearse."
   },
@@ -274,7 +290,7 @@
   "restart": "Reiniciar",
   "restarting": "Se volverá a encender cuando termine de guardar y se apague.",
   "playersInside": "Hay {n} jugador dentro | Hay {n} jugadores dentro",
-  "playersInsideText": "Se desconectarán.",
+  "playersInsideText": "Se desconectará. | Se desconectarán.",
   "times": {
     "closed": "Se cerró el {date}",
     "total": "Tiempo total de ejecución",
@@ -290,13 +306,13 @@
     "limit": "límite: {memory}",
     "now": "ahora",
     "measuring": "Midiendo",
-    "summary": "{title}, últimos {time}: ahora {now}, media {average}, máximo {highest}",
+    "summary": "{title}, desde hace {time}: ahora {now}, media {average}, máximo {highest}",
     "title": "Uso del PC",
     "range": "Tiempo que se muestra",
     "average": "Media",
     "highest": "Máximo",
     "ago": "hace {time}",
-    "pastSummary": "{title}, últimos {time}: media {average}, máximo {highest}"
+    "pastSummary": "{title}, desde hace {time}: media {average}, máximo {highest}"
   },
   "game": {
     "title": "Opciones del juego",
@@ -416,7 +432,7 @@
       "server-port": "Puerto",
       "server-port-text": "Los jugadores lo necesitan para entrar si no es 25565.",
       "server-ip": "Dirección del PC",
-      "server-ip-text": "Déjala vacía si no sabes que la necesitas. Con una equivocada, el server no arranca.",
+      "server-ip-text": "Con una dirección equivocada, el server no arranca. Déjala vacía salvo que sepas que la necesitas.",
       "enable-status": "Mostrar en la lista de servers",
       "enable-status-text": "Sin esto, el server parece cerrado en la lista, pero se puede entrar. Esta app también ve menos.",
       "enable-rcon": "Consola remota (RCON)",
@@ -498,6 +514,8 @@
     "add": "Añadir",
     "remove": "Quitar a {name}",
     "notAdded": "El server no ha añadido a {name}. Comprueba el nombre, o mira su respuesta en la consola.",
+    "notRemoved": "El server no ha quitado a {name}. Mira su respuesta en la consola.",
+    "notSwitched": "El server no ha cambiado su whitelist. Mira su respuesta en la consola.",
     "unreachable": "Las listas de este server están en un volumen de Docker, y la app no puede leerlas."
   },
   "java": {
@@ -519,7 +537,12 @@
     "closed": "El server se ha cerrado.",
     "sameProject": "Otra carpeta usa el mismo nombre de proyecto de Docker, y Docker apagaría su server para encender este. Pon otro valor en `name` dentro del archivo Compose de este server.",
     "noAnswer": "El comando se ha enviado, pero el server no ha dicho cómo ha ido. Mira el registro antes de repetirlo.",
-    "noFolder": "Este server todavía no tiene su carpeta de datos. Enciéndelo una vez primero."
+    "noFolder": "Este server todavía no tiene su carpeta de datos. Enciéndelo una vez primero.",
+    "shuttingDown": "El PC se está apagando, así que el server no se ha encendido.",
+    "closing": "La app se está cerrando.",
+    "mustBeStopped": "El server tiene que estar apagado.",
+    "unknownState": "No se sabe si el server está encendido.",
+    "otherWorld": "El server está usando otro mundo que el de sus archivos. Reinícialo para hacer la copia."
   },
   "stopToChangeFolder": "Apaga los servers de la app para cambiar de carpeta.",
   "javaOptions": {
@@ -617,15 +640,16 @@
     "remove": "Quitar el icono",
     "bestSize": "Lo ideal es {size} × {size} píxeles. Si es más grande, la puedes encuadrar.",
     "frame": "Encuadre de la imagen",
-    "frameHelp": "Arrastra la imagen para moverla. Acércala con la barra o con la rueda del ratón.",
+    "frameHelp": "Arrastra la imagen para moverla, o usa las flechas del teclado. Acércala con la barra o con la rueda del ratón.",
     "zoom": "Acercar",
     "ours": "O uno de estos:",
     "gray": "Cubo gris",
     "game": "O un objeto de Minecraft:",
     "gameSearch": "Buscar, por ejemplo: espada",
     "gameMore": "Escribe para buscar entre los {count} objetos y bloques de tu Minecraft.",
-    "gameTooMany": "Hay {count} más. Escribe algo más para encontrarlos.",
-    "gameNone": "Ningún objeto se llama así.",
+    "gameTooMany": "Hay {n} más. Escribe algo más para encontrarlo. | Hay {n} más. Escribe algo más para encontrarlos.",
+    "gameFound": "{n} objeto encontrado. | {n} objetos encontrados.",
+    "gameNone": "La app no tiene ningún dibujo con ese nombre.",
     "restart": "La app lo enseña enseguida. En el juego sale cuando reinicies el server.",
     "wrongImage": "No se ha podido abrir ese archivo como imagen. Prueba con un PNG, JPG o WebP.",
     "save": "Guardar",

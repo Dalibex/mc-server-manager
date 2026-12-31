@@ -4,6 +4,7 @@
 //! installed on the computer.
 
 use std::{
+    cmp::Reverse,
     collections::{BTreeMap, HashMap},
     env,
     fs::{self, File},
@@ -11,17 +12,28 @@ use std::{
     path::{Path, PathBuf},
 };
 
-use serde::{Deserialize, Serialize};
-use serde_json::Value;
+use serde::{
+    Deserialize, Serialize,
+    de::{DeserializeOwned, IgnoredAny},
+};
 use zip::ZipArchive;
 
-type Jar = ZipArchive<BufReader<File>>;
+use crate::files;
+
+/// The `.jar` file of a version, which a program from anywhere can have left there.
+struct Jar {
+    files: ZipArchive<BufReader<File>>,
+    /// How many bytes the app still wants to read of it.
+    left: u64,
+}
 
 const MODELS: &str = "assets/minecraft/models/";
 /// A chain of models in the game has three or four.
 const LONGEST_CHAIN: usize = 10;
 /// The pictures have 16 pixels, and the largest file of the game with one has some kilobytes.
 const LARGEST_FILE: u64 = 4 << 20;
+/// Minecraft 1.21.11 needs 3 MB. A compressed file of some kilobytes can become very large.
+const LARGEST_JAR: u64 = 16 << 20;
 
 #[derive(Debug, PartialEq, Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -55,62 +67,81 @@ fn game_folder() -> Option<PathBuf> {
     Some(Path::new(&parent).join(".minecraft"))
 }
 
+/// Some folders have no `.jar` file, and a mod can leave a strange one. The first version with items
+/// is good enough.
 fn items_of(game: &Path, language: &str) -> io::Result<Option<GameItems>> {
-    let Some((version, mut jar)) = newest_version(game)? else {
-        return Ok(None);
-    };
+    let mut problem = None;
+    for version in versions(game)? {
+        match items_of_version(game, &version, language) {
+            Ok(found) if !found.items.is_empty() => return Ok(Some(found)),
+            Ok(_) => {}
+            Err(error) => problem = problem.or(Some(error)),
+        }
+    }
+    problem.map_or(Ok(None), Err)
+}
+
+fn items_of_version(game: &Path, version: &str, language: &str) -> io::Result<GameItems> {
+    let mut jar = open_version(game, version)?;
     let mut names: HashMap<String, String> =
         read_json(&mut jar, "assets/minecraft/lang/en_us.json")?.unwrap_or_default();
     // The other languages are not in the `.jar` file, and the English names are good enough
-    names.extend(translated_names(game, &version, language).unwrap_or_default());
-    read_items(&mut jar, &names).map(Some)
+    names.extend(translated_names(game, version, language).unwrap_or_default());
+    read_items(&mut jar, &names)
 }
 
-/// Some folders have no `.jar` file, and a mod can leave a strange one.
-fn newest_version(game: &Path) -> io::Result<Option<(String, Jar)>> {
+/// The versions that are installed, the newest one first.
+fn versions(game: &Path) -> io::Result<Vec<String>> {
     #[derive(Deserialize)]
     struct Version {
         world_version: u32,
     }
     let folders = match fs::read_dir(game.join("versions")) {
-        Err(error) if error.kind() == io::ErrorKind::NotFound => return Ok(None),
+        Err(error) if error.kind() == io::ErrorKind::NotFound => return Ok(Vec::new()),
         folders => folders?,
     };
-    let mut newest: Option<(u32, String, Jar)> = None;
+    let mut versions = Vec::new();
     for folder in folders {
-        let folder = folder?;
-        let Ok(name) = folder.file_name().into_string() else {
+        let Ok(name) = folder?.file_name().into_string() else {
             continue;
         };
-        let Ok(mut jar) = open(&folder.path().join(format!("{name}.jar"))) else {
-            continue;
-        };
-        let Ok(Some(Version { world_version })) = read_json(&mut jar, "version.json") else {
-            continue;
-        };
-        // A version with mods has a longer name than the original
-        let is_newer = newest
-            .as_ref()
-            .is_none_or(|(world, other, _)| (world_version, other.len()) > (*world, name.len()));
-        if is_newer {
-            newest = Some((world_version, name, jar));
+        let version =
+            open_version(game, &name).and_then(|mut jar| read_json(&mut jar, "version.json"));
+        if let Ok(Some(Version { world_version })) = version {
+            // A version with mods has a longer name than the original
+            versions.push((Reverse(world_version), name.len(), name));
         }
     }
-    Ok(newest.map(|(_, name, jar)| (name, jar)))
+    versions.sort_unstable();
+    Ok(versions.into_iter().map(|(.., name)| name).collect())
+}
+
+fn open_version(game: &Path, version: &str) -> io::Result<Jar> {
+    open(&game.join(format!("versions/{version}/{version}.jar")))
 }
 
 fn open(file: &Path) -> io::Result<Jar> {
-    Ok(ZipArchive::new(BufReader::new(File::open(file)?))?)
+    Ok(Jar {
+        files: ZipArchive::new(BufReader::new(File::open(file)?))?,
+        left: LARGEST_JAR,
+    })
 }
 
+/// A file that is too large is an error, because half of it is of no use.
 fn read(jar: &mut Jar, name: &str) -> io::Result<Option<Vec<u8>>> {
-    let Some(index) = jar.index_for_name(name) else {
+    let Some(index) = jar.files.index_for_name(name) else {
         return Ok(None);
     };
+    let limit = jar.left.min(LARGEST_FILE);
     let mut bytes = Vec::new();
-    jar.by_index(index)?
-        .take(LARGEST_FILE)
-        .read_to_end(&mut bytes)?;
+    let file = jar.files.by_index(index)?;
+    let result = file.take(limit + 1).read_to_end(&mut bytes);
+    // A damaged file gives an error after some bytes
+    jar.left -= limit.min(bytes.len() as u64);
+    result?;
+    if bytes.len() as u64 > limit {
+        return Err(io::ErrorKind::FileTooLarge.into());
+    }
     Ok(Some(bytes))
 }
 
@@ -121,16 +152,50 @@ fn read_json<T: for<'a> Deserialize<'a>>(jar: &mut Jar, name: &str) -> io::Resul
         .transpose()?)
 }
 
+/// What the app needs of the file of a version.
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct Version {
+    asset_index: AssetIndex,
+}
+
+#[derive(Deserialize)]
+struct AssetIndex {
+    id: String,
+}
+
+/// The index of the launcher has thousands of files.
+#[derive(Deserialize)]
+struct Assets {
+    objects: HashMap<String, Asset>,
+}
+
+#[derive(Deserialize)]
+struct Asset {
+    hash: String,
+}
+
 /// The launcher keeps the texts in files with the name of their checksum, and an index.
 fn translated_names(game: &Path, version: &str, language: &str) -> Option<HashMap<String, String>> {
-    let json = |file: PathBuf| serde_json::from_slice::<Value>(&fs::read(file).ok()?).ok();
-    let version = json(game.join(format!("versions/{version}/{version}.json")))?;
-    let index = version["assetIndex"]["id"].as_str()?;
+    let version: Version = json_file(&game.join(format!("versions/{version}/{version}.json")))?;
+    // These names come from a file, and must not lead to another folder
+    let is_plain = |name: &String| {
+        let mut letters = name.chars();
+        letters.all(|letter| letter.is_ascii_alphanumeric() || "-_.".contains(letter))
+    };
+    let index = Some(version.asset_index.id).filter(is_plain)?;
     let assets = game.join("assets");
-    let index = json(assets.join(format!("indexes/{index}.json")))?;
-    let hash = index["objects"][format!("minecraft/lang/{language}.json")]["hash"].as_str()?;
-    let file = assets.join("objects").join(hash.get(..2)?).join(hash);
-    serde_json::from_slice(&fs::read(file).ok()?).ok()
+    let index: Assets = json_file(&assets.join(format!("indexes/{index}.json")))?;
+    let language = format!("minecraft/lang/{language}.json");
+    let hash = index.objects.get(&language)?.hash.as_str();
+    if !hash.chars().all(|letter| letter.is_ascii_hexdigit()) {
+        return None;
+    }
+    json_file(&assets.join("objects").join(hash.get(..2)?).join(hash))
+}
+
+fn json_file<T: DeserializeOwned>(file: &Path) -> Option<T> {
+    serde_json::from_slice(&files::read(file, files::LARGEST).ok()?).ok()
 }
 
 fn read_items(jar: &mut Jar, names: &HashMap<String, String>) -> io::Result<GameItems> {
@@ -169,7 +234,8 @@ fn read_items(jar: &mut Jar, names: &HashMap<String, String>) -> io::Result<Game
                 Some(position) => *position,
                 None => {
                     let file = format!("assets/minecraft/textures/{texture}.png");
-                    let Some(picture) = read(jar, &file)? else {
+                    // A damaged picture is not worth the other ones
+                    let Ok(Some(picture)) = read(jar, &file) else {
                         break;
                     };
                     items.pictures.push(picture);
@@ -192,19 +258,26 @@ fn read_items(jar: &mut Jar, names: &HashMap<String, String>) -> io::Result<Game
 #[derive(Deserialize)]
 struct Model {
     parent: Option<String>,
-    /// The value is a texture, or the name of another one after `#`. New versions also have
-    /// objects.
+    /// The value is a texture, or the name of another one after `#`.
     #[serde(default)]
-    textures: HashMap<String, Value>,
+    textures: HashMap<String, Texture>,
+}
+
+#[derive(Deserialize)]
+#[serde(untagged)]
+enum Texture {
+    Name(String),
+    /// New versions also have objects.
+    Other(IgnoredAny),
 }
 
 type Models = BTreeMap<String, Model>;
 
 /// The models by name, such as `block/stone`.
 fn read_models(jar: &mut Jar) -> io::Result<Models> {
-    let files: Vec<_> = (0..jar.len())
+    let files: Vec<_> = (0..jar.files.len())
         .filter_map(|index| {
-            let name = jar.name_for_index(index)?.ok()?;
+            let name = jar.files.name_for_index(index)?.ok()?;
             let model = name.strip_prefix(MODELS)?.strip_suffix(".json")?;
             Some((model.to_owned(), name.clone().into_owned()))
         })
@@ -232,8 +305,8 @@ fn resolve<'a>(models: &'a Models, model: &'a str) -> (HashMap<&'a str, &'a str>
         && chain.len() < LONGEST_CHAIN
     {
         for (key, value) in &model.textures {
-            if let Some(value) = value.as_str() {
-                textures.entry(key.as_str()).or_insert(value);
+            if let Texture::Name(value) = value {
+                textures.entry(key.as_str()).or_insert(value.as_str());
             }
         }
         let Some(parent) = &model.parent else { break };
@@ -400,6 +473,95 @@ mod tests {
         };
         assert_eq!(names("es_es"), ["Furnace", "Manzana", "Stone"]);
         assert_eq!(names("fr_fr"), ["Apple", "Furnace", "Stone"]);
+    }
+
+    #[test]
+    fn a_strange_index_does_not_lead_to_another_folder() {
+        let game = tempfile::tempdir().unwrap();
+        let game = game.path();
+        install(game, "1.21", 4671, "stone");
+        let assets = game.join("assets");
+        fs::create_dir_all(assets.join("indexes")).unwrap();
+        fs::create_dir_all(assets.join("objects/..")).unwrap();
+        let names = r#"{ "item.minecraft.apple": "Private" }"#;
+        fs::write(game.join("private"), names).unwrap();
+        let index = r#"{ "objects": { "minecraft/lang/es_es.json": { "hash": "../private" } } }"#;
+        fs::write(assets.join("indexes/29.json"), index).unwrap();
+        let found = items_of(game, "es_es").unwrap().unwrap();
+        assert_eq!(found.items[0].name, "Apple");
+    }
+
+    #[test]
+    fn a_small_file_that_becomes_very_large_does_not_fill_the_memory() {
+        let folder = tempfile::tempdir().unwrap();
+        let file = folder.path().join("bomb.jar");
+        let mut zip = ZipWriter::new(File::create(&file).unwrap());
+        let block = vec![b' '; usize::try_from(LARGEST_FILE).unwrap()];
+        for number in 0..8 {
+            zip.start_file(format!("{number}"), SimpleFileOptions::default())
+                .unwrap();
+            zip.write_all(&block).unwrap();
+        }
+        zip.start_file("large", SimpleFileOptions::default())
+            .unwrap();
+        zip.write_all(&block).unwrap();
+        zip.write_all(b"1").unwrap();
+        zip.finish().unwrap();
+        let mut jar = open(&file).unwrap();
+        assert!(read(&mut jar, "large").is_err(), "one file is too large");
+        let mut jar = open(&file).unwrap();
+        let sizes = (0..8).filter_map(|number| read(&mut jar, &number.to_string()).ok()?);
+        let total: usize = sizes.map(|bytes| bytes.len()).sum();
+        assert_eq!(total as u64, LARGEST_JAR);
+    }
+
+    #[test]
+    fn a_strange_version_does_not_hide_the_good_ones() {
+        let game = tempfile::tempdir().unwrap();
+        let game = game.path();
+        install(game, "1.9", 100, "old");
+        install(game, "1.21", 4671, "stone");
+        for (version, names) in [("empty", "{}"), ("broken", "{")] {
+            let folder = game.join("versions").join(version);
+            fs::create_dir_all(&folder).unwrap();
+            let file = File::create(folder.join(format!("{version}.jar"))).unwrap();
+            let mut zip = ZipWriter::new(file);
+            for (name, text) in [
+                ("version.json", r#"{ "world_version": 9999 }"#),
+                ("assets/minecraft/lang/en_us.json", names),
+            ] {
+                zip.start_file(name, SimpleFileOptions::default()).unwrap();
+                zip.write_all(text.as_bytes()).unwrap();
+            }
+            zip.finish().unwrap();
+        }
+        let found = items_of(game, "es_es").unwrap().unwrap();
+        assert_eq!(found.pictures[1], b"stone");
+    }
+
+    #[test]
+    fn a_damaged_file_counts_only_its_own_bytes() {
+        let folder = tempfile::tempdir().unwrap();
+        let file = folder.path().join("damaged.jar");
+        let mut zip = ZipWriter::new(File::create(&file).unwrap());
+        let plain = SimpleFileOptions::default().compression_method(zip::CompressionMethod::Stored);
+        for number in 0..8 {
+            zip.start_file(format!("{number}"), plain).unwrap();
+            zip.write_all(b"damaged").unwrap();
+        }
+        zip.start_file("good", plain).unwrap();
+        zip.write_all(b"good").unwrap();
+        zip.finish().unwrap();
+        let mut bytes = fs::read(&file).unwrap();
+        while let Some(place) = bytes.windows(7).position(|text| text == b"damaged") {
+            bytes[place] = b'D';
+        }
+        fs::write(&file, bytes).unwrap();
+        let mut jar = open(&file).unwrap();
+        for number in 0..8 {
+            assert!(read(&mut jar, &number.to_string()).is_err());
+        }
+        assert_eq!(read(&mut jar, "good").unwrap().unwrap(), b"good");
     }
 
     #[test]
