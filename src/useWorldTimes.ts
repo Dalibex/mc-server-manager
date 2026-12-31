@@ -36,6 +36,9 @@ export function useWorldTimes(
   /** When the page saw that each server was ready, by its path. It stays while the user looks at
    * another one. */
   const readyTimes = new Map<string, number>();
+  /** The last total of each server on the screen, by its path. A pause without players counts here
+   * until the next save says otherwise, and the total must not go back then. */
+  const shown = new Map<string, number>();
   /** It stays while the server closes, until the file has the new total. */
   const more = shallowRef(0);
 
@@ -47,6 +50,15 @@ export function useWorldTimes(
     if (found?.saved !== times.value?.saved) more.value = 0;
     times.value = found;
     count();
+    neverGoBack();
+  }
+
+  function neverGoBack() {
+    if (!times.value) return;
+    const { path } = server();
+    const total = times.value.total * 1000;
+    more.value = Math.max(more.value, (shown.get(path) ?? 0) - total);
+    shown.set(path, total + more.value);
   }
 
   function count() {
@@ -58,13 +70,21 @@ export function useWorldTimes(
     const isUnknown = ready < started && (times.value.saved ?? 0) * 1000 < started;
     more.value = isUnknown ? 0 : sinceSave(times.value, ready, now());
   }
-  watch(now, count);
+  watch(now, () => {
+    count();
+    neverGoBack();
+  });
 
   const polling = startPolling({ task: update, pause: PAUSE, isVisible: isWindowVisible });
   watch(
     // A restore changes the world, and the server is stopped all the time
     () => [server().path, state()?.state, Boolean(state()?.work)],
     ([path, status], [before, earlier]) => {
+      // The world of the backup can be older
+      if (state()?.work?.kind === "restore") {
+        shown.delete(server().path);
+        more.value = 0;
+      }
       if (path !== before) {
         times.value = null;
         more.value = 0;

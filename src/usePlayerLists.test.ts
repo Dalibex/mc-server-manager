@@ -13,6 +13,7 @@ vi.mock("vue", async (original) => {
 
 const files = { whitelist: ["Ana"], operators: ["Leo", "leo"], banned: [] as string[] };
 beforeEach(() => {
+  files.operators = ["Leo", "leo"];
   files.banned = [];
   vi.useFakeTimers();
   vi.spyOn(api, "playerLists").mockImplementation(async () => ({ ...files }));
@@ -59,6 +60,37 @@ test("a busy server can write its files some seconds after the command", async (
   await vi.advanceTimersByTimeAsync(1000);
   expect(await adding).toBe(true);
   expect([error.value, isBusy.value]).toEqual([null, false]);
+});
+
+test("waits also for a player who leaves a list, and says when nothing changed", async () => {
+  vi.spyOn(api, "sendCommand").mockResolvedValue(null);
+  const { remove, has, error } = await open("folder");
+  setTimeout(() => (files.operators = []), 3500);
+  const removing = remove("operators", "Leo");
+  await vi.advanceTimersByTimeAsync(4000);
+  await removing;
+  expect([has("operators", "Leo"), error.value]).toEqual([false, null]);
+
+  const failing = remove("whitelist", "Ana");
+  await vi.advanceTimersByTimeAsync(8000);
+  await failing;
+  expect(error.value).toBe("access.notRemoved");
+});
+
+test("waits until the file says that the whitelist is off", async () => {
+  const send = vi.spyOn(api, "sendCommand").mockResolvedValue(null);
+  const { switchWhitelist, isWhitelistOn, error } = await open("folder");
+  setTimeout(() => vi.mocked(api.gameOptions).mockResolvedValue({ "white-list": "false" }), 3500);
+  const switching = switchWhitelist();
+  await vi.advanceTimersByTimeAsync(4000);
+  await switching;
+  expect(send).toHaveBeenLastCalledWith(expect.anything(), "whitelist off");
+  expect([isWhitelistOn.value, error.value]).toEqual([false, null]);
+
+  const failing = switchWhitelist();
+  await vi.advanceTimersByTimeAsync(8000);
+  await failing;
+  expect(error.value).toBe("access.notSwitched");
 });
 
 test("what the page reads by itself does not hide what the user did", async () => {

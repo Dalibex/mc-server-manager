@@ -63,7 +63,11 @@ function open(saved: number) {
     await vi.advanceTimersByTimeAsync(0);
     return times.value && times.value.total / 1000 - 3600;
   };
-  return { show, close: () => scope.stop() };
+  const setWork = async (kind: "restore" | null) => {
+    current.value = { ...state("stopped"), work: kind && { kind } } as ServerState;
+    await vi.advanceTimersByTimeAsync(0);
+  };
+  return { show, setWork, close: () => scope.stop() };
 }
 
 test("the total stays the same after the user looks at another server", async () => {
@@ -74,9 +78,26 @@ test("the total stays the same after the user looks at another server", async ()
   await show("two", "stopped", 1170);
   expect(await show("one", "running", 1180, 1090)).toBe(30);
 
-  // It started again while the user looked at the other one, so that time is not true any more
+  // It started again while the user looked at the other one, so the time before does not count
   await show("two", "stopped", 1200);
-  expect(await show("one", "running", 1300, 1250)).toBe(0);
+  expect(await show("one", "running", 1300, 1250)).toBe(30);
+  close();
+});
+
+test("a save that says less than the page does not move the total back", async () => {
+  const { show, close, setWork } = open(1000);
+  expect(await show("one", "running", 1100)).toBe(100);
+  // Paused without players, the game has only counted ten seconds more
+  vi.mocked(api.worldTimes).mockResolvedValue({ total: 3610, saved: 1100, lastLine: null });
+  await vi.advanceTimersByTimeAsync(30_000);
+  expect(await show("one", "running", 1101)).toBe(100);
+
+  // The world of a backup is another one
+  await show("one", "stopped", 1200);
+  vi.mocked(api.worldTimes).mockResolvedValue({ total: 3000, saved: 500, lastLine: null });
+  await setWork("restore");
+  await setWork(null);
+  expect(await show("one", "stopped", 1201)).toBe(-600);
   close();
 });
 

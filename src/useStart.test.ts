@@ -5,7 +5,10 @@ import { useStart } from "./useStart";
 
 vi.mock("@tauri-apps/api/core", () => ({ invoke: vi.fn() }));
 vi.mock("vue-i18n", () => ({
-  useI18n: () => ({ t: (key: string, { name }: { name: string }) => `${key} ${name}` }),
+  useI18n: () => ({
+    t: (key: string, { name, reason }: { name: string; reason?: string }) =>
+      [`${key} ${name}`, reason].filter(Boolean).join(": "),
+  }),
 }));
 
 const server = (name: string): api.Server => ({
@@ -110,7 +113,7 @@ test("shows why it could not stop the other server, and does not wait", async ()
   stop.mockRejectedValueOnce("permission denied");
   await starting.start(two);
   await starting.stopOtherAndStart();
-  expect(starting.failures.value.get(two.path)).toBe("permission denied");
+  expect(starting.failures.value.get(two.path)).toBe("start.otherFailed one: permission denied");
   expect(starting.waiting.value.size).toBe(0);
   expect(starting.busy.value).toBe(false);
 });

@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, onScopeDispose, shallowRef, useId } from "vue";
+import { computed, onScopeDispose, shallowRef, useId, useTemplateRef } from "vue";
 import { useI18n } from "vue-i18n";
 import { looksClosed, type Server, type ServerState } from "../api";
 import { useErrorText } from "../errors";
@@ -92,6 +92,13 @@ const totalText = computed(() =>
   times.value ? durationText(times.value.total, (years) => t("times.years", years)) : null,
 );
 
+const controls = useTemplateRef("controls");
+/** The button disappears with the failure, so the focus goes to what the user can do next. */
+function forgetFailure() {
+  emit("forgetFailure");
+  controls.value?.focus();
+}
+
 const port = computed(() => state?.port ?? server.port);
 const isOff = computed(() => state?.state === "stopped");
 const reason = computed(() => (state && "reason" in state ? state.reason : null));
@@ -148,6 +155,7 @@ const reasonText = computed(() => {
         </div>
         <ServerControls
           v-if="state"
+          ref="controls"
           :key="server.path"
           :name="server.name"
           :state="state"
@@ -172,7 +180,7 @@ const reasonText = computed(() => {
         class="flex flex-wrap items-start justify-between gap-3 text-warn"
       >
         <p class="min-w-0 flex-1 wrap-anywhere select-text">{{ t("actionFailed") }}: {{ failure }}</p>
-        <button type="button" class="btn text-text" @click="emit('forgetFailure')">
+        <button type="button" class="btn text-text" @click="forgetFailure">
           {{ t("work.dismiss") }}
         </button>
       </div>

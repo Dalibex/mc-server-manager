@@ -4,7 +4,7 @@ import { useI18n } from "vue-i18n";
 import * as api from "../api";
 import { useWorkErrorText } from "../errors";
 import { useGigabytes } from "../gigabytes";
-import { changeLaunchSettings, readLaunchOptions } from "../launchSettings";
+import { changeLaunchSettings, readLaunchOptions, saveFailure } from "../launchSettings";
 import AppDialog from "./AppDialog.vue";
 import NumberChoice from "./NumberChoice.vue";
 
@@ -31,7 +31,9 @@ const kept = KEPT.map((number) => ({ value: number, text: String(number) }));
 
 const backups = shallowRef<api.Backup[] | null>(null);
 const settings = shallowRef<api.LaunchSettings | null>(null);
-const error = shallowRef<string | null>(null);
+/** A save can fail after the user has gone to another part of the window. */
+const failure = saveFailure(server, "backups");
+const error = shallowRef(failure === undefined ? null : workErrorText(failure));
 const asked = shallowRef<{ action: "restore" | "delete"; backup: api.Backup } | null>(null);
 const isAskingToBackUp = shallowRef(false);
 
@@ -119,9 +121,10 @@ function backUp() {
 
 const saveSchedule = (changes: Partial<api.BackupSettings>) =>
   run(async () => {
-    const saved = await changeLaunchSettings(server, (newest) => ({
-      backups: { ...newest.settings.backups, ...changes },
-    }));
+    const change = ({ settings: newest }: api.LaunchOptions) => ({
+      backups: { ...newest.backups, ...changes },
+    });
+    const saved = await changeLaunchSettings(server, change, "backups");
     settings.value = saved.settings;
   });
 
@@ -243,7 +246,7 @@ watch(
 
     <AppDialog
       v-if="isAskingToBackUp"
-      :title="t('backups.createTitle')"
+      :title="t('backups.createTitle', { name: server.name })"
       @close="isAskingToBackUp = false"
     >
       <p>{{ t("backups.createText") }}</p>
@@ -263,7 +266,7 @@ watch(
     </AppDialog>
     <AppDialog
       v-else-if="asked"
-      :title="t(`backups.${asked.action}Title`)"
+      :title="t(`backups.${asked.action}Title`, { name: server.name })"
       @close="asked = null"
     >
       <p>{{ t(`backups.${asked.action}Text`, { date: date(asked.backup) }) }}</p>

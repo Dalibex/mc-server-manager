@@ -24,7 +24,7 @@ const COMMANDS = {
 export const NAME_PATTERN = "[.*]?[A-Za-z0-9_]{1,16}";
 export const isPlayerName = (name: string) => new RegExp(`^${NAME_PATTERN}$`).test(name);
 
-/** How many times the app looks for a new player in the files, once each second. A busy server needs
+/** How many times the app looks for a change in the files, once each second. A busy server needs
  * some seconds to write them. */
 const MOST_LOOKS = 8;
 
@@ -91,7 +91,18 @@ export function usePlayerLists(server: () => Server, state: () => ServerState | 
     return isThere();
   }
 
-  const remove = (list: ListName, name: string) => send(`${COMMANDS[list].remove} ${name}`);
+  async function remove(list: ListName, name: string) {
+    const isGone = () => !has(list, name);
+    await send(`${COMMANDS[list].remove} ${name}`, isGone);
+    if (!actionError.value && !isGone()) actionError.value = t("access.notRemoved", { name });
+  }
+
+  async function switchWhitelist() {
+    const wanted = !isWhitelistOn.value;
+    const isDone = () => isWhitelistOn.value === null || isWhitelistOn.value === wanted;
+    await send(`whitelist ${wanted ? "on" : "off"}`, isDone);
+    if (!actionError.value && !isDone()) actionError.value = t("access.notSwitched");
+  }
 
   onMounted(readAgain);
   // The server creates its files the first time that it starts
@@ -106,6 +117,7 @@ export function usePlayerLists(server: () => Server, state: () => ServerState | 
     has,
     add,
     remove,
+    switchWhitelist,
     send: (command: string) => send(command),
   };
 }

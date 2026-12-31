@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, useId } from "vue";
+import { computed, shallowRef, useId, watch } from "vue";
 import { useI18n } from "vue-i18n";
 import {
   addOption,
@@ -27,9 +27,19 @@ const options = computed(() =>
 
 const repeated = computed(() => repeatedCollectors(setup).join(", "));
 
-function write(event: Event) {
-  if (!(event.target instanceof HTMLInputElement)) return;
-  const args = event.target.value.trim();
+const text = shallowRef(setup.args);
+/** What the user is writing must not change because an earlier save ends. */
+let isWriting = false;
+watch(
+  () => setup.args,
+  (args) => {
+    if (!isWriting) text.value = args;
+  },
+);
+
+function write() {
+  isWriting = false;
+  const args = text.value.trim();
   emit("change", () => args);
 }
 </script>
@@ -40,13 +50,14 @@ function write(event: Event) {
       <label :for="`${id}-args`" class="text-sm text-muted">{{ t("launch.extraArgs") }}</label>
       <input
         :id="`${id}-args`"
+        v-model="text"
         type="text"
         class="field font-mono text-sm"
         spellcheck="false"
         autocomplete="off"
         placeholder="-XX:+UseZGC"
-        :value="setup.args"
         :aria-describedby="`${id}-help`"
+        @input="isWriting = true"
         @change="write"
       />
       <p :id="`${id}-help`" class="text-sm text-muted">{{ t("javaOptions.help") }}</p>

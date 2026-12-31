@@ -396,10 +396,10 @@ export const takeWantedStart = () => invoke<string | null>("take_wanted_start");
 /** The same, when the window was already open. */
 export const onStartWanted = (look: () => void) => listen("start-wanted", look);
 
-/** Whether the page has something that is not in the core, such as changes without saving, and
- * whether a server is about to start again. Then, closing the window only hides it. */
-export const keepPage = (isNeeded: boolean, isWorking: boolean) =>
-  invoke<void>("keep_page", { isNeeded, isWorking });
+/** What the page has that is not in the core: changes without saving, an error or a question for the
+ * user, or a server that is about to start again. With any of them, closing the window only hides it. */
+export const keepPage = (page: { hasDrafts: boolean; hasProblem: boolean; isWorking: boolean }) =>
+  invoke<void>("keep_page", page);
 /** The app wants to know that the page works before it hides the window. */
 export const onPageCheck = (answer: () => void) => listen("page-check", answer);
 /** Opens the hidden window, because the page has something to say. */

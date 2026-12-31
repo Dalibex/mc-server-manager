@@ -23,7 +23,11 @@ export function useKeptPage({ isWorking, hasDrafts, hasProblem, problemCount }: 
     // The window must be open before the app knows that the page has ended
     if (hasProblem() && count > shown && !(await isWindowVisible())) await showWindow();
     shown = count;
-    await keepPage(hasDrafts() || hasProblem(), isWorking());
+    await keepPage({
+      hasDrafts: hasDrafts(),
+      hasProblem: hasProblem(),
+      isWorking: isWorking(),
+    });
   }
 
   /** One at a time, because the last one to arrive counts. */

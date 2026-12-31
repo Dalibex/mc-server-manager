@@ -7,10 +7,11 @@ import { LISTS, NAME_PATTERN, usePlayerLists, type ListName } from "../usePlayer
 const { server, state } = defineProps<{ server: Server; state: ServerState | undefined }>();
 const { t } = useI18n();
 const id = useId();
-const { lists, isWhitelistOn, error, isBusy, canChange, add, remove, send } = usePlayerLists(
-  () => server,
-  () => state,
-);
+const { lists, isWhitelistOn, error, isBusy, canChange, add, remove, switchWhitelist } =
+  usePlayerLists(
+    () => server,
+    () => state,
+  );
 
 const names = shallowRef<Record<ListName, string>>({ whitelist: "", operators: "", banned: "" });
 
@@ -25,12 +26,13 @@ async function removeName(list: ListName, name: string) {
   boxes.value?.find((box) => box.dataset.list === list)?.focus();
 }
 
-/** The button stays enabled while the command runs, because a disabled one loses the focus. */
-function switchWhitelist() {
-  if (!isBusy.value) void send(isWhitelistOn.value ? "whitelist off" : "whitelist on");
+/** The buttons stay enabled while a command runs, because a disabled one loses the focus. */
+function pressSwitch() {
+  if (!isBusy.value) void switchWhitelist();
 }
 
 async function addWritten(list: ListName) {
+  if (isBusy.value) return;
   const name = names.value[list].trim();
   if (name && (await add(list, name))) names.value = { ...names.value, [list]: "" };
 }
@@ -65,7 +67,7 @@ async function addWritten(list: ListName) {
             class="btn"
             :disabled="!canChange"
             :aria-disabled="isBusy"
-            @click="switchWhitelist"
+            @click="pressSwitch"
           >
             {{ t(isWhitelistOn ? "access.whitelistOff" : "access.whitelistOn") }}
           </button>
@@ -108,7 +110,7 @@ async function addWritten(list: ListName) {
             :title="t('access.nameHelp')"
             :placeholder="t('access.name')"
           />
-          <button type="submit" class="btn" :disabled="isBusy">{{ t("access.add") }}</button>
+          <button type="submit" class="btn" :aria-disabled="isBusy">{{ t("access.add") }}</button>
         </form>
       </div>
     </template>

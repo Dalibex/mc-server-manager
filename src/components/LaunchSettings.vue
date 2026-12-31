@@ -6,7 +6,7 @@ import { useErrorText } from "../errors";
 import { useGigabytes } from "../gigabytes";
 import { finishedDownloads } from "../javaDownload";
 import { isBroken, type JavaSetup } from "../javaOptions";
-import { changeLaunchSettings, readLaunchOptions } from "../launchSettings";
+import { changeLaunchSettings, readLaunchOptions, saveFailure } from "../launchSettings";
 import JavaDownload from "./JavaDownload.vue";
 import JavaOptions from "./JavaOptions.vue";
 import MemoryField from "./MemoryField.vue";
@@ -21,7 +21,10 @@ const STEP = 512;
 
 const options = shallowRef<api.LaunchOptions | null>(null);
 /** The page also reads by itself, and that does not delete the error of what the user did. */
-const saveError = shallowRef<string | null>(null);
+const saveError = computed(() => {
+  const failure = saveFailure(server, "start");
+  return failure === undefined ? null : errorText(failure);
+});
 const readError = shallowRef<string | null>(null);
 const error = computed(() => saveError.value ?? readError.value);
 
@@ -73,11 +76,9 @@ async function load() {
 
 /** Returns whether it went well. */
 async function save(change: (newest: api.LaunchOptions) => Partial<api.LaunchSettings>) {
-  saveError.value = null;
   try {
     options.value = await changeLaunchSettings(server, change);
-  } catch (reason) {
-    saveError.value = errorText(reason);
+  } catch {
     return false;
   }
   return true;
@@ -89,10 +90,13 @@ function noticeToggle(event: Event) {
   }
 }
 
-function chooseJava(event: Event) {
-  if (!(event.target instanceof HTMLSelectElement)) return;
-  const java = Number(event.target.value) || null;
-  void save(() => ({ java }));
+async function chooseJava(event: Event) {
+  const list = event.target;
+  if (!(list instanceof HTMLSelectElement)) return;
+  const java = Number(list.value) || null;
+  if (await save(() => ({ java }))) return;
+  // The list must not say something that the app does not have
+  list.value = String(options.value?.settings.java ?? "");
 }
 
 onMounted(load);

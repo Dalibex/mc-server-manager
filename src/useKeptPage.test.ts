@@ -15,6 +15,11 @@ beforeEach(() => {
   vi.mocked(isWindowVisible).mockReset().mockResolvedValue(false);
 });
 
+const kept = (hasProblem: boolean, isWorking: boolean) => ({
+  hasDrafts: false,
+  hasProblem,
+  isWorking,
+});
 const settle = () => new Promise((resolve) => setTimeout(resolve));
 
 function open() {
@@ -43,13 +48,13 @@ test("only a new problem opens the hidden window", async () => {
   expect(show).not.toHaveBeenCalled();
   await fail("one");
   expect(show).toHaveBeenCalledTimes(1);
-  expect(keep).toHaveBeenLastCalledWith(true, false);
+  expect(keep).toHaveBeenLastCalledWith(kept(true, false));
 
   // The user hides the window again, and a server restarts
   isWorking.value = true;
   await settle();
   expect(show).toHaveBeenCalledTimes(1);
-  expect(keep).toHaveBeenLastCalledWith(true, true);
+  expect(keep).toHaveBeenLastCalledWith(kept(true, true));
 
   // The same server fails again, so there are as many problems as before
   await fail("one");
@@ -68,5 +73,5 @@ test("a problem that the user saw in the window does not open it later", async (
   problems.value = [];
   isWorking.value = false;
   await settle();
-  expect(keep).toHaveBeenLastCalledWith(false, false);
+  expect(keep).toHaveBeenLastCalledWith(kept(false, false));
 });

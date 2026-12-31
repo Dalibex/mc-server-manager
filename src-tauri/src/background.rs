@@ -44,9 +44,12 @@ pub struct Background {
     noticed: AtomicUsize,
     /// The window opens or closes. A double click on the icon asks twice for it.
     opening: Mutex<()>,
-    /// The page has something that is not in the core, such as changes without saving. Then the
-    /// window only hides.
-    page_is_needed: AtomicBool,
+    /// The page has changes without saving. Then the window only hides, and the app asks before it
+    /// ends.
+    page_has_drafts: AtomicBool,
+    /// The page shows an error or a question. The window only hides, but nothing is lost if the app
+    /// ends.
+    page_has_problem: AtomicBool,
     /// A server closes to start again, and only the page knows it. The window only hides, and the
     /// app must not end before.
     page_is_working: AtomicBool,
@@ -66,9 +69,14 @@ impl Background {
         texts.unwrap_or_else(PoisonError::into_inner).clone()
     }
 
-    /// Whether the page has something that would be lost with its window.
+    /// Whether the window has to stay, although hidden.
     fn page_has_something(&self) -> bool {
-        self.page_is_needed.load(Ordering::SeqCst) || self.page_is_working.load(Ordering::SeqCst)
+        self.would_lose_something() || self.page_has_problem.load(Ordering::SeqCst)
+    }
+
+    /// Whether something would be lost with the app.
+    fn would_lose_something(&self) -> bool {
+        self.page_has_drafts.load(Ordering::SeqCst) || self.page_is_working.load(Ordering::SeqCst)
     }
 
     /// Whether an order of the user has failed since the window closed, so nobody has read the
@@ -133,7 +141,7 @@ pub fn ask_before_closing(window: Window) {
         {
             return;
         }
-        if background.page_is_needed.load(Ordering::SeqCst) {
+        if background.page_has_drafts.load(Ordering::SeqCst) {
             return ask(&window, Question::Unsaved);
         }
         // A backup, a restore or Docker goes on. The app ends after that, and meanwhile the user can
@@ -242,7 +250,8 @@ pub fn keep_in_background(app: AppHandle, stays: bool) -> Result<(), String> {
 pub fn keep_page(
     app: AppHandle,
     background: State<'_, Background>,
-    is_needed: bool,
+    has_drafts: bool,
+    has_problem: bool,
     is_working: bool,
 ) {
     let _opening = background.opening.lock();
@@ -250,7 +259,12 @@ pub fn keep_page(
     if app.webview_windows().is_empty() {
         return;
     }
-    background.page_is_needed.store(is_needed, Ordering::SeqCst);
+    background
+        .page_has_drafts
+        .store(has_drafts, Ordering::SeqCst);
+    background
+        .page_has_problem
+        .store(has_problem, Ordering::SeqCst);
     background
         .page_is_working
         .store(is_working, Ordering::SeqCst);
@@ -308,7 +322,8 @@ fn go_to_background(app: &AppHandle, stays: bool, page: Page) -> Result<(), Stri
             window.hide().map_err(|e| e.to_string())?;
         }
     } else {
-        background.page_is_needed.store(false, Ordering::SeqCst);
+        background.page_has_drafts.store(false, Ordering::SeqCst);
+        background.page_has_problem.store(false, Ordering::SeqCst);
         background.page_is_working.store(false, Ordering::SeqCst);
         close_windows(app);
     }
@@ -323,7 +338,7 @@ fn go_to_background(app: &AppHandle, stays: bool, page: Page) -> Result<(), Stri
             let background = app.state::<Background>();
             background.is_active()
                 && !background.stays.load(Ordering::SeqCst)
-                && !background.page_has_something()
+                && !background.would_lose_something()
         };
         let is_in_background = || {
             let background = app.state::<Background>();
@@ -347,7 +362,11 @@ fn exit_after_the_servers(app: AppHandle, pause: Duration) {
         loop {
             let closing = app.state::<Servers>().closing();
             match closing {
-                Closing::Cancelled => return,
+                Closing::Cancelled => {
+                    // The page must not promise that the app is about to end
+                    let _ = app.emit("closing-cancelled", ());
+                    return;
+                }
                 Closing::Waiting => thread::sleep(pause),
                 Closing::Failed => {
                     let _ = app.emit("closing-cancelled", ());
@@ -535,7 +554,7 @@ fn quit(app: &AppHandle) {
     if background.page_is_working.load(Ordering::SeqCst) {
         questions.push(texts.ask_quit_restarting);
     }
-    if background.page_is_needed.load(Ordering::SeqCst) {
+    if background.page_has_drafts.load(Ordering::SeqCst) {
         questions.push(texts.ask_quit_unsaved);
     }
     let agree = if has_servers {

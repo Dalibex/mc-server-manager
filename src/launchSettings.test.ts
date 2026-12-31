@@ -1,6 +1,6 @@
 import { beforeEach, expect, test, vi } from "vitest";
 import * as api from "./api";
-import { changeLaunchSettings, readLaunchOptions } from "./launchSettings";
+import { changeLaunchSettings, readLaunchOptions, saveFailure } from "./launchSettings";
 
 vi.mock("@tauri-apps/api/core", () => ({ invoke: vi.fn() }));
 
@@ -59,6 +59,15 @@ test("a save that fails says it, and the next one works", async () => {
   const second = changeLaunchSettings(one, () => ({ memoryMb: 2048 }));
   await expect(first).rejects.toBe("code:denied");
   expect((await second).settings).toMatchObject({ java: null, memoryMb: 2048 });
+});
+
+test("the reason of a save that failed waits for the user, until the next change", async () => {
+  vi.mocked(api.saveLaunchSettings).mockRejectedValueOnce("code:denied");
+  await changeLaunchSettings(one, () => ({ java: 8 })).catch(() => undefined);
+  expect(saveFailure(one, "start")).toBe("code:denied");
+  expect([saveFailure(two, "start"), saveFailure(one, "backups")]).toEqual([undefined, undefined]);
+  await changeLaunchSettings(one, () => ({ java: 8 }));
+  expect(saveFailure(one, "start")).toBeUndefined();
 });
 
 test("a server does not wait for another one", async () => {

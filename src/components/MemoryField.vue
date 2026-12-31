@@ -31,7 +31,11 @@ const text = shallowRef("");
 const moving = shallowRef<number | null>(null);
 const problem = shallowRef<string | null>(null);
 
+/** What the user is writing must not change because an earlier save ends. */
+let isWriting = false;
+
 function reset() {
+  isWriting = false;
   moving.value = null;
   problem.value = null;
   text.value = memoryText(mb);
@@ -43,7 +47,7 @@ watch(
   () => mb,
   () => {
     // A newer choice is on its way
-    if (sent === null || sent === mb) reset();
+    if (!isWriting && (sent === null || sent === mb)) reset();
   },
   { immediate: true },
 );
@@ -55,10 +59,16 @@ async function choose(amount: number) {
   const isSaved = await save(amount);
   if (sent !== amount) return;
   sent = null;
-  if (!isSaved) reset();
+  if (!isSaved && !isWriting) reset();
+}
+
+function startWriting() {
+  isWriting = true;
+  sent = null;
 }
 
 function write() {
+  isWriting = false;
   const amount = parseMemory(text.value);
   if (amount === null) problem.value = t("launch.memoryUnknown");
   else if (amount < min) problem.value = t("launch.memoryLow", { memory: gigabytes(min) });
@@ -69,6 +79,7 @@ function write() {
 function move(event: Event, isEnd: boolean) {
   if (!(event.target instanceof HTMLInputElement)) return;
   const amount = Number(event.target.value);
+  isWriting = false;
   if (!isEnd) sent = null;
   moving.value = amount;
   problem.value = null;
@@ -94,7 +105,7 @@ function move(event: Event, isEnd: boolean) {
           spellcheck="false"
           :aria-invalid="problem !== null"
           :aria-describedby="`${id}-help`"
-          @input="sent = null"
+          @input="startWriting"
           @change="write"
           @keydown.enter.prevent="write"
           @keydown.esc="reset"

@@ -11,6 +11,7 @@ import {
   type StartProblem,
   type StartRequest,
 } from "./api";
+import { useErrorText } from "./errors";
 
 interface Attempt {
   server: Server;
@@ -26,6 +27,7 @@ interface Options {
 /** Starts and stops servers, and remembers what the user has to solve before a start. */
 export function useStart({ servers, states, refresh }: Options) {
   const { t } = useI18n();
+  const errorText = useErrorText();
   /** The starts that need an answer, one for each server. The user sees the first one. */
   const questions = shallowRef<readonly (Attempt & { problem: StartProblem })[]>([]);
   const blocked = computed(() => questions.value[0] ?? null);
@@ -123,7 +125,10 @@ export function useStart({ servers, states, refresh }: Options) {
     if (!other) return;
     forgetQuestion(attempt.server);
     await run(attempt.server, async () => {
-      await stopServer(other);
+      await stopServer(other).catch((reason: unknown) => {
+        // The page of this server shows it, so it says which one could not stop
+        throw t("start.otherFailed", { name: other.name, reason: errorText(reason) });
+      });
       waitFor(other, { server: attempt.server, request: attempt.request });
     });
   }

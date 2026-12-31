@@ -22,9 +22,10 @@ const step = shallowRef<"asking" | "ready" | "none">("asking");
 const isDownloading = computed(() => downloadedBytes.value !== null);
 const findError = shallowRef<string | null>(null);
 /** The download can be from another dialog, which has closed. */
-const error = computed(
-  () => findError.value ?? (downloadFailure.value === null ? null : errorText(downloadFailure.value)),
-);
+const error = computed(() => {
+  const failure = downloadFailure(needed);
+  return findError.value ?? (failure === null ? null : errorText(failure));
+});
 
 const size = computed(() => gigabytes((release.value?.size ?? 0) / 1024 ** 2));
 

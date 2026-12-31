@@ -69,6 +69,8 @@ onUpdated(() => {
   hadFocus = false;
 });
 
+defineExpose({ focus: () => main.value?.focus({ preventScroll: true }) });
+
 function run(action: Action) {
   asked.value = null;
   if (action === "stop") emit("stop");
