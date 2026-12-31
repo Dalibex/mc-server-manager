@@ -1,8 +1,8 @@
 <script setup lang="ts">
-import { computed, ref, shallowRef, useId, watch } from "vue";
+import { computed, nextTick, ref, shallowRef, useId, useTemplateRef, watch } from "vue";
 import { useI18n } from "vue-i18n";
 import type { Server, ServerState } from "../api";
-import { fieldsOf, GROUPS, type Field, type Group } from "../gameFields";
+import { fieldsOf, GROUPS, isValid, type Field, type Group } from "../gameFields";
 import { iconOf } from "../serverIcons";
 import { useGameOptions } from "../useGameOptions";
 import GameFile from "./GameFile.vue";
@@ -66,10 +66,29 @@ function toggle(group: Group, event: Event) {
 }
 /** The browser cannot show what is wrong inside a closed group. */
 const showInvalid = (group: Group) => open.value.add(group);
+
+const form = useTemplateRef("form");
+/** The browser checks only the boxes on the screen, and the search can hide the wrong one. */
+async function checkAndSave() {
+  const wrong = fields.value.find((field) => {
+    const value = changes.value[field.key];
+    return value !== undefined && !isValid(field, value);
+  });
+  if (!wrong) return save();
+  search.value = "";
+  showInvalid(wrong.group);
+  await nextTick();
+  form.value?.reportValidity();
+}
 </script>
 
 <template>
-  <form class="grid gap-4" :aria-labelledby="`${id}-title`" @submit.prevent="save">
+  <form
+    ref="form"
+    class="grid gap-4"
+    :aria-labelledby="`${id}-title`"
+    @submit.prevent="checkAndSave"
+  >
     <div class="grid gap-3 rounded-xl bg-raised p-4">
       <div class="flex flex-wrap items-start justify-between gap-3">
         <div class="min-w-0 flex-1">

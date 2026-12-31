@@ -25,6 +25,11 @@ async function removeName(list: ListName, name: string) {
   boxes.value?.find((box) => box.dataset.list === list)?.focus();
 }
 
+/** The button stays enabled while the command runs, because a disabled one loses the focus. */
+function switchWhitelist() {
+  if (!isBusy.value) void send(isWhitelistOn.value ? "whitelist off" : "whitelist on");
+}
+
 async function addWritten(list: ListName) {
   const name = names.value[list].trim();
   if (name && (await add(list, name))) names.value = { ...names.value, [list]: "" };
@@ -58,8 +63,9 @@ async function addWritten(list: ListName) {
             v-if="list === 'whitelist' && isWhitelistOn !== null"
             type="button"
             class="btn"
-            :disabled="!canChange || isBusy"
-            @click="send(isWhitelistOn ? 'whitelist off' : 'whitelist on')"
+            :disabled="!canChange"
+            :aria-disabled="isBusy"
+            @click="switchWhitelist"
           >
             {{ t(isWhitelistOn ? "access.whitelistOff" : "access.whitelistOn") }}
           </button>

@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
-import { effectScope } from "vue";
+import { effectScope, shallowRef } from "vue";
 import * as api from "./api";
 import { isPlayerName, usePlayerLists } from "./usePlayerLists";
 
@@ -13,6 +13,7 @@ vi.mock("vue", async (original) => {
 
 const files = { whitelist: ["Ana"], operators: ["Leo", "leo"], banned: [] as string[] };
 beforeEach(() => {
+  files.banned = [];
   vi.useFakeTimers();
   vi.spyOn(api, "playerLists").mockImplementation(async () => ({ ...files }));
   vi.spyOn(api, "gameOptions").mockResolvedValue({ "white-list": "true" });
@@ -21,9 +22,15 @@ afterEach(() => void vi.useRealTimers());
 
 async function open(data: string | null) {
   const server = { path: "one", data } as api.Server;
-  const lists = effectScope().run(() => usePlayerLists(() => server, () => undefined))!;
+  const state = shallowRef<api.ServerState>();
+  const lists = effectScope().run(() => usePlayerLists(() => server, () => state.value))!;
   await vi.advanceTimersByTimeAsync(0);
-  return lists;
+  /** The page reads the files by itself when the server changes its state. */
+  const changeState = async (name: string) => {
+    state.value = { state: name } as api.ServerState;
+    await vi.advanceTimersByTimeAsync(0);
+  };
+  return { ...lists, changeState };
 }
 
 test("shows a player once, and says when the server did not add somebody", async () => {
@@ -34,10 +41,50 @@ test("shows a player once, and says when the server did not add somebody", async
   expect(has("operators", "LEO")).toBe(true);
 
   const adding = add("banned", "Bob");
-  await vi.advanceTimersByTimeAsync(1000);
+  await vi.advanceTimersByTimeAsync(5000);
+  expect(error.value).toBeNull();
+  await vi.advanceTimersByTimeAsync(4000);
   expect(await adding).toBe(false);
   expect(send).toHaveBeenLastCalledWith(expect.anything(), "ban Bob");
   expect(error.value).toBe("access.notAdded");
+});
+
+test("a busy server can write its files some seconds after the command", async () => {
+  vi.spyOn(api, "sendCommand").mockResolvedValue(null);
+  const { add, error, isBusy } = await open("folder");
+  setTimeout(() => (files.banned = ["Bob"]), 4500);
+  const adding = add("banned", "bob");
+  await vi.advanceTimersByTimeAsync(4000);
+  expect(isBusy.value).toBe(true);
+  await vi.advanceTimersByTimeAsync(1000);
+  expect(await adding).toBe(true);
+  expect([error.value, isBusy.value]).toEqual([null, false]);
+});
+
+test("what the page reads by itself does not hide what the user did", async () => {
+  const send = vi.spyOn(api, "sendCommand").mockRejectedValueOnce("code:denied");
+  const { send: kick, error, isBusy, changeState } = await open("folder");
+  await kick("kick Ana");
+  expect(error.value).toBe("errors.denied");
+  await changeState("starting");
+  expect(error.value).toBe("errors.denied");
+
+  send.mockResolvedValue(null);
+  const kicking = kick("kick Ana");
+  await changeState("running");
+  expect([error.value, isBusy.value]).toEqual([null, true]);
+  await vi.advanceTimersByTimeAsync(1000);
+  await kicking;
+  expect(isBusy.value).toBe(false);
+});
+
+test("a good reading deletes the error of another reading", async () => {
+  const { error, changeState } = await open("folder");
+  vi.mocked(api.playerLists).mockRejectedValueOnce("code:notFound");
+  await changeState("starting");
+  expect(error.value).toBe("errors.notFound");
+  await changeState("running");
+  expect(error.value).toBeNull();
 });
 
 test("does not check the files that it cannot reach", async () => {

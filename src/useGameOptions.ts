@@ -17,7 +17,10 @@ export const hasDrafts = computed(() =>
 export function useGameOptions(server: () => Server, isOff: () => boolean) {
   const errorText = useErrorText();
   const saved = shallowRef<GameOptions | null>(null);
-  const error = shallowRef<string | null>(null);
+  /** The page also reads by itself, and that does not delete the error of what the user did. */
+  const saveError = shallowRef<string | null>(null);
+  const readError = shallowRef<string | null>(null);
+  const error = computed(() => saveError.value ?? readError.value);
   const isSaved = shallowRef(false);
   let isSaving = false;
 
@@ -42,34 +45,32 @@ export function useGameOptions(server: () => Server, isOff: () => boolean) {
 
   async function read() {
     const options = await gameOptions(server());
+    readError.value = null;
     saved.value = options;
+    // An empty answer does not say what the user wants
+    if (!Object.keys(options).length) return;
     // The user can have edited the file in another program
     keepWhile((key, value) => options[key] !== undefined && options[key] !== value);
-  }
-
-  async function run(action: () => Promise<void>) {
-    error.value = null;
-    try {
-      await action();
-    } catch (reason) {
-      error.value = errorText(reason);
-    }
   }
 
   async function save() {
     if (isSaving) return;
     isSaving = true;
     isSaved.value = false;
-    await run(async () => {
+    saveError.value = null;
+    try {
       await changeGameOptions(server(), changes.value);
       // It keeps what the user changed in the meantime
       await read();
       isSaved.value = true;
-    });
+    } catch (reason) {
+      saveError.value = errorText(reason);
+    }
     isSaving = false;
   }
 
-  const readAgain = () => void run(read);
+  const readAgain = () =>
+    void read().catch((reason: unknown) => (readError.value = errorText(reason)));
   onMounted(readAgain);
   // The server writes its file when it starts
   watch(isOff, readAgain);
@@ -84,6 +85,9 @@ export function useGameOptions(server: () => Server, isOff: () => boolean) {
     isSaved,
     change,
     save,
-    discard: () => (changes.value = {}),
+    discard() {
+      changes.value = {};
+      saveError.value = null;
+    },
   };
 }
