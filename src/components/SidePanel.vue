@@ -4,6 +4,7 @@ import { useI18n } from "vue-i18n";
 import type { Server, ServerState } from "../api";
 import { useSidePanel } from "../useSidePanel";
 import { warningsOf } from "../warnings";
+import PanelButton from "./PanelButton.vue";
 import ServerIcon from "./ServerIcon.vue";
 import ServerStatus from "./ServerStatus.vue";
 
@@ -16,7 +17,7 @@ const { servers, states, failures, selected } = defineProps<{
   failures: ReadonlyMap<string, unknown>;
   selected: Server | undefined;
 }>();
-const emit = defineEmits<{ select: [server: Server] }>();
+const emit = defineEmits<{ select: [server: Server]; home: [] }>();
 defineSlots<{ default(props: { isCollapsed: boolean }): unknown }>();
 const { t } = useI18n();
 const id = useId();
@@ -89,13 +90,27 @@ function restoreWidth() {
     :class="isCollapsed ? 'px-2' : 'px-3'"
     :style="{ width: `${width}px` }"
   >
-    <div class="flex items-center gap-2" :class="isCollapsed ? 'justify-center' : 'pl-2'">
-      <h1 :id="`${id}-title`" class="mr-auto text-sm font-medium text-muted" :class="{ 'sr-only': isCollapsed }">
-        {{ t("servers") }}
-      </h1>
+    <div class="flex items-center gap-2" :class="{ 'flex-col-reverse': isCollapsed }">
+      <PanelButton
+        class="rounded-lg py-2 transition-colors hover:bg-raised"
+        :class="{ 'bg-raised': servers.length && !selected }"
+        :text="t('home.title')"
+        :is-collapsed="isCollapsed"
+        :aria-current="servers.length && !selected ? 'page' : undefined"
+        @click="emit('home')"
+      >
+        <path
+          d="M1.750 7.500 8 2.250l6.250 5.250M3.750 6v7.250h8.500V6"
+          fill="none"
+          stroke="currentColor"
+          stroke-width="1.500"
+          stroke-linecap="round"
+          stroke-linejoin="round"
+        />
+      </PanelButton>
       <button
         type="button"
-        class="grid size-8 place-items-center rounded-lg text-muted transition-colors hover:bg-raised hover:text-text"
+        class="grid size-8 shrink-0 place-items-center rounded-lg text-muted transition-colors hover:bg-raised hover:text-text"
         :aria-expanded="!isCollapsed"
         :aria-label="t(isCollapsed ? 'panel.open' : 'panel.collapse')"
         :title="t(isCollapsed ? 'panel.open' : 'panel.collapse')"
@@ -117,6 +132,13 @@ function restoreWidth() {
         </svg>
       </button>
     </div>
+    <h1
+      :id="`${id}-title`"
+      class="pl-3 text-sm font-medium text-muted"
+      :class="{ 'sr-only': isCollapsed }"
+    >
+      {{ t("servers") }}
+    </h1>
     <nav class="min-h-0 flex-1 space-y-1 overflow-y-auto" :aria-labelledby="`${id}-title`">
       <button
         v-for="{ server, status, warning, title } in rows"

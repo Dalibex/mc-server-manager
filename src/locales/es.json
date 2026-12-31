@@ -1,5 +1,30 @@
 {
   "servers": "Servers",
+  "home": {
+    "title": "Inicio",
+    "heading": "Tus servers",
+    "running": "{n} encendido | {n} encendidos",
+    "playing": "{n} jugando | {n} jugando",
+    "allOff": "Están todos apagados.",
+    "off": "Apagados",
+    "noPlayers": "Sin jugadores",
+    "since": {
+      "today": "desde hoy, {time}",
+      "yesterday": "desde ayer, {time}",
+      "earlier": "desde el {time}"
+    },
+    "closed": {
+      "today": "Se cerró hoy, {time}",
+      "yesterday": "Se cerró ayer, {time}",
+      "earlier": "Se cerró el {time}"
+    },
+    "backup": {
+      "today": "Última copia: hoy",
+      "yesterday": "Última copia: ayer",
+      "earlier": "Última copia: {date}",
+      "none": "Sin copias todavía"
+    }
+  },
   "panel": {
     "collapse": "Contraer el panel",
     "open": "Abrir el panel",
@@ -656,5 +681,16 @@
     "docker": "Con Docker, la opción ICON del archivo Compose puede poner otro icono cuando el server arranca.",
     "chosen": "Elegido: {name}",
     "none": "Sin icono propio"
+  },
+  "banner": {
+    "change": "Cambiar el banner",
+    "changeOf": "Cambiar el banner de {name}",
+    "title": "Banner de {name}",
+    "text": "Solo se ve en esta app, en Inicio.",
+    "remove": "Quitar el banner",
+    "none": "Sin banner propio",
+    "bestSize": "El mejor tamaño es {width} × {height} píxeles. Puedes elegir la parte de una más grande.",
+    "game": "O un paisaje de tu Minecraft:",
+    "view": "Paisaje {n}"
   }
 }

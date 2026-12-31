@@ -4,6 +4,15 @@ This file lists the changes that a user of the app can notice. It follows [Keep 
 
 ## [Unreleased]
 
+### Added
+
+- Home page with all your servers: who is playing, since when each one runs, when the others closed and their last backup. You can start, stop and restart them from there.
+- Banner for each server on that page. Choose a landscape of your Minecraft, if the game is installed on the computer, or your own image.
+
+### Changed
+
+- The app opens on the home page, and no longer on the first server.
+
 ## [0.2.0] - 2026-12-31
 
 ### Added

@@ -9,6 +9,8 @@ export function pickLocale(language: string): "es" | "en" {
 const dates = {
   long: { dateStyle: "medium", timeStyle: "short" },
   time: { timeStyle: "medium" },
+  day: { dateStyle: "medium" },
+  hour: { timeStyle: "short" },
 } as const;
 const numbers = { percent: { style: "percent", maximumFractionDigits: 1 } } as const;
 

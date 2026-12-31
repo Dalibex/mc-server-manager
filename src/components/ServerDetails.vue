@@ -5,6 +5,7 @@ import { looksClosed, type Server, type ServerState } from "../api";
 import { useErrorText } from "../errors";
 import { durationText, type Range } from "../usage";
 import { useOnlinePlayers } from "../useOnlinePlayers";
+import { useReasonText } from "../useReasonText";
 import { useWorldTimes } from "../useWorldTimes";
 import GameOptions from "./GameOptions.vue";
 import IconDialog from "./IconDialog.vue";
@@ -105,11 +106,8 @@ const reason = computed(() => (state && "reason" in state ? state.reason : null)
 const lastLines = computed(() =>
   reason.value?.code === "closed" ? reason.value.detail : errorText(state?.error ?? ""),
 );
-const reasonText = computed(() => {
-  if (!reason.value) return null;
-  const { code } = reason.value;
-  return code === "other" ? errorText(reason.value.detail) : t(`reason.${code}`);
-});
+const reasonOf = useReasonText();
+const reasonText = computed(() => reasonOf(state));
 </script>
 
 <template>

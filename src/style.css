@@ -110,6 +110,11 @@ select {
   @apply rounded-full border border-line px-3 py-1 text-sm text-muted transition-colors hover:border-control hover:text-text disabled:opacity-60 aria-pressed:border-brand aria-pressed:text-text;
 }
 
+/* The name of a server is a button, and it covers its card. What goes over it needs `z-10`. */
+@utility whole-card {
+  @apply text-left wrap-anywhere after:absolute after:inset-0 after:rounded-2xl focus-visible:outline-none focus-visible:after:outline-2 focus-visible:after:-outline-offset-2 focus-visible:after:outline-brand;
+}
+
 @utility btn-brand {
   @apply bg-brand text-on-brand hover:bg-brand/85;
 }

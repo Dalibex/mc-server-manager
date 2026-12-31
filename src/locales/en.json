@@ -1,5 +1,30 @@
 {
   "servers": "Servers",
+  "home": {
+    "title": "Home",
+    "heading": "Your servers",
+    "running": "{n} running | {n} running",
+    "playing": "{n} playing | {n} playing",
+    "allOff": "All of them are stopped.",
+    "off": "Stopped",
+    "noPlayers": "No players",
+    "since": {
+      "today": "since today, {time}",
+      "yesterday": "since yesterday, {time}",
+      "earlier": "since {time}"
+    },
+    "closed": {
+      "today": "Closed today, {time}",
+      "yesterday": "Closed yesterday, {time}",
+      "earlier": "Closed on {time}"
+    },
+    "backup": {
+      "today": "Last backup: today",
+      "yesterday": "Last backup: yesterday",
+      "earlier": "Last backup: {date}",
+      "none": "No backups yet"
+    }
+  },
   "panel": {
     "collapse": "Collapse the panel",
     "open": "Open the panel",
@@ -656,5 +681,16 @@
     "docker": "With Docker, the ICON option of the Compose file can put another icon when the server starts.",
     "chosen": "Chosen: {name}",
     "none": "Without an icon of its own"
+  },
+  "banner": {
+    "change": "Change the banner",
+    "changeOf": "Change the banner of {name}",
+    "title": "Banner of {name}",
+    "text": "Only this app shows it, on the home page.",
+    "remove": "Remove the banner",
+    "none": "Without a banner of its own",
+    "bestSize": "The best size is {width} × {height} pixels. You can choose the part of a larger one.",
+    "game": "Or a landscape of your Minecraft:",
+    "view": "Landscape {n}"
   }
 }
