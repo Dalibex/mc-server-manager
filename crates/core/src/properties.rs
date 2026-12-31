@@ -1,9 +1,15 @@
 use std::{
-    fs, io,
+    io,
     path::{Path, PathBuf},
 };
 
+use crate::files;
+
 pub const FILE: &str = "server.properties";
+/// The ones that Java ignores at the start of a line and around the name of an option.
+const SPACES: [char; 3] = [' ', '\t', '\u{c}'];
+/// Java has three ends for a line: these two, and both together.
+const LINE_ENDS: [char; 2] = ['\r', '\n'];
 
 /// The text of the `server.properties` file of a server, or nothing if it cannot be read.
 pub fn read(folder: &Path) -> String {
@@ -12,12 +18,81 @@ pub fn read(folder: &Path) -> String {
 
 /// A server that has never started has no file yet, and that is not an error.
 pub fn try_read(folder: &Path) -> io::Result<String> {
-    match fs::read(folder.join(FILE)) {
-        // Lossy: old servers can have this file in Latin-1
-        Ok(bytes) => Ok(String::from_utf8_lossy(&bytes).into_owned()),
+    match read_file(&folder.join(FILE)) {
         Err(error) if error.kind() == io::ErrorKind::NotFound => Ok(String::new()),
-        Err(error) => Err(error),
+        text => text,
     }
+}
+
+/// The text of a file like that one, with each option in one line.
+pub fn read_file(file: &Path) -> io::Result<String> {
+    let text = decode(files::read(file, files::LARGEST)?);
+    Ok(entries(&text).map(|entry| entry.line + "\n").collect())
+}
+
+/// The game tries UTF-8 first. Old versions write the file in Latin-1.
+pub fn decode(bytes: Vec<u8>) -> String {
+    String::from_utf8(bytes)
+        .unwrap_or_else(|error| error.as_bytes().iter().copied().map(char::from).collect())
+}
+
+/// An option of the file, a comment or an empty line.
+pub struct Entry<'a> {
+    /// All its lines, as they are in the file.
+    pub raw: &'a str,
+    /// The same as one line. A line that ends with `\` goes on in the next one: the game never
+    /// writes it like that, but a person can.
+    pub line: String,
+}
+
+/// Finds the options of a file as Java does.
+pub fn entries(text: &str) -> impl Iterator<Item = Entry<'_>> {
+    let mut rest = text;
+    std::iter::from_fn(move || {
+        if rest.is_empty() {
+            return None;
+        }
+        let mut line = String::new();
+        let mut size = 0;
+        loop {
+            let after = &rest[size..];
+            let end = after.find(LINE_ENDS).unwrap_or(after.len());
+            let is_both = after[end..].starts_with("\r\n");
+            size = (size + end + 1 + usize::from(is_both)).min(rest.len());
+            let part = after[..end].trim_start_matches(SPACES);
+            let is_comment = line.is_empty() && is_comment(part);
+            line.push_str(part);
+            let slashes = part.bytes().rev().take_while(|byte| *byte == b'\\');
+            if is_comment || slashes.count() % 2 == 0 {
+                break;
+            }
+            line.pop();
+        }
+        let raw;
+        (raw, rest) = rest.split_at(size);
+        Some(Entry { raw, line })
+    })
+}
+
+fn is_comment(line: &str) -> bool {
+    line.starts_with(['#', '!'])
+}
+
+/// The name and the value of the line of an option. Both still have their codes.
+pub fn split(line: &str) -> Option<(&str, &str)> {
+    if line.is_empty() || is_comment(line) {
+        return None;
+    }
+    let mut is_escaped = false;
+    let end = line.find(|letter| {
+        let is_end = !is_escaped && (SPACES.contains(&letter) || matches!(letter, '=' | ':'));
+        is_escaped = letter == '\\' && !is_escaped;
+        is_end
+    });
+    let (name, value) = line.split_at(end.unwrap_or(line.len()));
+    let value = value.trim_start_matches(SPACES);
+    let value = value.strip_prefix(['=', ':']).unwrap_or(value);
+    Some((name, value.trim_start_matches(SPACES)))
 }
 
 /// The port where the server listens.
@@ -27,15 +102,12 @@ pub fn port(text: &str) -> u16 {
         .unwrap_or(25565)
 }
 
-/// Reads one value from the text of a `server.properties` file.
+/// Reads one value from a text of `read`, where each option has one line. The last one wins.
 pub fn get<'a>(text: &'a str, key: &str) -> Option<&'a str> {
-    text.lines()
-        .map(str::trim)
-        .filter(|line| !line.starts_with(['#', '!']))
-        .find_map(|line| {
-            let (name, value) = line.split_once('=')?;
-            (name.trim() == key).then(|| value.trim())
-        })
+    text.split(LINE_ENDS)
+        .filter_map(|line| split(line.trim_start_matches(SPACES)))
+        .rfind(|(name, _)| unescape(name) == key)
+        .map(|(_, value)| value)
 }
 
 /// The value of `level-name`, as it is. Use `world_folder` to read the world.
@@ -127,6 +199,47 @@ mod tests {
                 assert!(folder(name).is_err(), "{name}");
             }
         }
+    }
+
+    /// The values come from `java.util.Properties`, in Java 26.
+    #[test]
+    fn reads_a_file_as_the_game_does() {
+        let data = tempfile::tempdir().unwrap();
+        let value = |bytes: &[u8], key: &str| {
+            std::fs::write(data.path().join(FILE), bytes).unwrap();
+            get(&try_read(data.path()).unwrap(), key).map(unescape)
+        };
+        for (text, key, expected) in [
+            ("a=1\na=2\n", "a", "2"),
+            ("a: 1", "a", "1"),
+            ("a 1", "a", "1"),
+            ("a\t = 1", "a", "1"),
+            ("a:=1", "a", "=1"),
+            ("a==1", "a", "=1"),
+            ("a=1  \n", "a", "1  "),
+            ("a=1\rb=2\r", "b", "2"),
+            ("a=one \\\n   two\nb=3", "a", "one two"),
+            ("a=one \\\r\n   two\nb=3", "b", "3"),
+            ("a=1\\\n\nb=2", "b", "2"),
+            ("a=1\\\n#b=2", "a", "1#b=2"),
+            ("\\\n#a=1\\\na=2", "a", "2"),
+            ("#a=1\\\na=2", "a", "2"),
+            ("a\\=b=1", "a=b", "1"),
+            ("a\\ b=1", "a b", "1"),
+            ("\\u0061=1", "a", "1"),
+            ("a", "a", ""),
+            ("a=1\\", "a", "1"),
+            ("  !a=1\n\u{c} a=2", "a", "2"),
+            ("a=1\\\\\nb=2", "a", "1\\"),
+            ("a=x\\\\\\\n  y", "a", "x\\y"),
+            ("a=muñeco", "a", "muñeco"),
+        ] {
+            let found = value(text.as_bytes(), key);
+            assert_eq!(found.as_deref(), Some(expected), "{text:?}");
+        }
+        // Old versions of the game write it in Latin-1
+        let found = value(b"a=mu\xf1eco", "a");
+        assert_eq!(found.as_deref(), Some("muñeco"));
     }
 
     #[test]

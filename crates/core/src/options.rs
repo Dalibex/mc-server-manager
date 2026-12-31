@@ -1,11 +1,14 @@
 //! The options of the game that the user can change: `server.properties` and the lists of players.
 
-use std::{collections::BTreeMap, fs, io, ops::RangeInclusive, path::Path};
+use std::{collections::BTreeMap, io, ops::RangeInclusive, path::Path};
 
 use serde::Serialize;
 use serde_json::Value;
 
-use crate::properties;
+use crate::{
+    files,
+    properties::{self, unescape},
+};
 
 /// What the app checks before it writes an option. With a wrong value, the game goes back to its
 /// own default or does not start.
@@ -24,6 +27,7 @@ enum Kind {
 
 /// Passwords, such as the one of RCON. They never leave the core.
 fn is_secret(key: &str) -> bool {
+    let key = key.to_lowercase();
     ["password", "secret", "token"]
         .iter()
         .any(|word| key.contains(word))
@@ -74,19 +78,15 @@ pub struct PlayerLists {
 
 /// The options in the file of a server. Each version of the game has its own ones.
 pub fn read(data: &Path) -> io::Result<BTreeMap<String, String>> {
-    let bytes = match fs::read(data.join(properties::FILE)) {
-        // The server creates it the first time that it starts
-        Err(error) if error.kind() == io::ErrorKind::NotFound => return Ok(BTreeMap::new()),
-        bytes => bytes?,
-    };
-    let text = String::from_utf8_lossy(&bytes);
+    let text = properties::try_read(data)?;
     let mut options = BTreeMap::new();
-    for entry in entries(text.as_bytes()) {
-        let entry = joined(&entry.concat());
-        if let Some((key, value)) = split(&entry)
-            && !is_secret(key)
-        {
-            options.insert(key.to_owned(), properties::unescape(value));
+    for entry in properties::entries(&text) {
+        let Some((key, value)) = properties::split(&entry.line) else {
+            continue;
+        };
+        let key = unescape(key);
+        if !is_secret(&key) {
+            options.insert(key, unescape(value));
         }
     }
     Ok(options)
@@ -106,40 +106,27 @@ pub fn write(data: &Path, changes: &BTreeMap<String, String>) -> io::Result<()> 
     }
     // A link must stay a link
     let file = data.join(properties::FILE).canonicalize()?;
-    let bytes = fs::read(&file)?;
-    let mut result = Vec::with_capacity(bytes.len());
-    for entry in entries(&bytes) {
-        let line = entry.concat();
-        let text = joined(&line);
-        let change = split(&text).and_then(|(key, _)| changes.get_key_value(key));
+    let bytes = files::read(&file, files::LARGEST)?;
+    let is_utf8 = std::str::from_utf8(&bytes).is_ok();
+    let text = properties::decode(bytes);
+    let mut result = String::with_capacity(text.len());
+    for entry in properties::entries(&text) {
+        let option = properties::split(&entry.line);
+        let change = option.and_then(|(key, _)| Some((key, changes.get(&unescape(key))?)));
         let Some((key, value)) = change else {
-            result.extend(line);
+            result.push_str(entry.raw);
             continue;
         };
-        result.extend(format!("{key}={}", escape(value)).bytes());
-        let end = line.iter().rposition(|byte| !b"\r\n".contains(byte));
-        result.extend(&line[end.map_or(0, |last| last + 1)..]);
+        let end = entry.raw.trim_end_matches(['\r', '\n']).len();
+        result += &format!("{key}={}{}", escape(value), &entry.raw[end..]);
     }
-    let temporary = file.with_extension("properties.tmp");
-    // An earlier error can have left it, without permission to write in it
-    let _ = fs::remove_file(&temporary);
-    let result = replace(&file, &temporary, &result);
-    if result.is_err() {
-        let _ = fs::remove_file(&temporary);
-    }
-    result
-}
-
-fn replace(file: &Path, temporary: &Path, bytes: &[u8]) -> io::Result<()> {
-    let permissions = fs::metadata(file)?.permissions();
-    if permissions.readonly() {
-        return Err(io::ErrorKind::PermissionDenied.into());
-    }
-    // The file has the RCON password, so nobody else can read the new one either
-    fs::write(temporary, "")?;
-    fs::set_permissions(temporary, permissions)?;
-    fs::write(temporary, bytes)?;
-    fs::rename(temporary, file)
+    let bytes = if is_utf8 {
+        result.into_bytes()
+    } else {
+        // Each letter was one byte, and the new values have only ASCII
+        result.chars().map(|letter| letter as u8).collect()
+    };
+    files::replace(&file, bytes)
 }
 
 fn is_valid(key: &str, old: &str, value: &str) -> bool {
@@ -161,7 +148,7 @@ fn is_valid(key: &str, old: &str, value: &str) -> bool {
 /// The names in the lists of players. A missing file is an empty list.
 pub fn player_lists(data: &Path) -> io::Result<PlayerLists> {
     let names = |file: &str| -> io::Result<Vec<String>> {
-        let list: Value = match fs::read(data.join(file)) {
+        let list: Value = match files::read(&data.join(file), files::LARGEST) {
             Err(error) if error.kind() == io::ErrorKind::NotFound => return Ok(Vec::new()),
             bytes => serde_json::from_slice(&bytes?)?,
         };
@@ -177,48 +164,6 @@ pub fn player_lists(data: &Path) -> io::Result<PlayerLists> {
         operators: names("ops.json")?,
         banned: names("banned-players.json")?,
     })
-}
-
-/// The lines of each option. A line that ends with `\` goes on in the next one. The game never
-/// writes it like that, but a person can.
-fn entries(bytes: &[u8]) -> Vec<Vec<&[u8]>> {
-    let mut entries: Vec<Vec<&[u8]>> = Vec::new();
-    let mut goes_on = false;
-    for line in bytes.split_inclusive(|byte| *byte == b'\n') {
-        // Not the spaces, because `\` before one keeps that space
-        let text = line.strip_suffix(b"\n").unwrap_or(line);
-        let text = text.strip_suffix(b"\r").unwrap_or(text);
-        let first = text.trim_ascii_start().first();
-        let is_comment = !goes_on && first.is_some_and(|byte| b"#!".contains(byte));
-        match entries.last_mut() {
-            Some(entry) if goes_on => entry.push(line),
-            _ => entries.push(vec![line]),
-        }
-        let slashes = text.iter().rev().take_while(|byte| **byte == b'\\');
-        goes_on = !is_comment && slashes.count() % 2 == 1;
-    }
-    entries
-}
-
-/// Writes the lines of an option as one. The spaces at the start of the others do not count.
-fn joined(entry: &[u8]) -> String {
-    let text = String::from_utf8_lossy(entry);
-    let mut lines = text.lines();
-    let mut one = lines.next().unwrap_or_default().to_owned();
-    for line in lines {
-        one.pop();
-        one.push_str(line.trim_start());
-    }
-    one
-}
-
-fn split(line: &str) -> Option<(&str, &str)> {
-    let line = line.trim();
-    if line.starts_with(['#', '!']) {
-        return None;
-    }
-    let (key, value) = line.split_once('=')?;
-    Some((key.trim(), value.trim()))
 }
 
 /// Old versions read the file as Latin-1 and new ones as UTF-8. Codes work in all of them.
@@ -245,6 +190,8 @@ fn escape(value: &str) -> String {
 
 #[cfg(test)]
 mod tests {
+    use std::fs;
+
     use super::*;
 
     fn changes(pairs: &[(&str, &str)]) -> BTreeMap<String, String> {
@@ -264,7 +211,7 @@ mod tests {
         let options = read(data.path()).unwrap();
         let shown = [
             ("motd", "Hola ñ : a"),
-            ("level-name", "mu\u{fffd}eco"),
+            ("level-name", "muñeco"),
             ("pvp", "true"),
         ];
         assert_eq!(options, changes(&shown));
@@ -361,6 +308,35 @@ mod tests {
             fs::read_to_string(&file).unwrap(),
             "! note \\\n# note \\\nmotd=Bye\r\nlevel-seed=a\\\\\npvp=false\n"
         );
+    }
+
+    #[test]
+    fn hides_a_password_with_any_spelling() {
+        let data = tempfile::tempdir().unwrap();
+        let file = data.path().join("server.properties");
+        let text =
+            "botToken=x\nrcon.p\\u0061ssword=x\nrcon.pass\\\n  word: x\nAPI_SECRET x\npvp=true\n";
+        fs::write(&file, text).unwrap();
+        let options = read(data.path()).unwrap();
+        assert_eq!(options, changes(&[("pvp", "true")]));
+        assert!(write(data.path(), &changes(&[("botToken", "y")])).is_err());
+    }
+
+    #[test]
+    fn the_other_lines_stay_byte_by_byte() {
+        let data = tempfile::tempdir().unwrap();
+        let file = data.path().join("server.properties");
+        for name in [&b"mu\xf1eco"[..], "muñeco".as_bytes()] {
+            let text = |motd: &[u8]| {
+                let start = b"  # \t\r\rlevel-name :".as_slice();
+                let end = b"  \n\nseed\\=a b\\\n\n";
+                [start, name, end, motd, b"\rpvp  true"].concat()
+            };
+            fs::write(&file, text(b"motd: a")).unwrap();
+            write(data.path(), &changes(&[("motd", "b ")])).unwrap();
+            assert_eq!(fs::read(&file).unwrap(), text(b"motd=b "));
+            assert_eq!(read(data.path()).unwrap()["motd"], "b ");
+        }
     }
 
     #[test]
