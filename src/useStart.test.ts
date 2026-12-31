@@ -4,6 +4,9 @@ import * as api from "./api";
 import { useStart } from "./useStart";
 
 vi.mock("@tauri-apps/api/core", () => ({ invoke: vi.fn() }));
+vi.mock("vue-i18n", () => ({
+  useI18n: () => ({ t: (key: string, { name }: { name: string }) => `${key} ${name}` }),
+}));
 
 const server = (name: string): api.Server => ({
   name,
@@ -143,6 +146,30 @@ test("does not wait for a server that Docker could not stop", async () => {
   await starting.restart(one);
   await setState({ ...running, error: "it failed" });
   expect(starting.waiting.value.size).toBe(0);
+  // The state of the same server already says it
+  expect(starting.failures.value.size).toBe(0);
+});
+
+test("a start that waits says which server Docker could not stop", async () => {
+  const { starting, setState } = setUp();
+  start.mockResolvedValueOnce(portInUse);
+  await starting.start(two);
+  await starting.stopOtherAndStart();
+  await setState({ ...running, error: "it failed" });
+  expect(starting.waiting.value.size).toBe(0);
+  expect([...starting.failures.value]).toEqual([[two.path, "start.otherNotStopped one"]]);
+});
+
+test("counts each new problem, and forgets the failure that the user has read", async () => {
+  const { starting } = setUp();
+  start.mockResolvedValueOnce({ kind: "needsEula" });
+  await starting.start(two);
+  start.mockRejectedValue("code:denied");
+  await starting.start(one);
+  await starting.start(one);
+  expect(starting.problemCount.value).toBe(3);
+  starting.forgetFailure(one);
+  expect([starting.failures.value.size, starting.problemCount.value]).toEqual([0, 3]);
 });
 
 test("a server that starts does not take the question or the error of another one", async () => {

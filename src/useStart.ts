@@ -1,4 +1,5 @@
 import { computed, readonly, shallowRef, watch, type Ref } from "vue";
+import { useI18n } from "vue-i18n";
 import {
   acceptEula,
   killServer,
@@ -24,6 +25,7 @@ interface Options {
 
 /** Starts and stops servers, and remembers what the user has to solve before a start. */
 export function useStart({ servers, states, refresh }: Options) {
+  const { t } = useI18n();
   /** The starts that need an answer, one for each server. The user sees the first one. */
   const questions = shallowRef<readonly (Attempt & { problem: StartProblem })[]>([]);
   const blocked = computed(() => questions.value[0] ?? null);
@@ -33,14 +35,18 @@ export function useStart({ servers, states, refresh }: Options) {
   const busy = computed(() => running.value > 0);
   /** Why the last action of each server failed. */
   const failures = shallowRef<ReadonlyMap<string, unknown>>(new Map());
+  /** How many questions and failures there have been, to tell a new one from one that stays. */
+  const problemCount = shallowRef(0);
 
   const forgetQuestion = ({ path }: Server) =>
     void (questions.value = questions.value.filter(({ server }) => server.path !== path));
 
   function setFailure({ path }: Server, failure?: { error: unknown }) {
     const next = new Map(failures.value);
-    if (failure) next.set(path, failure.error);
-    else next.delete(path);
+    if (failure) {
+      next.set(path, failure.error);
+      problemCount.value++;
+    } else next.delete(path);
     failures.value = next;
   }
 
@@ -77,7 +83,9 @@ export function useStart({ servers, states, refresh }: Options) {
       stopWaiting(server);
       const problem = await startServer(server, servers.value, request);
       forgetQuestion(server);
-      if (problem) questions.value = [...questions.value, { server, request, problem }];
+      if (!problem) return;
+      questions.value = [...questions.value, { server, request, problem }];
+      problemCount.value++;
     });
 
   const stop = (server: Server) => run(server, () => stopServer(server));
@@ -125,8 +133,12 @@ export function useStart({ servers, states, refresh }: Options) {
       const state = states.value.get(other);
       if (!state) continue;
       if (looksClosed(state)) void start(server, request);
-      // Docker could not stop it, and its error explains why
-      else if (state.error !== null) stopWaiting(server);
+      else if (state.error !== null) {
+        // Docker could not stop it, and the state of that server explains why
+        stopWaiting(server);
+        const name = servers.value.find(({ path }) => path === other)?.name ?? other;
+        if (other !== server.path) setFailure(server, { error: t("start.otherNotStopped", { name }) });
+      }
     }
   });
 
@@ -135,6 +147,7 @@ export function useStart({ servers, states, refresh }: Options) {
     busy,
     waiting: readonly(waiting),
     failures: readonly(failures),
+    problemCount: readonly(problemCount),
     start,
     stop,
     restart,
@@ -144,6 +157,8 @@ export function useStart({ servers, states, refresh }: Options) {
     stopOtherAndStart,
     stopWaiting,
     stopAllWaiting,
+    /** The user has read why the last action failed. */
+    forgetFailure: (server: Server) => setFailure(server),
     /** Closes the question about a start. */
     cancel() {
       questions.value = questions.value.slice(1);

@@ -13,9 +13,10 @@ import RefreshButton from "./components/RefreshButton.vue";
 import StartDialog from "./components/StartDialog.vue";
 import { loadIcons } from "./serverIcons";
 import { hasDrafts } from "./useGameOptions";
+import { useKeptPage } from "./useKeptPage";
+import { useSelection } from "./useSelection";
 import { useStart } from "./useStart";
 import { useStates } from "./useStates";
-import { isWindowVisible } from "./windowVisible";
 
 const { t } = useI18n();
 const errorText = useErrorText();
@@ -30,29 +31,15 @@ const starting = useStart({ servers, states, refresh: refreshStates });
 const { blocked, busy, waiting, failures } = starting;
 watchEffect(() => (isWaiting.value = waiting.value.size > 0));
 // The window can close while the page has something that is not in the core
-const isWorking = computed(() => isWaiting.value || busy.value);
-const problems = computed(() => failures.value.size + (blocked.value ? 1 : 0));
-async function tellTheApp() {
-  // The window must be open before the app knows that the page has ended
-  if (problems.value && !(await isWindowVisible())) await api.showWindow();
-  await api.keepPage(hasDrafts.value || problems.value > 0, isWorking.value);
-}
-/** One at a time, because the last one to arrive counts. */
-let telling = Promise.resolve();
-watch(
-  [isWorking, hasDrafts, problems],
-  () => void (telling = telling.then(tellTheApp).catch(() => undefined)),
-  { immediate: true },
-);
-const selectedPath = ref<string | null>(null);
+useKeptPage({
+  isWorking: () => isWaiting.value || busy.value,
+  hasDrafts: () => hasDrafts.value,
+  hasProblem: () => failures.value.size > 0 || blocked.value !== null,
+  problemCount: () => starting.problemCount.value,
+});
+const { selected, select } = useSelection(servers);
 const loading = ref(true);
 const error = ref<string | null>(null);
-
-const selected = computed(
-  () =>
-    servers.value.find((server) => server.path === selectedPath.value) ??
-    servers.value[0],
-);
 
 async function dismiss(server: api.Server) {
   await api.forgetResult(server);
@@ -63,6 +50,8 @@ async function dismiss(server: api.Server) {
 const hasOwnServers = computed(() =>
   [...states.value.values()].some((state) => state.control === "console"),
 );
+/** Until its first state arrives, a server can also be one of them. */
+const isChecking = computed(() => servers.value.some(({ path }) => !states.value.has(path)));
 
 /** The server that must close before the chosen one starts. */
 const waitingFor = computed(() => {
@@ -73,13 +62,13 @@ const waitingFor = computed(() => {
 const nameOf = (path: string) =>
   servers.value.find((server) => server.path === path)?.name ?? path;
 
-async function run(action: () => Promise<void>) {
+async function run(action: () => Promise<void>, failed: "error" | "settingsError" = "error") {
   loading.value = true;
   error.value = null;
   try {
     await action();
   } catch (reason) {
-    error.value = errorText(reason);
+    error.value = `${t(failed)}: ${errorText(reason)}`;
   } finally {
     loading.value = false;
   }
@@ -109,7 +98,7 @@ async function startWanted() {
   const wanted = await api.takeWantedStart().catch(() => null);
   const server = servers.value.find(({ path }) => path === wanted);
   if (!server) return;
-  selectedPath.value = server.path;
+  select(server);
   void starting.start(server);
 }
 const listening = [
@@ -118,15 +107,16 @@ const listening = [
 ];
 onUnmounted(async () => (await Promise.all(listening)).forEach((stop) => stop()));
 
-onMounted(() =>
-  run(async () => {
+onMounted(async () => {
+  await run(async () => {
     const settings = await api.loadSettings();
     folder.value = settings.serversFolder;
     setPreferences(settings);
-    if (folder.value) servers.value = await api.listServers();
-    await startWanted();
-  }),
-);
+  }, "settingsError");
+  if (!folder.value) return;
+  await refresh();
+  await startWanted();
+});
 </script>
 
 <template>
@@ -134,8 +124,9 @@ onMounted(() =>
     <SidePanel
       :servers="servers"
       :states="states"
+      :failures="failures"
       :selected="selected"
-      @select="selectedPath = $event.path"
+      @select="select"
     >
       <template #default="{ isCollapsed }">
         <template v-if="folder">
@@ -149,7 +140,7 @@ onMounted(() =>
             :text="t('changeFolder')"
             :note="hasOwnServers ? t('stopToChangeFolder') : undefined"
             :is-collapsed="isCollapsed"
-            :disabled="loading || hasOwnServers || isWaiting"
+            :disabled="loading || hasOwnServers || isWaiting || isChecking"
             @click="chooseFolder"
           >
             <path
@@ -170,7 +161,7 @@ onMounted(() =>
 
     <main class="min-w-0 flex-1 overflow-y-auto p-6 [scrollbar-gutter:stable]">
       <p v-if="error" role="alert" class="mb-4 rounded-xl border border-warn p-4 text-warn">
-        {{ t("error") }}: {{ error }}
+        {{ error }}
       </p>
       <p v-if="loading && !servers.length" class="text-muted">{{ t("loading") }}</p>
       <ServerDetails
@@ -188,6 +179,7 @@ onMounted(() =>
         @changed="refreshStates"
         @rescan="refresh"
         @dismiss="dismiss(selected)"
+        @forget-failure="starting.forgetFailure(selected)"
       />
       <section
         v-else-if="!error || !folder"

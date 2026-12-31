@@ -43,6 +43,8 @@ const emit = defineEmits<{
   /** The files of the server changed. */
   rescan: [];
   dismiss: [];
+  /** The user has read why the last action failed. */
+  forgetFailure: [];
 }>();
 const { t, d } = useI18n();
 
@@ -98,13 +100,14 @@ const lastLines = computed(() =>
 );
 const reasonText = computed(() => {
   if (!reason.value) return null;
-  return reason.value.code === "other" ? reason.value.detail : t(`reason.${reason.value.code}`);
+  const { code } = reason.value;
+  return code === "other" ? errorText(reason.value.detail) : t(`reason.${code}`);
 });
 </script>
 
 <template>
   <article class="flex min-h-full flex-col gap-5">
-    <header class="grid gap-3">
+    <header class="grid grid-cols-[minmax(0,1fr)] gap-3">
       <div class="flex flex-wrap items-start justify-between gap-3">
         <div class="flex min-w-0 items-center gap-4">
           <button
@@ -133,7 +136,7 @@ const reasonText = computed(() => {
             </span>
           </button>
           <div class="min-w-0">
-            <h2 class="text-2xl font-semibold break-words">{{ server.name }}</h2>
+            <h2 class="text-2xl font-semibold wrap-anywhere">{{ server.name }}</h2>
             <p class="text-muted">
               <ServerStatus role="status" class="font-medium text-text" :status="state" />
               <template v-if="port"> · {{ t("port", { port }) }}</template>
@@ -145,6 +148,8 @@ const reasonText = computed(() => {
         </div>
         <ServerControls
           v-if="state"
+          :key="server.path"
+          :name="server.name"
           :state="state"
           :names="onlineNames"
           :busy="busy || waitingFor !== null"
@@ -156,14 +161,21 @@ const reasonText = computed(() => {
       </div>
       <div class="busy-track" :class="{ 'is-busy': isChanging }" aria-hidden="true" />
       <p v-if="waitingFor" role="status" class="flex flex-wrap items-center gap-3 text-muted">
-        {{
-          waitingFor === server.name ? t("restarting") : t("waitingFor", { name: waitingFor })
-        }}
+        <span class="min-w-0 wrap-anywhere">
+          {{ waitingFor === server.name ? t("restarting") : t("waitingFor", { name: waitingFor }) }}
+        </span>
         <button type="button" class="btn" @click="emit('cancel')">{{ t("cancel") }}</button>
       </p>
-      <p v-if="failure" role="alert" class="break-words text-warn select-text">
-        {{ t("actionFailed") }}: {{ failure }}
-      </p>
+      <div
+        v-if="failure"
+        role="alert"
+        class="flex flex-wrap items-start justify-between gap-3 text-warn"
+      >
+        <p class="min-w-0 flex-1 wrap-anywhere select-text">{{ t("actionFailed") }}: {{ failure }}</p>
+        <button type="button" class="btn text-text" @click="emit('forgetFailure')">
+          {{ t("work.dismiss") }}
+        </button>
+      </div>
       <p v-if="state?.error" role="alert" class="text-warn">{{ t("dockerError") }}</p>
       <p v-if="reasonText" class="break-words text-muted select-text">{{ reasonText }}</p>
       <pre
