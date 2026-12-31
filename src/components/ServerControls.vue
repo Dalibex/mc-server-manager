@@ -3,6 +3,7 @@ import { computed, shallowRef, watchEffect } from "vue";
 import { useI18n } from "vue-i18n";
 import { looksClosed, type ServerState } from "../api";
 import AppDialog from "./AppDialog.vue";
+import TurnArrow from "./TurnArrow.vue";
 
 const { state, busy } = defineProps<{
   state: ServerState;
@@ -92,16 +93,7 @@ function run(action: Action) {
       :disabled="busy || state.work !== null"
       @click="asked = 'restart'"
     >
-      <svg viewBox="0 0 16 16" class="size-6" aria-hidden="true">
-        <path
-          d="M13.500 8a5.500 5.500 0 1 1-1.700-4M12.200 1.300v3h-3"
-          fill="none"
-          stroke="currentColor"
-          stroke-width="1.700"
-          stroke-linecap="round"
-          stroke-linejoin="round"
-        />
-      </svg>
+      <svg viewBox="0 0 24 24" class="size-6" aria-hidden="true"><TurnArrow /></svg>
     </button>
     <button v-if="canKill" type="button" class="btn text-danger" @click="asked = 'kill'">
       {{ t("kill.action") }}
