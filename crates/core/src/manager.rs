@@ -1018,6 +1018,33 @@ impl Manager {
         known.needs_app()
     }
 
+    /// The computer shuts down. The servers of the app save and close, and the other ones that the
+    /// app can talk to only save, because Docker opens its containers again later. The threads end
+    /// when each world is on the disk.
+    pub fn prepare_shutdown(&self) -> Vec<JoinHandle<()>> {
+        let servers = {
+            let mut known = lock(&self.servers);
+            known.notice_ends();
+            known.stop_children();
+            let mut servers = known.list.clone();
+            servers.retain(|server| !known.children.contains_key(&server.path));
+            servers
+        };
+        let talks = servers.iter().filter_map(|server| self.talk(server));
+        talks
+            .map(|talk| thread::spawn(move || drop(talk.save())))
+            .collect()
+    }
+
+    /// Whether a server of the app is still open, or a backup or a restore goes on.
+    pub fn is_ending(&self) -> bool {
+        let mut known = lock(&self.servers);
+        known.notice_ends();
+        // The ones with a backup in progress stop after it
+        known.stop_children();
+        !known.children.is_empty() || !known.work.is_empty()
+    }
+
     /// Asks all the servers of the app to save and close, because the app closes too.
     pub fn close_children(&self) {
         let mut known = lock(&self.servers);
@@ -2301,6 +2328,52 @@ mod tests {
         let lines = manager.console(server, 0, 0).unwrap().lines;
         let position = |text: &str| lines.iter().position(|line| line == text);
         assert!(position("> save-on").unwrap() < position("> stop").unwrap());
+    }
+
+    #[test]
+    fn a_shutdown_waits_for_the_backup_and_the_server_of_the_app() {
+        let world = World::new();
+        let server = &world.servers[0];
+        write_world(server, "world");
+        let manager = Manager::default();
+        assert!(!manager.is_ending());
+        world.spawn(&manager, world.port);
+        let _answers = Answers::on(&world.listener);
+        until(|| world.first(&manager).status == Status::Running);
+        manager.back_up(server, false).unwrap();
+        assert!(manager.prepare_shutdown().is_empty(), "no other server");
+        assert!(manager.is_ending());
+        until(|| !manager.is_ending());
+        assert_eq!(manager.backups(server).unwrap().len(), 1);
+        let lines = manager.console(server, 0, 0).unwrap().lines;
+        assert!(lines.contains(&"> stop".to_owned()));
+        // If the user cancels the shutdown, the app goes on
+        assert_eq!(manager.back_up(server, false), Ok(()));
+        until(|| world.first(&manager).result.is_some());
+    }
+
+    #[test]
+    fn a_shutdown_saves_a_container_but_does_not_stop_it() {
+        let root = tempfile::tempdir().unwrap();
+        let folder = root.path().join("mc");
+        fs::create_dir(&folder).unwrap();
+        let compose = "services: { mc: { image: itzg/minecraft-server, container_name: mc } }";
+        fs::write(folder.join("compose.yaml"), compose).unwrap();
+        let servers = scan(root.path()).unwrap();
+        let docker = FakeDocker::new(&folder);
+        docker.answer("running\tUp 1 minute (healthy)");
+        let manager = Manager {
+            docker: Docker::at(&docker.program()),
+            ..Default::default()
+        };
+        assert_eq!(manager.check(&servers)[0].status, Status::Running);
+        let saving = manager.prepare_shutdown();
+        assert_eq!(saving.len(), 1);
+        saving.into_iter().for_each(|one| one.join().unwrap());
+        assert!(!manager.is_ending());
+        let calls = docker.calls().replace('"', "");
+        assert!(calls.contains("exec mc rcon-cli save-all flush"));
+        assert!(!calls.contains("stop"));
     }
 
     #[test]

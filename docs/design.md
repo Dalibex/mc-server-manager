@@ -73,7 +73,13 @@ Without Docker:
 - **A stop waits for the server to save.** After three minutes, the app offers to end the process, and asks first.
 - **A server from outside the app** can only be stopped through RCON.
 
-The servers are children of the app. When the user closes the window, the app asks what to do with the ones that it started: stop them, or leave them open. In the second case only the window closes, and an icon stays next to the clock until the servers close. With an option of the app, closing the window always leaves the icon, also without servers, and the app does not ask. If the app fails, the servers continue, but the app can no longer write in their console.
+The servers are children of the app. No way to close the app may end one without a save:
+
+- **Closing the window leaves the app in the hidden icons**, also without servers. This is on by default, and the first time the app says where it goes.
+- **With that option off, the app asks** what to do with the servers that it started: stop them, or leave them open. In the second case the icon stays until they close. If the user closes the window again, the app saves, stops them and closes.
+- **If the page has failed, it cannot ask.** After three seconds without a sign of it, the app goes to the hidden icons and the servers stay open.
+- **Windows waits for the worlds** when it shuts down or the user signs out. The app stops its servers, and asks the other ones to save, because Docker opens its containers again later. Windows only gives time to an app with a visible window, so a window of one pixel waits out of the screen. On Linux, the system asks Java to end, and the game saves.
+- **If the app fails, the servers continue**, but the app can no longer write in their console.
 
 With Docker, the app runs `docker compose up --detach` and `docker compose stop` in the folder of the server. Before a stop it saves the world with `rcon-cli`, because the image waits only `STOP_DURATION` for the server, 60 seconds by default. The app gives Docker one hour, so Docker does not end the process on its own. These servers continue without the app, so the app does not ask about them when its window closes.
 
@@ -126,7 +132,7 @@ The log hides the two lines that the game writes for each RCON connection from t
 - **With Docker closed, a backup is possible and a restore is not.** The container can start by itself when Docker opens. The app looks again after the copy, and discards the backup if Docker is open or a file of the world has changed. A restore replaces the world, so there a container that starts would do more harm.
 - **What is inside.** The three dimensions of the world, `config`, `defaultconfigs`, `datapacks`, `server.properties` and the lists of players. A restore replaces only the world.
 - **A restore first saves the current world** in another backup. It extracts the new world next to the old one and then moves the folders, so a failure or a power cut does not leave a server without a world.
-- **Automatic backups count minutes with players.** They need the app, with its window or next to the clock. The app deletes only its own automatic backups.
+- **Automatic backups count minutes with players.** They need the app, with its window or in the hidden icons. The app deletes only its own automatic backups.
 - **A failed backup is visible** in the window until the user reads it.
 - **A volume of Docker is out of reach.** The app needs a folder of the computer in `/data`.
 

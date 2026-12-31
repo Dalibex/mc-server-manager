@@ -6,6 +6,8 @@ use serde::{Deserialize, Serialize};
 #[serde(default, rename_all = "camelCase")]
 pub struct Settings {
     pub servers_folder: Option<PathBuf>,
+    /// The app has said where it goes when its window closes.
+    pub knows_tray: bool,
     #[serde(flatten)]
     pub preferences: Preferences,
 }
@@ -18,7 +20,7 @@ pub struct Preferences {
     pub show_skins: bool,
     pub theme: Theme,
     pub language: Language,
-    /// The app goes on next to the clock after the window closes, also without servers.
+    /// The app goes on in the hidden icons after the window closes, also without servers.
     pub stay_in_tray: bool,
 }
 
@@ -47,7 +49,7 @@ impl Default for Preferences {
             show_skins: true,
             theme: Theme::default(),
             language: Language::default(),
-            stay_in_tray: false,
+            stay_in_tray: true,
         }
     }
 }
@@ -68,11 +70,12 @@ mod tests {
 
         let settings = Settings {
             servers_folder: Some("servers".into()),
+            knows_tray: true,
             preferences: Preferences {
                 show_skins: false,
                 theme: Theme::Light,
                 language: Language::En,
-                stay_in_tray: true,
+                stay_in_tray: false,
             },
         };
         save(&file, &settings).unwrap();
@@ -94,10 +97,11 @@ mod tests {
     fn the_interface_can_read_the_settings() {
         let shape = serde_json::json!({
             "serversFolder": null,
+            "knowsTray": false,
             "showSkins": true,
             "theme": "system",
             "language": "system",
-            "stayInTray": false
+            "stayInTray": true
         });
         assert_eq!(serde_json::to_value(Settings::default()).unwrap(), shape);
     }

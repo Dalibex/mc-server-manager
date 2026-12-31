@@ -3,13 +3,13 @@
 use std::{
     sync::{
         Mutex, PoisonError,
-        atomic::{AtomicBool, Ordering},
+        atomic::{AtomicBool, AtomicUsize, Ordering},
     },
     thread,
     time::Duration,
 };
 
-use serde::Deserialize;
+use serde::{Deserialize, Serialize};
 use tauri::{
     AppHandle, Emitter, Manager, State, WebviewWindowBuilder, Window, Wry,
     menu::{Menu, MenuBuilder},
@@ -24,11 +24,15 @@ const TRAY: &str = "background";
 #[derive(Default)]
 pub struct Background {
     is_active: AtomicBool,
-    /// The user wants the app next to the clock, also without servers.
+    /// The user wants the app in the hidden icons, also without servers.
     stays: AtomicBool,
     /// The icon says that a server of the app is open.
     shows_servers: AtomicBool,
     texts: Mutex<TrayTexts>,
+    /// How many times the user has tried to close the window, and the last one that the page has
+    /// noticed.
+    questions: AtomicUsize,
+    noticed: AtomicUsize,
     /// A double click on the icon asks twice for the window.
     opening: Mutex<()>,
 }
@@ -37,6 +41,27 @@ impl Background {
     pub fn is_active(&self) -> bool {
         self.is_active.load(Ordering::SeqCst)
     }
+
+    fn texts(&self) -> TrayTexts {
+        let texts = self.texts.lock();
+        texts.unwrap_or_else(PoisonError::into_inner).clone()
+    }
+
+    /// Why Windows has to wait.
+    #[cfg(windows)]
+    pub fn shutdown_text(&self) -> String {
+        self.texts().shutdown
+    }
+}
+
+/// What the page asks before the window closes.
+#[derive(Clone, Copy, Serialize)]
+#[serde(rename_all = "camelCase")]
+enum Question {
+    /// The first time, the app says where it goes.
+    Tray,
+    #[serde(untagged)]
+    Servers(NeedsApp),
 }
 
 /// The interface translates them when it opens, so that the app does not need it later.
@@ -48,6 +73,8 @@ pub struct TrayTexts {
     open: String,
     stop_and_quit: String,
     quit: String,
+    #[cfg_attr(not(windows), expect(dead_code, reason = "only Windows waits"))]
+    shutdown: String,
 }
 
 impl Default for TrayTexts {
@@ -57,6 +84,7 @@ impl Default for TrayTexts {
             open: "Open".into(),
             stop_and_quit: "Save and stop".into(),
             quit: "Close the app".into(),
+            shutdown: "Saving the worlds of Minecraft. Wait a moment.".into(),
         }
     }
 }
@@ -74,22 +102,43 @@ pub fn set_tray_texts(background: State<'_, Background>, texts: TrayTexts) {
 pub fn ask_before_closing(window: Window) {
     thread::spawn(move || {
         let app = window.app_handle();
-        let settings = crate::load_settings(app.clone());
-        let stays = settings.is_ok_and(|settings| settings.preferences.stay_in_tray);
+        let settings = crate::load_settings(app.clone()).unwrap_or_default();
+        let stays = settings.preferences.stay_in_tray;
+        if stays && !settings.knows_tray {
+            return ask(&window, Question::Tray);
+        }
         // Without the icon, the user decides as if the setting was off
         if stays && go_to_background(app, true).is_ok() {
             return;
         }
         let servers = window.state::<Servers>();
         if let Some(reason) = servers.needs_app() {
-            let _ = window.emit("ask-before-closing", reason);
-            return;
+            return ask(&window, Question::Servers(reason));
         }
         // Docker can still be saving a world, so the app ends after that
         let _ = window.hide();
         servers.close_children();
         exit_after_the_servers(window.app_handle().clone(), Duration::from_millis(100));
     });
+}
+
+/// Asks in the page. If the page has failed, nobody can answer, and then the app goes to the hidden
+/// icons: the servers stay open, and nothing is lost.
+fn ask(window: &Window, question: Question) {
+    const PATIENCE: Duration = Duration::from_secs(3);
+    let background = window.state::<Background>();
+    let this = background.questions.fetch_add(1, Ordering::SeqCst) + 1;
+    let _ = window.emit("ask-before-closing", question);
+    thread::sleep(PATIENCE);
+    if background.noticed.load(Ordering::SeqCst) < this {
+        let _ = go_to_background(window.app_handle(), false);
+    }
+}
+
+#[tauri::command]
+pub fn closing_question_is_open(background: State<'_, Background>) {
+    let last = background.questions.load(Ordering::SeqCst);
+    background.noticed.store(last, Ordering::SeqCst);
 }
 
 /// Creates the automatic backups, also without a window.
@@ -127,10 +176,14 @@ pub fn stop_and_exit(app: AppHandle, manager: State<'_, Servers>) {
     exit_after_the_servers(app, Duration::from_millis(500));
 }
 
-/// Closes the window and leaves an icon next to the clock while a server is open.
+/// Closes the window and leaves the icon. With `stays`, it goes on also without servers, and the
+/// user has read where to find it.
 #[tauri::command(async)]
-pub fn keep_in_background(app: AppHandle) -> Result<(), String> {
-    go_to_background(&app, false)
+pub fn keep_in_background(app: AppHandle, stays: bool) -> Result<(), String> {
+    if stays {
+        crate::change_settings(&app, |settings| settings.knows_tray = true)?;
+    }
+    go_to_background(&app, stays)
 }
 
 /// `stays` is for an app that goes on also when its servers close.
@@ -189,11 +242,7 @@ fn has_servers(app: &AppHandle) -> bool {
 /// What the icon says, and its menu.
 fn tray_look(app: &AppHandle, has_servers: bool) -> tauri::Result<(String, Menu<Wry>)> {
     let background = app.state::<Background>();
-    let texts = background
-        .texts
-        .lock()
-        .unwrap_or_else(PoisonError::into_inner)
-        .clone();
+    let texts = background.texts();
     let (tooltip, quit) = if has_servers {
         (texts.server_is_on, texts.stop_and_quit)
     } else {
@@ -209,7 +258,7 @@ fn tray_look(app: &AppHandle, has_servers: bool) -> tauri::Result<(String, Menu<
     Ok((tooltip, menu))
 }
 
-/// The last server can close while the app stays next to the clock.
+/// The last server can close while the app stays in the hidden icons.
 fn refresh_tray(app: &AppHandle) {
     let background = app.state::<Background>();
     let Some(tray) = app.tray_by_id(TRAY) else {

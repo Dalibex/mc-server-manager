@@ -1,5 +1,7 @@
 mod background;
 mod settings;
+#[cfg(windows)]
+mod shutdown;
 
 use std::{
     collections::BTreeMap,
@@ -547,6 +549,7 @@ pub fn run() {
             forget_result,
             background::stop_and_exit,
             background::keep_in_background,
+            background::closing_question_is_open,
             background::set_tray_texts
         ])
         .setup(|app| {
@@ -557,6 +560,8 @@ pub fn run() {
             app.manage(Skins::new(folder.join("skins")));
             background::watch_backups(app.handle().clone());
             background::watch_usage(app.handle().clone());
+            #[cfg(windows)]
+            shutdown::watch(app.handle().clone());
             if let Ok(settings) = load_settings(app.handle().clone()) {
                 apply_theme(app.handle(), settings.preferences.theme);
             }
