@@ -52,7 +52,8 @@ test("a message of the user in the log is not an answer", () => {
 
 test("explains why a command has no answer", () => {
   expect(silenceOf("say hello", false)).toBe("toChat");
-  expect(silenceOf("/minecraft:tellraw @a {}", true)).toBe("toChat");
+  expect(silenceOf("/minecraft:tellraw @a {}", false)).toBe("toChat");
+  expect(silenceOf("tell Ana hello", true)).toBe("maybeInLog");
   expect(silenceOf("saying", false)).toBe("unanswered");
   expect(silenceOf("function a:b", false)).toBe("unanswered");
   expect(silenceOf("function a:b", true)).toBe("maybeInLog");

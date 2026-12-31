@@ -18,6 +18,11 @@ const NEXT_PIECE: Duration = Duration::from_secs(1);
 /// The interface explains it. The command can have run, so nobody should repeat it blindly.
 const NO_ANSWER: &str = "code:noAnswer";
 
+/// Whether the command has not reached the server, because the app could not even log in.
+pub fn never_arrived(error: &io::Error) -> bool {
+    error.to_string() != NO_ANSWER
+}
+
 /// The remote console of a server. It has no `Debug`, so that the password cannot reach a log.
 #[derive(Clone)]
 pub struct Rcon {
@@ -30,7 +35,10 @@ impl Rcon {
     pub fn of(server: &Server) -> Option<Self> {
         let text = properties::read(&server.path);
         let password = properties::get(&text, "rcon.password").filter(|text| !text.is_empty())?;
-        if properties::get(&text, "enable-rcon") != Some("true") {
+        // As the game does, which accepts `TRUE`
+        let is_on = properties::get(&text, "enable-rcon")
+            .is_some_and(|value| value.eq_ignore_ascii_case("true"));
+        if !is_on {
             return None;
         }
         let port = properties::get(&text, "rcon.port")

@@ -2,6 +2,7 @@
 import { computed, onScopeDispose, shallowRef } from "vue";
 import { useI18n } from "vue-i18n";
 import PanelButton from "./PanelButton.vue";
+import TurnArrow from "./TurnArrow.vue";
 
 /** The search takes a moment so short that the button has to show that it happened. */
 const { action, disabled, isCollapsed } = defineProps<{
@@ -53,14 +54,8 @@ async function press() {
       stroke-linejoin="round"
     />
     <g v-else class="origin-center" :class="{ turning: state === 'busy' }">
-      <path
-        d="M13.500 8a5.500 5.500 0 1 1-1.700-4M12.200 1.300v3h-3"
-        fill="none"
-        stroke="currentColor"
-        stroke-width="1.700"
-        stroke-linecap="round"
-        stroke-linejoin="round"
-      />
+      <!-- The drawings of the panel have 16 units -->
+      <TurnArrow transform="scale(0.6667)" />
     </g>
   </PanelButton>
   <!-- A text inside a button is not read when it changes -->

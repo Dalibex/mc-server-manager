@@ -61,6 +61,9 @@ const isSaving = shallowRef(false);
 const isOpening = shallowRef(false);
 const fileInput = useTemplateRef("fileInput");
 
+/** The last choice wins, also if an earlier image takes longer to open. */
+let turn = 0;
+
 /** An image of the user, while they choose the part that they want. */
 const frame = shallowRef<{ image: ImageBitmap; name: string; crop: Crop } | null>(null);
 function setFrame(next: typeof frame.value) {
@@ -68,10 +71,11 @@ function setFrame(next: typeof frame.value) {
   if (frame.value && frame.value.image !== next?.image) frame.value.image.close();
   frame.value = next;
 }
-onBeforeUnmount(() => setFrame(null));
+onBeforeUnmount(() => {
+  turn++;
+  setFrame(null);
+});
 
-/** The last choice wins, also if an earlier image takes longer to open. */
-let turn = 0;
 async function choose(name: string, make: () => Promise<Uint8Array>, pick: Pick | null) {
   if (isSaving.value) return;
   const mine = ++turn;

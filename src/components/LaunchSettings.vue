@@ -4,7 +4,9 @@ import { useI18n } from "vue-i18n";
 import * as api from "../api";
 import { useErrorText } from "../errors";
 import { useGigabytes } from "../gigabytes";
+import { finishedDownloads } from "../javaDownload";
 import { isBroken, type JavaSetup } from "../javaOptions";
+import { changeLaunchSettings, readLaunchOptions, saveFailure } from "../launchSettings";
 import JavaDownload from "./JavaDownload.vue";
 import JavaOptions from "./JavaOptions.vue";
 import MemoryField from "./MemoryField.vue";
@@ -18,7 +20,13 @@ const id = useId();
 const STEP = 512;
 
 const options = shallowRef<api.LaunchOptions | null>(null);
-const error = shallowRef<string | null>(null);
+/** The page also reads by itself, and that does not delete the error of what the user did. */
+const saveError = computed(() => {
+  const failure = saveFailure(server, "start");
+  return failure === undefined ? null : errorText(failure);
+});
+const readError = shallowRef<string | null>(null);
+const error = computed(() => saveError.value ?? readError.value);
 
 const memorySource = computed(() => {
   if (!options.value) return "";
@@ -35,11 +43,12 @@ const automaticJava = computed(() => {
   const version = options.value?.recommendedJava?.version;
   return version ? t("launch.automaticVersion", { version }) : t("launch.automatic");
 });
-const javaSetup = computed<JavaSetup>(() => ({
-  args: options.value?.settings.extraArgs ?? "",
-  fileArgs: options.value?.fileArgs ?? "",
-  java: options.value?.java?.major ?? null,
-}));
+const setupOf = (all: api.LaunchOptions | null): JavaSetup => ({
+  args: all?.settings.extraArgs ?? "",
+  fileArgs: all?.fileArgs ?? "",
+  java: all?.java?.major ?? null,
+});
+const javaSetup = computed(() => setupOf(options.value));
 
 /** Another Java can refuse the options that are on. The section opens, because it says why. */
 const isAdvancedOpen = shallowRef(false);
@@ -56,25 +65,23 @@ function javaText({ major, version }: api.Java) {
   return `Java ${version}`;
 }
 
-async function run(action: () => Promise<api.LaunchOptions>) {
-  error.value = null;
+async function load() {
   try {
-    options.value = await action();
+    options.value = await readLaunchOptions(server);
+    readError.value = null;
   } catch (reason) {
-    error.value = errorText(reason);
+    readError.value = errorText(reason);
   }
 }
 
-/** Each save sends all the settings, so it waits for the one before and starts from its result. */
-let saving = Promise.resolve();
-function save(changes: Partial<api.LaunchSettings>) {
-  saving = saving.then(() =>
-    run(() => {
-      const { settings } = options.value ?? {};
-      if (!settings) throw new Error("the settings were not read");
-      return api.saveLaunchSettings(server, { ...settings, ...changes });
-    }),
-  );
+/** Returns whether it went well. */
+async function save(change: (newest: api.LaunchOptions) => Partial<api.LaunchSettings>) {
+  try {
+    options.value = await changeLaunchSettings(server, change);
+  } catch {
+    return false;
+  }
+  return true;
 }
 
 function noticeToggle(event: Event) {
@@ -83,11 +90,18 @@ function noticeToggle(event: Event) {
   }
 }
 
-const valueOf = (event: Event) =>
-  (event.target as HTMLInputElement | HTMLSelectElement).value;
+async function chooseJava(event: Event) {
+  const list = event.target;
+  if (!(list instanceof HTMLSelectElement)) return;
+  const java = Number(list.value) || null;
+  if (await save(() => ({ java }))) return;
+  // The list must not say something that the app does not have
+  list.value = String(options.value?.settings.java ?? "");
+}
 
-const load = () => run(() => api.launchOptions(server));
 onMounted(load);
+// A download can end after its dialog has closed
+watch(finishedDownloads, load);
 </script>
 
 <template>
@@ -106,13 +120,13 @@ onMounted(load);
           :max="options.totalMb"
           :step="STEP"
           :source="memorySource"
-          @change="save({ memoryMb: $event })"
+          :save="(memoryMb) => save(() => ({ memoryMb }))"
         />
         <button
           v-if="options.settings.memoryMb !== null"
           type="button"
           class="justify-self-start rounded text-sm text-muted underline hover:text-text"
-          @click="save({ memoryMb: null })"
+          @click="save(() => ({ memoryMb: null }))"
         >
           {{ t("launch.resetMemory", { memory: gigabytes(options.defaultMemory.mb) }) }}
         </button>
@@ -124,7 +138,7 @@ onMounted(load);
           :id="`${id}-java`"
           class="field"
           :value="options.settings.java ?? ''"
-          @change="save({ java: Number(valueOf($event)) || null })"
+          @change="chooseJava"
         >
           <option value="">{{ automaticJava }}</option>
           <option v-for="java in options.installed" :key="java.major" :value="java.major">
@@ -134,14 +148,18 @@ onMounted(load);
         <p v-if="options.neededJava" class="text-sm" :class="isJavaEnough ? 'text-muted' : 'text-warn'">
           {{ t("launch.neededJava", { version: options.neededJava }) }}
         </p>
-        <JavaDownload v-if="!options.java" :needed="options.neededJava" @installed="load" />
+        <JavaDownload v-if="!options.java" :needed="options.neededJava" />
       </div>
 
       <details :open="isAdvancedOpen" @toggle="noticeToggle">
         <summary class="cursor-pointer text-sm text-muted hover:text-text">
           {{ t("launch.advanced") }}
         </summary>
-        <JavaOptions class="mt-3" :setup="javaSetup" @change="save({ extraArgs: $event })" />
+        <JavaOptions
+          class="mt-3"
+          :setup="javaSetup"
+          @change="(change) => save((newest) => ({ extraArgs: change(setupOf(newest)) }))"
+        />
       </details>
     </template>
   </section>

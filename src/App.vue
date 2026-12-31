@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, onMounted, ref, watch, watchEffect } from "vue";
+import { computed, onMounted, onUnmounted, ref, watch, watchEffect } from "vue";
 import { useI18n } from "vue-i18n";
 import * as api from "./api";
 import { useErrorText } from "./errors";
@@ -12,6 +12,9 @@ import PanelButton from "./components/PanelButton.vue";
 import RefreshButton from "./components/RefreshButton.vue";
 import StartDialog from "./components/StartDialog.vue";
 import { loadIcons } from "./serverIcons";
+import { hasDrafts } from "./useGameOptions";
+import { useKeptPage } from "./useKeptPage";
+import { useSelection } from "./useSelection";
 import { useStart } from "./useStart";
 import { useStates } from "./useStates";
 
@@ -25,17 +28,18 @@ const isWaiting = ref(false);
 watch(servers, loadIcons);
 const { states, refreshStates } = useStates(servers, isWaiting);
 const starting = useStart({ servers, states, refresh: refreshStates });
-const { blocked, busy, waiting, failure } = starting;
+const { blocked, busy, waiting, failures } = starting;
 watchEffect(() => (isWaiting.value = waiting.value.size > 0));
-const selectedPath = ref<string | null>(null);
+// The window can close while the page has something that is not in the core
+useKeptPage({
+  isWorking: () => isWaiting.value || busy.value,
+  hasDrafts: () => hasDrafts.value,
+  hasProblem: () => failures.value.size > 0 || blocked.value !== null,
+  problemCount: () => starting.problemCount.value,
+});
+const { selected, select } = useSelection(servers);
 const loading = ref(true);
 const error = ref<string | null>(null);
-
-const selected = computed(
-  () =>
-    servers.value.find((server) => server.path === selectedPath.value) ??
-    servers.value[0],
-);
 
 async function dismiss(server: api.Server) {
   await api.forgetResult(server);
@@ -46,6 +50,8 @@ async function dismiss(server: api.Server) {
 const hasOwnServers = computed(() =>
   [...states.value.values()].some((state) => state.control === "console"),
 );
+/** Until its first state arrives, a server can also be one of them. */
+const isChecking = computed(() => servers.value.some(({ path }) => !states.value.has(path)));
 
 /** The server that must close before the chosen one starts. */
 const waitingFor = computed(() => {
@@ -56,13 +62,13 @@ const waitingFor = computed(() => {
 const nameOf = (path: string) =>
   servers.value.find((server) => server.path === path)?.name ?? path;
 
-async function run(action: () => Promise<void>) {
+async function run(action: () => Promise<void>, failed: "error" | "settingsError" = "error") {
   loading.value = true;
   error.value = null;
   try {
     await action();
   } catch (reason) {
-    error.value = errorText(reason);
+    error.value = `${t(failed)}: ${errorText(reason)}`;
   } finally {
     loading.value = false;
   }
@@ -86,20 +92,31 @@ const chooseFolder = () =>
     folder.value = chosen.folder;
   });
 
-onMounted(() =>
-  run(async () => {
+/** The user tried it from the hidden icon, and the app has a question about it. */
+async function startWanted() {
+  if (!servers.value.length) return;
+  const wanted = await api.takeWantedStart().catch(() => null);
+  const server = servers.value.find(({ path }) => path === wanted);
+  if (!server) return;
+  select(server);
+  void starting.start(server);
+}
+const listening = [
+  api.onStartWanted(() => void startWanted()),
+  api.onPageCheck(() => void api.closingQuestionIsOpen()),
+];
+onUnmounted(async () => (await Promise.all(listening)).forEach((stop) => stop()));
+
+onMounted(async () => {
+  await run(async () => {
     const settings = await api.loadSettings();
     folder.value = settings.serversFolder;
     setPreferences(settings);
-    if (folder.value) servers.value = await api.listServers();
-    // The user tried it from the hidden icon, and the app has a question about it
-    const wanted = await api.takeWantedStart().catch(() => null);
-    const server = servers.value.find(({ path }) => path === wanted);
-    if (!server) return;
-    selectedPath.value = server.path;
-    void starting.start(server);
-  }),
-);
+  }, "settingsError");
+  if (!folder.value) return;
+  await refresh();
+  await startWanted();
+});
 </script>
 
 <template>
@@ -107,8 +124,9 @@ onMounted(() =>
     <SidePanel
       :servers="servers"
       :states="states"
+      :failures="failures"
       :selected="selected"
-      @select="selectedPath = $event.path"
+      @select="select"
     >
       <template #default="{ isCollapsed }">
         <template v-if="folder">
@@ -120,8 +138,9 @@ onMounted(() =>
           <PanelButton
             class="btn"
             :text="t('changeFolder')"
+            :note="hasOwnServers ? t('stopToChangeFolder') : undefined"
             :is-collapsed="isCollapsed"
-            :disabled="loading || hasOwnServers"
+            :disabled="loading || hasOwnServers || isWaiting || isChecking"
             @click="chooseFolder"
           >
             <path
@@ -142,7 +161,7 @@ onMounted(() =>
 
     <main class="min-w-0 flex-1 overflow-y-auto p-6 [scrollbar-gutter:stable]">
       <p v-if="error" role="alert" class="mb-4 rounded-xl border border-warn p-4 text-warn">
-        {{ t("error") }}: {{ error }}
+        {{ error }}
       </p>
       <p v-if="loading && !servers.length" class="text-muted">{{ t("loading") }}</p>
       <ServerDetails
@@ -150,7 +169,7 @@ onMounted(() =>
         :server="selected"
         :state="states.get(selected.path)"
         :busy="busy"
-        :failure="failure?.path === selected.path ? errorText(failure.error) : null"
+        :failure="failures.has(selected.path) ? errorText(failures.get(selected.path)) : null"
         :waiting-for="waitingFor"
         @start="starting.start(selected)"
         @stop="starting.stop(selected)"
@@ -160,6 +179,7 @@ onMounted(() =>
         @changed="refreshStates"
         @rescan="refresh"
         @dismiss="dismiss(selected)"
+        @forget-failure="starting.forgetFailure(selected)"
       />
       <section
         v-else-if="!error || !folder"
@@ -177,6 +197,7 @@ onMounted(() =>
 
     <StartDialog
       v-if="blocked"
+      :key="`${blocked.server.path} ${blocked.problem.kind}`"
       :server="blocked.server"
       :servers="servers"
       :problem="blocked.problem"
@@ -185,6 +206,11 @@ onMounted(() =>
       @accept-eula="starting.acceptEulaAndStart"
       @stop-other="starting.stopOtherAndStart"
     />
-    <LeaveDialog />
+    <LeaveDialog
+      :has-servers="hasOwnServers"
+      :has-drafts="hasDrafts"
+      :is-restarting="isWaiting"
+      @stop="starting.stopAllWaiting"
+    />
   </div>
 </template>

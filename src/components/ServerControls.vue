@@ -1,10 +1,13 @@
 <script setup lang="ts">
-import { computed, shallowRef } from "vue";
+import { computed, onBeforeUpdate, onUpdated, shallowRef, useTemplateRef, watchEffect } from "vue";
 import { useI18n } from "vue-i18n";
 import { looksClosed, type ServerState } from "../api";
 import AppDialog from "./AppDialog.vue";
+import TurnArrow from "./TurnArrow.vue";
 
 const { state, busy } = defineProps<{
+  /** The name of the server. */
+  name: string;
   state: ServerState;
   /** The connected players. */
   names: string;
@@ -29,6 +32,45 @@ const isKnown = computed(() => state.state !== "unknown" || state.port !== null)
 
 const players = computed(() => state.players?.online ?? 0);
 
+/** The server can close, or start a backup, while the user reads the question. */
+const canStillDoIt = computed(() => {
+  if (asked.value === "kill") return canKill.value;
+  const isOpen = asked.value === "stop" ? !isOff.value : state.state === "running";
+  const isFree = state.state !== "stopping" && state.work === null;
+  return isOpen && isFree && state.control !== "none";
+});
+watchEffect(() => {
+  if (asked.value && !canStillDoIt.value) asked.value = null;
+});
+
+/** The buttons stay enabled meanwhile, because a disabled one loses the focus. */
+const isBlocked = computed(() => busy || state.work !== null);
+
+function start() {
+  if (!isBlocked.value) emit("start");
+}
+
+function ask(action: "stop" | "restart") {
+  if (!isBlocked.value && state.state !== "stopping") asked.value = action;
+}
+
+const root = useTemplateRef("root");
+const main = useTemplateRef("main");
+/** The button with the focus can disappear when the state changes, and the one that takes its place
+ * gets the focus. It can come a bit later. */
+let hadFocus = false;
+onBeforeUpdate(() => {
+  hadFocus ||= root.value?.contains(document.activeElement) ?? false;
+});
+onUpdated(() => {
+  const isLost = hadFocus && document.activeElement === document.body;
+  if (isLost && !main.value) return;
+  if (isLost) main.value?.focus({ preventScroll: true });
+  hadFocus = false;
+});
+
+defineExpose({ focus: () => main.value?.focus({ preventScroll: true }) });
+
 function run(action: Action) {
   asked.value = null;
   if (action === "stop") emit("stop");
@@ -38,15 +80,16 @@ function run(action: Action) {
 </script>
 
 <template>
-  <div class="flex flex-wrap items-center gap-2">
+  <div ref="root" class="flex flex-wrap items-center gap-2">
     <button
       v-if="isOff"
+      ref="main"
       type="button"
       class="btn-round btn-brand"
       :aria-label="t('turnOn')"
       :title="t('turnOn')"
-      :disabled="busy || state.work !== null"
-      @click="emit('start')"
+      :aria-disabled="isBlocked"
+      @click="start"
     >
       <!-- One unit is one pixel, so the straight edges stay sharp -->
       <svg viewBox="0 0 24 24" class="size-6" aria-hidden="true">
@@ -61,12 +104,13 @@ function run(action: Action) {
     </p>
     <button
       v-else-if="isKnown || state.control !== 'none'"
+      ref="main"
       type="button"
       class="btn-round text-danger"
       :aria-label="t('turnOff')"
       :title="t('turnOff')"
-      :disabled="busy || state.work !== null || state.state === 'stopping'"
-      @click="asked = 'stop'"
+      :aria-disabled="isBlocked || state.state === 'stopping'"
+      @click="ask('stop')"
     >
       <svg viewBox="0 0 24 24" class="size-6" aria-hidden="true">
         <rect x="5" y="5" width="14" height="14" rx="2" fill="currentColor" />
@@ -78,25 +122,16 @@ function run(action: Action) {
       class="btn-round"
       :aria-label="t('restart')"
       :title="t('restart')"
-      :disabled="busy || state.work !== null"
-      @click="asked = 'restart'"
+      :aria-disabled="isBlocked"
+      @click="ask('restart')"
     >
-      <svg viewBox="0 0 16 16" class="size-6" aria-hidden="true">
-        <path
-          d="M13.500 8a5.500 5.500 0 1 1-1.700-4M12.200 1.300v3h-3"
-          fill="none"
-          stroke="currentColor"
-          stroke-width="1.700"
-          stroke-linecap="round"
-          stroke-linejoin="round"
-        />
-      </svg>
+      <svg viewBox="0 0 24 24" class="size-6" aria-hidden="true"><TurnArrow /></svg>
     </button>
     <button v-if="canKill" type="button" class="btn text-danger" @click="asked = 'kill'">
       {{ t("kill.action") }}
     </button>
 
-    <AppDialog v-if="asked === 'kill'" :title="t('kill.title')" @close="asked = null">
+    <AppDialog v-if="asked === 'kill'" :title="t('kill.title', { name })" @close="asked = null">
       <p>{{ t("kill.text") }}</p>
       <template #actions>
         <button type="button" class="btn text-danger" @click="run('kill')">
@@ -107,12 +142,12 @@ function run(action: Action) {
         </button>
       </template>
     </AppDialog>
-    <AppDialog v-else-if="asked" :title="t(`confirm.${asked}`)" @close="asked = null">
+    <AppDialog v-else-if="asked" :title="t(`confirm.${asked}`, { name })" @close="asked = null">
       <p>{{ t(`confirm.${asked}Text`) }}</p>
       <template v-if="players">
         <p class="font-medium text-warn">{{ t("playersInside", players) }}</p>
         <p v-if="names" class="break-words">{{ names }}</p>
-        <p>{{ t("playersInsideText") }}</p>
+        <p>{{ t("playersInsideText", players) }}</p>
       </template>
       <template #actions>
         <button type="button" class="btn" autofocus @click="asked = null">{{ t("cancel") }}</button>

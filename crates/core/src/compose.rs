@@ -1,4 +1,9 @@
-use yaml_rust2::{Yaml, YamlLoader};
+use std::collections::HashMap;
+
+use yaml_rust2::{
+    Yaml, YamlLoader,
+    parser::{Event, Parser},
+};
 
 /// What a Compose file says about its Minecraft server.
 #[derive(Debug, Default, PartialEq)]
@@ -13,10 +18,17 @@ pub struct MinecraftService {
 }
 
 const SERVER_PORT: &str = "25565";
+const TOO_COMPLEX: &str = "the file has too many values or levels";
+/// A real file has some kilobytes.
+pub const LARGEST: u64 = 1 << 20;
+const MOST_LEVELS: usize = 64;
+/// The memory for all the values, with a copy of one for each alias.
+const LARGEST_IN_MEMORY: usize = 16 << 20;
 
 /// Finds the service that uses the `itzg/minecraft-server` image.
 /// `Ok(None)` means that the file is valid but has no Minecraft server.
 pub fn minecraft_service(text: &str) -> Result<Option<MinecraftService>, String> {
+    check_size(text)?;
     let documents = YamlLoader::load_from_str(text).map_err(|error| error.to_string())?;
     let Some(services) = documents.first().and_then(|doc| doc["services"].as_hash()) else {
         return Ok(None);
@@ -36,6 +48,68 @@ pub fn minecraft_service(text: &str) -> Result<Option<MinecraftService>, String>
             port: host_port(service),
             data: data_folder(service),
         }))
+}
+
+/// The loader calls itself for each level, and copies the value of each alias. Without this check, a
+/// file of some bytes from a stranger can use all the stack or all the memory.
+fn check_size(text: &str) -> Result<(), String> {
+    /// What the loader will make of a value: its memory, and how many levels it has.
+    #[derive(Clone, Copy)]
+    struct Size {
+        bytes: usize,
+        levels: usize,
+    }
+    const EMPTY: Size = Size {
+        bytes: size_of::<Yaml>(),
+        levels: 0,
+    };
+    let mut parser = Parser::new_from_str(text);
+    let mut names: HashMap<usize, Size> = HashMap::new();
+    // The lists and maps that have not ended, with the number of their names
+    let mut open: Vec<(usize, Size)> = Vec::new();
+    let mut total = 0;
+    loop {
+        let (event, _) = parser.next_token().map_err(|error| error.to_string())?;
+        // The number of a value without a name is 0
+        let (name, size) = match event {
+            Event::StreamEnd => return Ok(()),
+            Event::SequenceStart(name, _) | Event::MappingStart(name, _) => {
+                open.push((name, Size { levels: 1, ..EMPTY }));
+                total += EMPTY.bytes;
+                if open.len() > MOST_LEVELS {
+                    return Err(TOO_COMPLEX.to_owned());
+                }
+                continue;
+            }
+            Event::SequenceEnd | Event::MappingEnd => match open.pop() {
+                Some(ended) => ended,
+                None => continue,
+            },
+            Event::Scalar(value, _, name, _) => {
+                let bytes = EMPTY.bytes + value.len();
+                total += bytes;
+                (name, Size { bytes, ..EMPTY })
+            }
+            Event::Alias(name) => {
+                let size = names.get(&name).copied().unwrap_or(EMPTY);
+                total += size.bytes;
+                (0, size)
+            }
+            _ => continue,
+        };
+        if name > 0 {
+            // The loader keeps a copy for the aliases, also if there are none
+            total += size.bytes;
+            names.insert(name, size);
+        }
+        if total > LARGEST_IN_MEMORY || open.len() + size.levels > MOST_LEVELS {
+            return Err(TOO_COMPLEX.to_owned());
+        }
+        if let Some((_, parent)) = open.last_mut() {
+            parent.bytes += size.bytes;
+            parent.levels = parent.levels.max(size.levels + 1);
+        }
+    }
 }
 
 /// Compose accepts the environment as a map or as a list of `KEY=value`.
@@ -61,8 +135,14 @@ fn scalar(value: &Yaml) -> Option<String> {
 /// Reads the folder of this computer that the container sees as `/data`. A volume of Docker has
 /// a name and not a path, and then the app cannot reach the world.
 fn data_folder(service: &Yaml) -> Option<String> {
+    // Windows would connect to the computer that the path names
+    let is_remote = |text: &str| {
+        let mut start = text.chars().take(2);
+        text.len() > 1 && start.all(|letter| matches!(letter, '/' | '\\'))
+    };
     let is_path = |text: &str| {
-        !text.contains('$') && (text.starts_with(['.', '/']) || text.get(1..2) == Some(":"))
+        let is_local = text.starts_with(['.', '/']) || text.get(1..2) == Some(":");
+        is_local && !is_remote(text) && !text.contains('$')
     };
     service["volumes"].as_vec()?.iter().find_map(|volume| {
         let folder = match volume.as_str() {
@@ -154,6 +234,58 @@ services:
         for unreachable in ["['world:/data']", "['${DATA}:/data']", "['./data:/backup']"] {
             assert_eq!(folder(unreachable), None, "{unreachable}");
         }
+    }
+
+    #[test]
+    fn keeps_the_aliases_of_a_normal_file() {
+        let text = "x-common: &common { TYPE: PAPER }\nservices:\n  mc:\n    image: itzg/minecraft-server\n    environment: *common\n";
+        let service = minecraft_service(text).unwrap().unwrap();
+        assert_eq!(service.kind.as_deref(), Some("PAPER"));
+    }
+
+    #[test]
+    fn refuses_aliases_that_would_fill_the_memory() {
+        let nine = |item: &str| [item; 9].join(",");
+        let mut many = format!("a0: &a0 [{}]\n", nine("x"));
+        for line in 1..6 {
+            let items = nine(&format!("*a{}", line - 1));
+            many += &format!("a{line}: &a{line} [{items}]\n");
+        }
+        assert!(many.len() < 300);
+        let long = format!("[&a {}, {}]", "x".repeat(100_000), ["*a"; 1000].join(","));
+        // The loader also copies a value that has a name, before anybody uses it
+        let named = format!("{}[{}]", "- &a ".repeat(60), ["x"; 20_000].join(","));
+        for text in [many, long, named] {
+            assert!(minecraft_service(&text).is_err(), "{}", &text[..40]);
+        }
+    }
+
+    #[test]
+    fn refuses_levels_that_would_fill_the_stack() {
+        let nested = |levels: usize| format!("{}{}", "[".repeat(levels), "]".repeat(levels));
+        assert_eq!(minecraft_service(&nested(64)), Ok(None));
+        assert!(minecraft_service(&nested(65)).is_err());
+        // Each line has few levels, but it is inside the next one
+        let mut lines = format!("- &a0 {}\n", nested(40));
+        for line in 1..4 {
+            let inside = format!("{}*a{} {}", "[".repeat(40), line - 1, "]".repeat(40));
+            lines += &format!("- &a{line} {inside}\n");
+        }
+        assert!(minecraft_service(&lines).is_err());
+    }
+
+    #[test]
+    fn never_reaches_another_computer() {
+        for source in ["//evil/share", r"\\\\evil\\share", r"/\\evil/share"] {
+            let text = format!(
+                r#"services: {{ mc: {{ image: itzg/minecraft-server, volumes: [{{ source: "{source}", target: /data }}] }} }}"#
+            );
+            let service = minecraft_service(&text).unwrap().unwrap();
+            assert_eq!(service.data, None, "{source}");
+        }
+        let short =
+            "services: { mc: { image: itzg/minecraft-server, volumes: ['//evil/share:/data'] } }";
+        assert_eq!(minecraft_service(short).unwrap().unwrap().data, None);
     }
 
     #[test]

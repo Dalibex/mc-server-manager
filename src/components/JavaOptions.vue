@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, useId } from "vue";
+import { computed, shallowRef, useId, watch } from "vue";
 import { useI18n } from "vue-i18n";
 import {
   addOption,
@@ -12,7 +12,8 @@ import {
 } from "../javaOptions";
 
 const { setup } = defineProps<{ setup: JavaSetup }>();
-const emit = defineEmits<{ change: [args: string] }>();
+/** The change is for the newest text, because another one can be on its way to the disk. */
+const emit = defineEmits<{ change: [change: (newest: JavaSetup) => string] }>();
 const { t } = useI18n();
 const id = useId();
 
@@ -26,8 +27,20 @@ const options = computed(() =>
 
 const repeated = computed(() => repeatedCollectors(setup).join(", "));
 
-function write(event: Event) {
-  if (event.target instanceof HTMLInputElement) emit("change", event.target.value.trim());
+const text = shallowRef(setup.args);
+/** What the user is writing must not change because an earlier save ends. */
+let isWriting = false;
+watch(
+  () => setup.args,
+  (args) => {
+    if (!isWriting) text.value = args;
+  },
+);
+
+function write() {
+  isWriting = false;
+  const args = text.value.trim();
+  emit("change", () => args);
 }
 </script>
 
@@ -37,13 +50,14 @@ function write(event: Event) {
       <label :for="`${id}-args`" class="text-sm text-muted">{{ t("launch.extraArgs") }}</label>
       <input
         :id="`${id}-args`"
+        v-model="text"
         type="text"
         class="field font-mono text-sm"
         spellcheck="false"
         autocomplete="off"
         placeholder="-XX:+UseZGC"
-        :value="setup.args"
         :aria-describedby="`${id}-help`"
+        @input="isWriting = true"
         @change="write"
       />
       <p :id="`${id}-help`" class="text-sm text-muted">{{ t("javaOptions.help") }}</p>
@@ -76,7 +90,7 @@ function write(event: Event) {
             type="button"
             class="btn shrink-0 text-sm"
             :aria-describedby="`${id}-${option.id}`"
-            @click="emit('change', addOption(option, setup))"
+            @click="emit('change', (newest) => addOption(option, newest))"
           >
             {{ t("javaOptions.add") }}
           </button>
@@ -85,7 +99,7 @@ function write(event: Event) {
             type="button"
             class="btn shrink-0 text-sm"
             :aria-describedby="`${id}-${option.id}`"
-            @click="emit('change', removeOption(option, setup.args))"
+            @click="emit('change', (newest) => removeOption(option, newest.args))"
           >
             {{ t("javaOptions.remove") }}
           </button>
@@ -94,7 +108,7 @@ function write(event: Event) {
             type="button"
             class="btn shrink-0 text-sm"
             :aria-describedby="`${id}-${option.id}`"
-            @click="emit('change', repairOption(option, setup))"
+            @click="emit('change', (newest) => repairOption(option, newest))"
           >
             {{ t("javaOptions.repair") }}
           </button>

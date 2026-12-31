@@ -87,3 +87,39 @@ test("reads the file again when the user comes back from the editor", async () =
   for (const listener of listeners) listener();
   await vi.waitFor(() => expect(options.changeCount.value).toBe(0));
 });
+
+/** The user comes back to the window, and the page reads the file again. */
+async function comeBack() {
+  for (const listener of listeners) listener();
+  await new Promise((resolve) => setTimeout(resolve));
+}
+
+test("a reading does not delete the error of a save", async () => {
+  const options = await open("five");
+  options.change("motd", "Bye");
+  vi.mocked(api.changeGameOptions).mockRejectedValueOnce("code:denied");
+  await options.save();
+  expect(options.error.value).toBe("errors.denied");
+  await comeBack();
+  expect(options.error.value).toBe("errors.denied");
+  await options.save();
+  expect(options.error.value).toBeNull();
+});
+
+test("a good reading deletes the error of another reading", async () => {
+  const options = await open("six");
+  vi.mocked(api.gameOptions).mockRejectedValueOnce("code:notFound");
+  await comeBack();
+  expect(options.error.value).toBe("errors.notFound");
+  await comeBack();
+  expect(options.error.value).toBeNull();
+});
+
+test("a file without options does not delete the changes", async () => {
+  const options = await open("seven");
+  options.change("motd", "Mine");
+  file = {};
+  await comeBack();
+  expect(options.saved.value).toEqual({});
+  expect(options.changes.value).toEqual({ motd: "Mine" });
+});

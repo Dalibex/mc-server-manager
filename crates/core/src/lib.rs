@@ -5,6 +5,7 @@ mod compose;
 mod console;
 mod detect;
 mod docker;
+mod files;
 mod game_items;
 mod history;
 mod icon;
@@ -18,6 +19,7 @@ mod options;
 mod ping;
 mod players;
 mod png;
+mod port;
 mod process;
 mod properties;
 mod rcon;
@@ -41,8 +43,8 @@ pub use launch::{
     launch_options, save_settings,
 };
 pub use manager::{
-    Closing, Control, Manager, NeedsApp, ServerState, StartProblem, StartRequest, WorkKind,
-    WorkResult, WorkState,
+    Closing, Control, Manager, NeedsApp, ServerState, Shutdown, StartProblem, StartRequest,
+    WorkKind, WorkResult, WorkState,
 };
 pub use open::{open_file, open_folder};
 pub use options::PlayerLists;

@@ -503,7 +503,9 @@ impl Door {
             .unwrap_or(IpAddr::V4(Ipv4Addr::LOCALHOST));
         Self {
             address: SocketAddr::new(ip, port.unwrap_or_else(|| properties::port(&text))),
-            hides_status: properties::get(&text, "enable-status") == Some("false"),
+            // As the game does: only `true`, also in capital letters, is true
+            hides_status: properties::get(&text, "enable-status")
+                .is_some_and(|value| !value.eq_ignore_ascii_case("true")),
         }
     }
 
@@ -538,6 +540,7 @@ pub(crate) mod tests {
     #[ignore = "the other tests run it as a separate process"]
     fn pretend_to_be_java() {
         println!("ready");
+        let mut saves = true;
         // It ends with `stop`, or when the test that started it ends
         for line in std::io::stdin().lines() {
             let line = line.unwrap();
@@ -545,8 +548,18 @@ pub(crate) mod tests {
                 println!("[Server thread/INFO]: Stopping server");
                 break;
             }
+            if line == "save-off" {
+                saves = false;
+                println!("[Server thread/INFO]: Automatic saving is now disabled");
+            }
             if line == "save-on" {
-                println!("[Server thread/INFO]: Automatic saving is now enabled");
+                let text = if saves {
+                    "Saving is already turned on"
+                } else {
+                    "Automatic saving is now enabled"
+                };
+                saves = true;
+                println!("[Server thread/INFO]: {text}");
             }
             if line == "open rcon" {
                 println!("[Server thread/INFO]: RCON running on 1");
@@ -556,6 +569,10 @@ pub(crate) mod tests {
                 // A test can decide when the world is saved
                 while Path::new("hold").exists() {
                     thread::sleep(Duration::from_millis(10));
+                }
+                // The game writes this file in each save
+                if let Ok(level) = fs::read("world/level.dat") {
+                    fs::write("world/level.dat", level).unwrap();
                 }
                 println!("[Server thread/INFO]: <Bob> ]: Saved the game");
                 thread::sleep(Duration::from_millis(200));
@@ -732,9 +749,10 @@ pub(crate) mod tests {
         }
     }
 
-    /// Waits for a program that needs time on a busy computer.
+    /// Waits for a program that needs time on a busy computer. With all the tests at once, Windows
+    /// needs some seconds only to open the first one.
     pub(crate) fn until(mut done: impl FnMut() -> bool) {
-        for _ in 0..50 {
+        for _ in 0..200 {
             if done() {
                 return;
             }

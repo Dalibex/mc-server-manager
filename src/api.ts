@@ -346,6 +346,9 @@ export const stopAndExit = () => invoke<void>("stop_and_exit");
 /** Closes the window and leaves the icon. With `stays`, the app goes on also without servers. */
 export const keepInBackground = (stays: boolean) => invoke<void>("keep_in_background", { stays });
 
+/** The app was closing, but something failed, and the user has to read it. */
+export const onClosingCancelled = (react: () => void) => listen("closing-cancelled", react);
+
 /** Tells the app that the page works. Without it, the app closes the window by itself. */
 export const closingQuestionIsOpen = () => invoke<void>("closing_question_is_open");
 
@@ -372,10 +375,15 @@ export const TRAY_TEXTS = [
   "restoring",
   "backedUp",
   "backupFailed",
+  "restoreFailed",
   "saved",
   "failed",
+  "closedAlone",
+  "dockerFailed",
   "askStop",
   "askQuit",
+  "askQuitRestarting",
+  "askQuitUnsaved",
 ] as const;
 export type TrayTexts = Record<(typeof TRAY_TEXTS)[number], string> & {
   /** The text of each code of an error. */
@@ -385,10 +393,21 @@ export const setTrayTexts = (texts: TrayTexts) => invoke<void>("set_tray_texts",
 
 /** The server that the user wanted to start from the hidden icon, if it needs an answer here. */
 export const takeWantedStart = () => invoke<string | null>("take_wanted_start");
+/** The same, when the window was already open. */
+export const onStartWanted = (look: () => void) => listen("start-wanted", look);
+
+/** What the page has that is not in the core: changes without saving, an error or a question for the
+ * user, or a server that is about to start again. With any of them, closing the window only hides it. */
+export const keepPage = (page: { hasDrafts: boolean; hasProblem: boolean; isWorking: boolean }) =>
+  invoke<void>("keep_page", page);
+/** The app wants to know that the page works before it hides the window. */
+export const onPageCheck = (answer: () => void) => listen("page-check", answer);
+/** Opens the hidden window, because the page has something to say. */
+export const showWindow = () => invoke<void>("show_window");
 
 /** What ends when the app closes: servers, or only the automatic backups of others. With `tray`,
  * nothing ends, but the user does not know yet where the app goes. */
-export type ClosingQuestion = "servers" | "backups" | "tray";
+export type ClosingQuestion = "servers" | "backups" | "tray" | "unsaved";
 
 export const onAskBeforeClosing = (ask: (question: ClosingQuestion) => void) =>
   listen<ClosingQuestion>("ask-before-closing", (event) => ask(event.payload));

@@ -139,6 +139,14 @@ export function fieldsOf(options: GameOptions): Field[] {
   return [...explained, ...other];
 }
 
+/** Whether a value fits its field, with the rules of the box of the browser. */
+export function isValid({ control }: Field, value: string): boolean {
+  if (control.kind !== "number") return true;
+  const number = Number(value);
+  const isWhole = value.trim() !== "" && Number.isInteger(number);
+  return isWhole && number >= control.min && number <= control.max;
+}
+
 /** Every name that needs a title and an explanation in each language. */
 export const EXPLAINED_TEXTS = Object.values(EXPLAINED).flatMap((fields) =>
   Object.keys(fields).map((key) => key.replace(".", "-")),

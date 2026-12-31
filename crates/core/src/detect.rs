@@ -5,7 +5,7 @@ use std::{
 
 use serde::{Deserialize, Serialize};
 
-use crate::{compose, properties, version::numbers};
+use crate::{compose, files, properties, version::numbers};
 
 pub const FORGE: &str = "libraries/net/minecraftforge/forge";
 pub const NEOFORGE: &str = "libraries/net/neoforged/neoforge";
@@ -77,7 +77,7 @@ fn detect(path: &Path) -> Option<Server> {
 }
 
 fn detect_docker(path: &Path, file: &Path) -> Option<Server> {
-    let service = fs::read_to_string(file)
+    let service = files::read_text(file, compose::LARGEST)
         .map_err(|error| error.to_string())
         .and_then(|text| compose::minecraft_service(&text));
     let (service, problem) = match service {
@@ -164,7 +164,7 @@ pub fn loader_version(server: &Path, loader: &str) -> Option<String> {
     // After an update, the old version is still there. The installer writes the new one in its script.
     let scripts: String = ["run.bat", "run.sh"]
         .iter()
-        .filter_map(|script| fs::read_to_string(server.join(script)).ok())
+        .filter_map(|script| files::read_text(&server.join(script), files::LARGEST).ok())
         .collect();
     versions
         .iter()
@@ -277,6 +277,22 @@ mod tests {
         let servers = scan(root.path()).unwrap();
         assert!(servers[0].problem.is_some());
         assert_eq!(servers[0].loader, Loader::Unknown);
+    }
+
+    #[test]
+    fn a_hostile_file_does_not_hide_the_other_servers() {
+        let root = tempfile::tempdir().unwrap();
+        write(root.path(), "a/compose.yaml", &"- ".repeat(6000));
+        write(root.path(), "b/compose.yaml", &"#".repeat((1 << 20) + 1));
+        write(
+            root.path(),
+            "c/server.properties",
+            &"#".repeat((16 << 20) + 1),
+        );
+        write(root.path(), "d/server.properties", "");
+        let servers = scan(root.path()).unwrap();
+        let problems = servers.iter().map(|server| server.problem.is_some());
+        assert_eq!(problems.collect::<Vec<_>>(), [true, true, true, false]);
     }
 
     #[test]

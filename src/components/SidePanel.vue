@@ -1,16 +1,19 @@
 <script setup lang="ts">
-import { shallowRef, useId } from "vue";
+import { computed, shallowRef, useId } from "vue";
 import { useI18n } from "vue-i18n";
 import type { Server, ServerState } from "../api";
 import { useSidePanel } from "../useSidePanel";
+import { warningsOf } from "../warnings";
 import ServerIcon from "./ServerIcon.vue";
 import ServerStatus from "./ServerStatus.vue";
 
 /** The list of servers and the buttons of the app. Collapsed, it keeps only their icons, so that
  * everything is still at hand. */
-const { servers, states, selected } = defineProps<{
+const { servers, states, failures, selected } = defineProps<{
   servers: readonly Server[];
   states: ReadonlyMap<string, ServerState>;
+  /** Why the last action of each server failed. */
+  failures: ReadonlyMap<string, unknown>;
   selected: Server | undefined;
 }>();
 const emit = defineEmits<{ select: [server: Server] }>();
@@ -19,6 +22,18 @@ const { t } = useI18n();
 const id = useId();
 const { width, isCollapsed, min, narrowestOpen, highest, resize, reset, toggle, save } =
   useSidePanel();
+
+const rows = computed(() =>
+  servers.map((server) => {
+    const status = states.get(server.path);
+    const warning = warningsOf(status, failures.has(server.path))
+      .map((text) => t(text))
+      .join(". ");
+    const all = [server.name, t(`state.${status?.state ?? "checking"}`), warning];
+    const title = isCollapsed.value ? all.filter(Boolean).join(". ") : warning || undefined;
+    return { server, status, warning, title };
+  }),
+);
 
 /** The pointer is not always on the middle of the border. */
 let offset = 0;
@@ -49,7 +64,7 @@ function press(event: KeyboardEvent) {
     // The first step opens a collapsed panel
     ArrowRight: isCollapsed.value ? narrowestOpen : width.value + STEP,
     Home: min,
-    End: highest(),
+    End: highest.value,
   }[event.key];
   if (next === undefined) return;
   event.preventDefault();
@@ -72,7 +87,7 @@ function restoreWidth() {
   <aside
     class="relative flex min-h-0 shrink-0 flex-col gap-3 border-r border-line bg-panel py-3"
     :class="isCollapsed ? 'px-2' : 'px-3'"
-    :style="{ width: `min(${width}px, 45vw)` }"
+    :style="{ width: `${width}px` }"
   >
     <div class="flex items-center gap-2" :class="isCollapsed ? 'justify-center' : 'pl-2'">
       <h1 :id="`${id}-title`" class="mr-auto text-sm font-medium text-muted" :class="{ 'sr-only': isCollapsed }">
@@ -104,13 +119,13 @@ function restoreWidth() {
     </div>
     <nav class="min-h-0 flex-1 space-y-1 overflow-y-auto" :aria-labelledby="`${id}-title`">
       <button
-        v-for="server in servers"
+        v-for="{ server, status, warning, title } in rows"
         :key="server.path"
         type="button"
         class="relative flex w-full items-center gap-3 rounded-lg py-2 text-left transition-colors hover:bg-raised"
         :class="[isCollapsed ? 'justify-center' : 'px-3', { 'bg-raised': server === selected }]"
         :aria-current="server === selected ? 'true' : undefined"
-        :title="isCollapsed ? server.name : undefined"
+        :title="title"
         @click="emit('select', server)"
       >
         <ServerIcon :server="server" class="size-8" />
@@ -118,15 +133,37 @@ function restoreWidth() {
           v-if="isCollapsed"
           is-dot
           class="absolute right-1.5 bottom-1.5"
-          :status="states.get(server.path)"
+          :status="status"
         />
         <span class="min-w-0" :class="{ 'sr-only': isCollapsed }">
           <span class="block truncate">{{ server.name }}</span>
           <span class="block truncate text-xs text-muted">
-            <ServerStatus class="text-text" :status="states.get(server.path)" />
+            <ServerStatus class="text-text" :status="status" />
             · {{ t(`loader.${server.loader}`) }} {{ server.minecraftVersion }}
           </span>
+          <span v-if="warning" class="sr-only">{{ warning }}</span>
         </span>
+        <svg
+          v-if="warning"
+          viewBox="0 0 16 16"
+          class="size-4 shrink-0 text-warn"
+          :class="isCollapsed ? 'absolute top-1 right-1' : 'ml-auto'"
+          aria-hidden="true"
+        >
+          <path
+            class="fill-panel"
+            d="M8 2.250 14.500 13.500H1.500Z"
+            stroke="currentColor"
+            stroke-width="1.500"
+            stroke-linejoin="round"
+          />
+          <path
+            d="M8 6.250v3.250M8 11.500v.1"
+            stroke="currentColor"
+            stroke-width="1.500"
+            stroke-linecap="round"
+          />
+        </svg>
       </button>
     </nav>
     <div class="grid gap-2"><slot :is-collapsed="isCollapsed" /></div>
@@ -138,7 +175,7 @@ function restoreWidth() {
       :aria-label="t('panel.width')"
       :aria-valuenow="width"
       :aria-valuemin="min"
-      :aria-valuemax="highest()"
+      :aria-valuemax="highest"
       :title="t('panel.widthHelp')"
       @pointerdown="grab"
       @pointermove="move"

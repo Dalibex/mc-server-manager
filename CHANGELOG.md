@@ -7,14 +7,14 @@ This file lists the changes that a user of the app can notice. It follows [Keep 
 ### Added
 
 - Button in the summary of a server that opens its folder.
-- The log of the console shows what your commands write in green, and a filter shows only those lines.
+- The log of the console shows in green what your commands leave there, and a filter shows only those lines.
 - Any frequency and number of automatic backups, with the space that they will take.
 - The side panel can collapse to its icons, and its border moves to change the width.
 - When each server closed, and how long its world has run in total.
 - The menu of the hidden icon shows your servers with the color of their state, and starts, saves, backs up and stops them.
 - Windows waits until the servers have saved when you shut down the computer or sign out.
 - Choice of the part of an image that becomes the icon of a server.
-- Any item or block of Minecraft as the icon of a server, if the game is installed on the computer.
+- Most items and blocks of Minecraft as the icon of a server, if the game is installed on the computer.
 - Backups of a server with Docker while Docker is closed. The app discards the backup if Docker opens in the middle.
 
 ### Changed
@@ -29,7 +29,18 @@ This file lists the changes that a user of the app can notice. It follows [Keep 
 
 ### Fixed
 
+- A backup could look good although the game wrote the world during the copy: after `save-all` or `save-on` in the console, or if another program opened the server. The app now discards it.
+- A restore of a world without `level.dat`, such as after a power cut, deleted it without a backup.
+- A restore does not begin to replace the world if another program has opened the server in the meantime.
+- The app asked for permission in the firewall of Windows, although it receives no connections. Java still asks for it, because your server does.
+- With a wrong clock, an automatic backup could disappear right after the app made it.
+- After the window had closed several times, one press in the menu of the icon ran several times.
+- The app could close before you could read that a backup had failed.
 - The arrow of the lists was too near the border.
+- A server folder from another person could close the app, fill the memory, change a file outside that folder or connect to another computer, only because the app listed it or saved something in it.
+- A damaged file with the settings of the app stopped every new choice of a folder. The app now keeps that file as `settings.json.old` and goes on with its usual settings.
+- The app reads `server.properties` as the game does: old files with accents, an option that appears twice, and options written with `:` or a space.
+- The app asked for the EULA again if its file said `eula=TRUE`.
 - The icons of the app for Vanilla, Forge, NeoForge, Paper and the gray one were small and in a corner when you gave them to a server. Choose the icon again to correct it.
 
 ## [0.1.0] - 2026-12-30

@@ -3,20 +3,26 @@ import { worldTimes, type Server, type ServerState, type WorldTimes } from "./ap
 import { startPolling } from "./polling";
 import { isWindowVisible } from "./windowVisible";
 
-/** The game writes its world every five minutes. */
 const PAUSE = 30_000;
+/** The game writes its world every five minutes. After that, it is paused without players. */
+const LONGEST_WITHOUT_SAVE = 5 * 60_000 + PAUSE;
 
-/** How long the world of a server has run, and when it closed. `now` is in milliseconds. */
+/** What the game has counted since its last save, in milliseconds. That save can be from before the
+ * server was `ready`, and the time to load does not count. */
+export function sinceSave(times: WorldTimes, ready: number, now: number): number {
+  if (times.saved === null) return 0;
+  return Math.max(0, Math.min(now - Math.max(times.saved * 1000, ready), LONGEST_WITHOUT_SAVE));
+}
+
+/** How long the world of a server has run, and when it closed. `more` is what the file does not say
+ * yet. */
 export function timesNow(
   times: WorldTimes | null,
   state: ServerState | undefined,
-  now: number,
+  more: number,
 ): { total: number; closed: number | null } | null {
   if (!times) return null;
   const { total, saved, lastLine } = times;
-  // Since then, the game has counted more than what its file says
-  const isRunning = state?.state === "running";
-  const more = isRunning && saved !== null ? Math.max(0, now - saved * 1000) : 0;
   const closed = state?.state === "stopped" ? (lastLine ?? saved) : null;
   return { total: total * 1000 + more, closed: closed === null ? null : closed * 1000 };
 }
@@ -27,22 +33,67 @@ export function useWorldTimes(
   now: () => number,
 ) {
   const times = shallowRef<WorldTimes | null>(null);
+  /** When the page saw that each server was ready, by its path. It stays while the user looks at
+   * another one. */
+  const readyTimes = new Map<string, number>();
+  /** The last total of each server on the screen, by its path. A pause without players counts here
+   * until the next save says otherwise, and the total must not go back then. */
+  const shown = new Map<string, number>();
+  /** It stays while the server closes, until the file has the new total. */
+  const more = shallowRef(0);
 
   async function update() {
     const asked = server();
     // Without a world that the app can read, the page shows nothing about it
     const found = asked.data === null ? null : await worldTimes(asked).catch(() => null);
-    if (asked.path === server().path) times.value = found;
+    if (asked.path !== server().path) return;
+    if (found?.saved !== times.value?.saved) more.value = 0;
+    times.value = found;
+    count();
+    neverGoBack();
   }
+
+  function neverGoBack() {
+    if (!times.value) return;
+    const { path } = server();
+    const total = times.value.total * 1000;
+    more.value = Math.max(more.value, (shown.get(path) ?? 0) - total);
+    shown.set(path, total + more.value);
+  }
+
+  function count() {
+    const current = state();
+    if (!times.value || current?.state !== "running") return;
+    const ready = readyTimes.get(server().path) ?? 0;
+    const started = (current.usage?.started ?? 0) * 1000;
+    // Nobody saw when it was ready. The total waits for the next save, so that it never goes back.
+    const isUnknown = ready < started && (times.value.saved ?? 0) * 1000 < started;
+    more.value = isUnknown ? 0 : sinceSave(times.value, ready, now());
+  }
+  watch(now, () => {
+    count();
+    neverGoBack();
+  });
 
   const polling = startPolling({ task: update, pause: PAUSE, isVisible: isWindowVisible });
   watch(
-    () => [server().path, state()?.state],
-    ([path], [before]) => {
-      if (path !== before) times.value = null;
+    // A restore changes the world, and the server is stopped all the time
+    () => [server().path, state()?.state, Boolean(state()?.work)],
+    ([path, status], [before, earlier]) => {
+      // The world of the backup can be older
+      if (state()?.work?.kind === "restore") {
+        shown.delete(server().path);
+        more.value = 0;
+      }
+      if (path !== before) {
+        times.value = null;
+        more.value = 0;
+      } else if (status === "running" && earlier === "starting") {
+        readyTimes.set(server().path, now());
+      }
       polling.now();
     },
   );
   onScopeDispose(polling.stop);
-  return computed(() => timesNow(times.value, state(), now()));
+  return computed(() => timesNow(times.value, state(), more.value));
 }

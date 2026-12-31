@@ -32,13 +32,16 @@ export function answerIn(
     .join("\n");
 }
 
-const TO_CHAT = /^\/?(?:minecraft:)?(?:say|me|tell|msg|w|tellraw)(?:\s|$)/;
+const TO_ALL = /^\/?(?:minecraft:)?(?:say|me)(?:\s|$)/;
+const TO_SOMEBODY = /^\/?(?:minecraft:)?(?:tell|msg|w|tellraw)(?:\s|$)/;
 
 /** Why a command has no answer. The game always answers a command that is wrong, but without RCON
  * the app can miss it. */
 export function silenceOf(command: string, isGuess: boolean) {
-  if (TO_CHAT.test(command)) return "toChat";
-  return isGuess ? "maybeInLog" : "unanswered";
+  if (TO_ALL.test(command)) return "toChat";
+  // The answer that nobody has that name can come late
+  if (isGuess) return "maybeInLog";
+  return TO_SOMEBODY.test(command) ? "toChat" : "unanswered";
 }
 
 /** RCON joins the messages of an answer in one line, such as `/ban <name>/kick <name>`. */

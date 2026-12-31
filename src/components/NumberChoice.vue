@@ -1,11 +1,10 @@
 <script setup lang="ts">
-import { computed, shallowRef, useId, useTemplateRef, watch } from "vue";
+import { useId, useTemplateRef } from "vue";
 import { useI18n } from "vue-i18n";
-import { parseWhole } from "../wholeNumber";
+import { CUSTOM, useNumberChoice } from "../useNumberChoice";
 
-/** A list with the usual numbers, next to a field for any other one. They always say the same. */
-const { value, usual, min, max } = defineProps<{
-  /** Zero is an option of the list, such as "Off", and leaves the field empty. */
+/** A list with the usual numbers, over a field for any other one. */
+const { value, usual, min, max, save } = defineProps<{
   value: number;
   usual: readonly { value: number; text: string }[];
   min: number;
@@ -15,56 +14,31 @@ const { value, usual, min, max } = defineProps<{
   custom: string;
   /** What the number counts. */
   unit: string;
+  save: (number: number) => Promise<boolean>;
 }>();
-const emit = defineEmits<{ change: [value: number] }>();
 const { t } = useI18n();
 const id = useId();
-
-const CUSTOM = "custom";
 const field = useTemplateRef("field");
-const text = shallowRef("");
-const isWrong = shallowRef(false);
-/** The user has chosen the last option of the list, and has not written yet. */
-const isCustom = shallowRef(false);
-const textOf = (number: number) => (number ? String(number) : "");
-/** It follows what the user writes, also before the app saves it. */
-const listed = computed(() => {
-  const same = usual.find((one) => textOf(one.value) === text.value.trim());
-  const isCleared = same?.value === 0 && value !== 0;
-  return isCustom.value || isCleared ? CUSTOM : (same?.value ?? CUSTOM);
+
+const { text, listed, isWrong, isFocused, reset, choose, typed, finish } = useNumberChoice({
+  value: () => value,
+  usual: () => usual.map((one) => one.value),
+  limits: () => ({ min, max }),
+  save: (number) => save(number),
 });
 
-function reset() {
-  isCustom.value = false;
-  isWrong.value = false;
-  text.value = textOf(value);
-}
-watch(() => value, reset, { immediate: true });
-
-function choose(event: Event) {
+function pick(event: Event) {
   if (!(event.target instanceof HTMLSelectElement)) return;
-  if (event.target.value === CUSTOM) {
-    isCustom.value = true;
-    field.value?.select();
-    return;
-  }
-  const chosen = Number(event.target.value);
-  reset();
-  if (chosen !== value) emit("change", chosen);
-}
-
-function write() {
-  const number = parseWhole(text.value, min, max);
-  isWrong.value = number === null;
-  if (number === value) reset();
-  else if (number !== null) emit("change", number);
+  const option = event.target.value;
+  choose(option === CUSTOM ? CUSTOM : Number(option));
+  if (option === CUSTOM) field.value?.select();
 }
 </script>
 
 <template>
   <div class="grid content-start gap-1">
     <label :for="`${id}-list`" class="text-sm text-muted">{{ label }}</label>
-    <select :id="`${id}-list`" class="field" :value="listed" @change="choose">
+    <select :id="`${id}-list`" class="field" :value="listed" @change="pick">
       <option v-for="one in usual" :key="one.value" :value="one.value">{{ one.text }}</option>
       <option :value="CUSTOM">{{ custom }}</option>
     </select>
@@ -79,15 +53,19 @@ function write() {
         :aria-label="`${label}: ${unit}`"
         :aria-invalid="isWrong"
         :aria-describedby="`${id}-help`"
-        @input="isCustom = false"
-        @change="write"
-        @keydown.enter.prevent="write"
+        @focus="isFocused = true"
+        @blur="isFocused = false"
+        @input="typed"
+        @change="finish"
+        @keydown.enter.prevent="finish"
         @keydown.esc="reset"
       />
       <span class="text-sm" aria-hidden="true">{{ unit }}</span>
     </div>
-    <p :id="`${id}-help`" class="text-sm" :class="isWrong ? 'text-warn' : 'text-muted'">
-      <span :role="isWrong ? 'alert' : undefined">{{ t("numberBetween", { min, max }) }}</span>
-    </p>
+    <div :id="`${id}-help`" class="text-sm">
+      <!-- A new element, so that a screen reader says it -->
+      <p v-if="isWrong" role="alert" class="text-warn">{{ t("numberBetween", { min, max }) }}</p>
+      <p v-else class="text-muted">{{ t("numberBetween", { min, max }) }}</p>
+    </div>
   </div>
 </template>

@@ -4,6 +4,7 @@ import { useI18n } from "vue-i18n";
 import * as api from "../api";
 import { useWorkErrorText } from "../errors";
 import { useGigabytes } from "../gigabytes";
+import { changeLaunchSettings, readLaunchOptions, saveFailure } from "../launchSettings";
 import AppDialog from "./AppDialog.vue";
 import NumberChoice from "./NumberChoice.vue";
 
@@ -30,13 +31,15 @@ const kept = KEPT.map((number) => ({ value: number, text: String(number) }));
 
 const backups = shallowRef<api.Backup[] | null>(null);
 const settings = shallowRef<api.LaunchSettings | null>(null);
-const error = shallowRef<string | null>(null);
+/** A save can fail after the user has gone to another part of the window. */
+const failure = saveFailure(server, "backups");
+const error = shallowRef(failure === undefined ? null : workErrorText(failure));
 const asked = shallowRef<{ action: "restore" | "delete"; backup: api.Backup } | null>(null);
 const isAskingToBackUp = shallowRef(false);
 
-/** From the click until the state of the server shows the work. */
-const isSending = shallowRef(false);
-const isBusy = computed(() => isSending.value || Boolean(state?.work));
+/** The actions from their click until the state of the server shows the work. */
+const sending = shallowRef(0);
+const isBusy = computed(() => sending.value > 0 || Boolean(state?.work));
 const canBackUp = computed(
   () =>
     !isBusy.value &&
@@ -83,22 +86,30 @@ function kind({ fileName }: api.Backup) {
   return fileName.startsWith("mcsm-") ? t("backups.kind.manual") : t("backups.kind.other");
 }
 
-async function run(action: () => Promise<void>, blocks = true) {
+/** Returns whether it went well. */
+async function run(action: () => Promise<void>) {
   error.value = null;
-  isSending.value = blocks;
+  sending.value++;
+  let isGood = true;
   try {
     await action();
   } catch (reason) {
     error.value = workErrorText(reason);
+    isGood = false;
   }
-  isSending.value = false;
+  sending.value--;
+  return isGood;
 }
 
-const load = () =>
-  run(async () => {
+/** It also runs by itself, so it does not touch the error of what the user did. */
+async function load() {
+  try {
     backups.value = await api.listBackups(server);
-    settings.value = (await api.launchOptions(server)).settings;
-  }, false);
+    settings.value = (await readLaunchOptions(server)).settings;
+  } catch (reason) {
+    error.value ??= workErrorText(reason);
+  }
+}
 
 function backUp() {
   isAskingToBackUp.value = false;
@@ -110,9 +121,11 @@ function backUp() {
 
 const saveSchedule = (changes: Partial<api.BackupSettings>) =>
   run(async () => {
-    if (!settings.value) return;
-    const next = { ...settings.value, backups: { ...settings.value.backups, ...changes } };
-    settings.value = (await api.saveLaunchSettings(server, next)).settings;
+    const change = ({ settings: newest }: api.LaunchOptions) => ({
+      backups: { ...newest.backups, ...changes },
+    });
+    const saved = await changeLaunchSettings(server, change, "backups");
+    settings.value = saved.settings;
   });
 
 function confirm() {
@@ -167,7 +180,7 @@ watch(
             :label="t('backups.period')"
             :custom="t('backups.customPeriod')"
             :unit="t('backups.minutesOfPlay')"
-            @change="saveSchedule({ everyMinutes: $event || null })"
+            :save="(minutes) => saveSchedule({ everyMinutes: minutes || null })"
           />
           <NumberChoice
             :value="settings.backups.keep"
@@ -176,7 +189,7 @@ watch(
             :label="t('backups.keep')"
             :custom="t('backups.customNumber')"
             :unit="t('backups.copies')"
-            @change="saveSchedule({ keep: $event })"
+            :save="(keep) => saveSchedule({ keep })"
           />
         </div>
         <p v-if="settings.backups.everyMinutes && needed" class="text-sm">
@@ -233,12 +246,13 @@ watch(
 
     <AppDialog
       v-if="isAskingToBackUp"
-      :title="t('backups.createTitle')"
+      :title="t('backups.createTitle', { name: server.name })"
       @close="isAskingToBackUp = false"
     >
       <p>{{ t("backups.createText") }}</p>
       <p class="font-medium text-text">
-        {{ newest ? t("backups.createSize", { size: size(newest.size) }) : t("backups.createFirst") }}
+        <template v-if="newest">{{ t("backups.createSize", { size: size(newest.size) }) }}</template>
+        <template v-else-if="backups">{{ t("backups.createFirst") }}</template>
       </p>
       <p v-if="isDockerClosed" class="text-warn">{{ t("backups.keepDockerClosed") }}</p>
       <template #actions>
@@ -252,7 +266,7 @@ watch(
     </AppDialog>
     <AppDialog
       v-else-if="asked"
-      :title="t(`backups.${asked.action}Title`)"
+      :title="t(`backups.${asked.action}Title`, { name: server.name })"
       @close="asked = null"
     >
       <p>{{ t(`backups.${asked.action}Text`, { date: date(asked.backup) }) }}</p>
@@ -268,6 +282,7 @@ watch(
           type="button"
           class="btn"
           :class="asked.action === 'restore' ? 'btn-brand' : 'text-danger'"
+          :disabled="asked.action === 'restore' ? !canRestore : isBusy"
           @click="confirm"
         >
           {{ t(asked.action === "restore" ? "backups.saveAndRestore" : "backups.delete") }}

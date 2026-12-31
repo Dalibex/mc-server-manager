@@ -4,6 +4,12 @@ import * as api from "./api";
 import { useStart } from "./useStart";
 
 vi.mock("@tauri-apps/api/core", () => ({ invoke: vi.fn() }));
+vi.mock("vue-i18n", () => ({
+  useI18n: () => ({
+    t: (key: string, { name, reason }: { name: string; reason?: string }) =>
+      [`${key} ${name}`, reason].filter(Boolean).join(": "),
+  }),
+}));
 
 const server = (name: string): api.Server => ({
   name,
@@ -107,7 +113,7 @@ test("shows why it could not stop the other server, and does not wait", async ()
   stop.mockRejectedValueOnce("permission denied");
   await starting.start(two);
   await starting.stopOtherAndStart();
-  expect(starting.failure.value).toEqual({ path: two.path, error: "permission denied" });
+  expect(starting.failures.value.get(two.path)).toBe("start.otherFailed one: permission denied");
   expect(starting.waiting.value.size).toBe(0);
   expect(starting.busy.value).toBe(false);
 });
@@ -143,4 +149,59 @@ test("does not wait for a server that Docker could not stop", async () => {
   await starting.restart(one);
   await setState({ ...running, error: "it failed" });
   expect(starting.waiting.value.size).toBe(0);
+  // The state of the same server already says it
+  expect(starting.failures.value.size).toBe(0);
+});
+
+test("a start that waits says which server Docker could not stop", async () => {
+  const { starting, setState } = setUp();
+  start.mockResolvedValueOnce(portInUse);
+  await starting.start(two);
+  await starting.stopOtherAndStart();
+  await setState({ ...running, error: "it failed" });
+  expect(starting.waiting.value.size).toBe(0);
+  expect([...starting.failures.value]).toEqual([[two.path, "start.otherNotStopped one"]]);
+});
+
+test("counts each new problem, and forgets the failure that the user has read", async () => {
+  const { starting } = setUp();
+  start.mockResolvedValueOnce({ kind: "needsEula" });
+  await starting.start(two);
+  start.mockRejectedValue("code:denied");
+  await starting.start(one);
+  await starting.start(one);
+  expect(starting.problemCount.value).toBe(3);
+  starting.forgetFailure(one);
+  expect([starting.failures.value.size, starting.problemCount.value]).toEqual([0, 3]);
+});
+
+test("a server that starts does not take the question or the error of another one", async () => {
+  const { starting, setState } = setUp();
+  await starting.restart(one);
+  start.mockResolvedValueOnce({ kind: "needsEula" });
+  await starting.start(two);
+  expect(starting.blocked.value?.server).toBe(two);
+  await setState(stopped);
+  await vi.waitFor(() => expect(start).toHaveBeenCalledTimes(2));
+  expect(starting.blocked.value?.server).toBe(two);
+
+  start.mockRejectedValueOnce("code:denied");
+  starting.cancel();
+  await starting.start(two);
+  await starting.start(one);
+  expect(starting.failures.value.get(two.path)).toBe("code:denied");
+});
+
+test("two starts that need an answer wait for each other", async () => {
+  const { starting } = setUp();
+  start.mockResolvedValue({ kind: "needsEula" });
+  const both = Promise.all([starting.start(one), starting.start(two)]);
+  expect(starting.busy.value).toBe(true);
+  await both;
+  expect(starting.busy.value).toBe(false);
+  expect(starting.blocked.value?.server).toBe(one);
+  starting.cancel();
+  expect(starting.blocked.value?.server).toBe(two);
+  starting.cancel();
+  expect(starting.blocked.value).toBeNull();
 });
