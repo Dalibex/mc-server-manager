@@ -540,6 +540,7 @@
     "noFolder": "This server has no folder for its data yet. Start it once first.",
     "shuttingDown": "The computer is shutting down, so the server has not started.",
     "closing": "The app is closing.",
+    "noPermission": "The system did not give its permission. You can also download the new version from GitHub and install it yourself.",
     "mustBeStopped": "The server must be stopped.",
     "unknownState": "It is not known whether the server is running.",
     "otherWorld": "The server uses another world than the one in its files. Restart it to back it up."

@@ -540,6 +540,7 @@
     "noFolder": "Este server todavía no tiene su carpeta de datos. Enciéndelo una vez primero.",
     "shuttingDown": "El PC se está apagando, así que el server no se ha encendido.",
     "closing": "La app se está cerrando.",
+    "noPermission": "El sistema no ha dado permiso. También puedes descargar la versión nueva de GitHub e instalarla tú.",
     "mustBeStopped": "El server tiene que estar apagado.",
     "unknownState": "No se sabe si el server está encendido.",
     "otherWorld": "El server está usando otro mundo que el de sus archivos. Reinícialo para hacer la copia."

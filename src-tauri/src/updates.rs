@@ -15,7 +15,9 @@ use std::{
 use mcsm_core::Manager as Servers;
 use serde::Serialize;
 use tauri::{
-    AppHandle, Emitter, Manager, State, async_runtime::block_on, utils::platform::bundle_type,
+    AppHandle, Emitter, Manager, State,
+    async_runtime::block_on,
+    utils::{config::BundleType, platform::bundle_type},
 };
 use tauri_plugin_updater::{Update, UpdaterExt};
 
@@ -150,8 +152,10 @@ fn tell_the_page(app: &AppHandle) {
 }
 
 pub fn watch(app: AppHandle) {
-    // An app that no installer put here, such as the one of a contributor, is not ours to replace
-    if tauri::is_dev() || bundle_type().is_none() {
+    // An app that our installers did not put here, such as the one of a contributor, is not ours to
+    // replace
+    let is_ours = matches!(bundle_type(), Some(BundleType::Nsis | BundleType::Deb));
+    if tauri::is_dev() || !is_ours {
         return;
     }
     thread::spawn(move || {
@@ -287,10 +291,52 @@ fn replace_app(app: &AppHandle, ready: &Ready, who: Who) -> Result<(), String> {
     if who == Who::App {
         saved?;
     }
+    run_installer(app, ready)
+}
+
+#[cfg(not(target_os = "linux"))]
+fn run_installer(_: &AppHandle, ready: &Ready) -> Result<(), String> {
     ready
         .update
         .install(&ready.file)
         .map_err(|error| error.to_string())
+}
+
+/// The library looks for the password in several ways. If the user says no to the first one, it asks
+/// again, and at the end in the terminal that opened the app, where nobody looks. This asks once.
+#[cfg(target_os = "linux")]
+fn run_installer(app: &AppHandle, ready: &Ready) -> Result<(), String> {
+    let folder = app.path().app_cache_dir().map_err(|e| e.to_string())?;
+    let file = folder.join("update.deb");
+    let result = std::fs::create_dir_all(&folder)
+        .and_then(|()| std::fs::write(&file, &ready.file))
+        .map_err(crate::explain)
+        .and_then(|()| install_package("pkexec".as_ref(), &file));
+    let _ = std::fs::remove_file(&file);
+    result
+}
+
+/// `pkexec` opens the window of the system for the password.
+#[cfg(target_os = "linux")]
+fn install_package(pkexec: &std::path::Path, file: &std::path::Path) -> Result<(), String> {
+    use std::process::{Command, Stdio};
+
+    let refused = || "code:noPermission".to_owned();
+    let answer = Command::new(pkexec)
+        .args(["dpkg", "--install"])
+        .arg(file)
+        .stdin(Stdio::null())
+        .output();
+    let answer = match answer {
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Err(refused()),
+        answer => answer.map_err(crate::explain)?,
+    };
+    match answer.status.code() {
+        Some(0) => Ok(()),
+        // The user closed the window, or may not do it
+        Some(126 | 127) => Err(refused()),
+        _ => Err(String::from_utf8_lossy(&answer.stderr).trim().to_owned()),
+    }
 }
 
 #[cfg(test)]
@@ -335,6 +381,32 @@ mod tests {
         assert!(!found.is_time(now));
         found.change();
         assert_eq!(found.ready, None);
+    }
+
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn asks_once_for_the_password_and_says_why_it_failed() {
+        use std::{fs, os::unix::fs::PermissionsExt, path::Path};
+
+        let folder = tempfile::tempdir().unwrap();
+        let program = folder.path().join("pkexec");
+        let run = |script: &str| {
+            fs::write(&program, format!("#!/bin/sh\n{script}\n")).unwrap();
+            fs::set_permissions(&program, fs::Permissions::from_mode(0o755)).unwrap();
+            install_package(&program, Path::new("/tmp/the update.deb"))
+        };
+        assert_eq!(
+            run(r#"[ "$1 $2 $3" = "dpkg --install /tmp/the update.deb" ]"#),
+            Ok(())
+        );
+        let refused = Err("code:noPermission".to_owned());
+        assert_eq!(run("exit 126"), refused);
+        assert_eq!(run("exit 127"), refused);
+        // It cannot read from the terminal, so it does not wait for ever
+        assert_eq!(run("read answer || exit 126"), refused);
+        assert_eq!(run("echo broken >&2; exit 1"), Err("broken".to_owned()));
+        let missing = install_package(Path::new("/missing/pkexec"), Path::new("file"));
+        assert_eq!(missing, refused);
     }
 
     #[test]

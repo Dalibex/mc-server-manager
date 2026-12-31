@@ -149,7 +149,7 @@ The log hides the two lines that the game writes for each RCON connection from t
 The app looks for a new version on GitHub when it opens and once a day, and downloads it. The option is on by default.
 
 - **It never closes a server to update.** The installer needs the app closed, and its servers would lose their console. With a server of the app open, a backup in progress or changes without saving, the button waits and says why.
-- **It installs a version alone only right after it opens**, in the first minute, on Windows and with nothing open. Later, the user is doing something, so the app shows a button. On Linux the system asks for the password, so there is only the button.
+- **It installs a version alone only right after it opens**, in the first minute, on Windows and with nothing open. Later, the user is doing something, so the app shows a button. On Linux the system asks for the password, so there is only the button. The app asks once, with the window of the system: the way of the updater of Tauri goes on asking after a no, and ends in the terminal, where nobody looks.
 - **It tries each version alone once.** If an installer fails, the old version stays, and it must not repeat that each time that it opens. The page says what went wrong, and the button tries again.
 - **The new version goes over the old one**, without removing it first. The settings are in another folder.
 - **Each installer has a signature**, also for its version number, so nobody can offer an old version as a new one. A job of its own signs them, so the programs that build the app never see the private key. That key is only in the secrets of the repository and with the maintainer. Without it, the installed apps could not update again.
