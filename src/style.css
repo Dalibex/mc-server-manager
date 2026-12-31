@@ -36,11 +36,15 @@
   --color-danger: #b3261e;
   --color-chart-processor: #2a78d6;
   --color-chart-memory: #c23f6e;
+  --select-arrow: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16' fill='none' stroke='%23525c69' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M4 6l4 4 4-4'/%3E%3C/svg%3E");
 
   color-scheme: light;
 }
 
 :root {
+  /* An image cannot read the colors of the theme. This one is `--color-muted`. */
+  --select-arrow: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16' fill='none' stroke='%23a3afbd' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M4 6l4 4 4-4'/%3E%3C/svg%3E");
+
   color-scheme: dark;
 }
 
@@ -63,6 +67,16 @@
 
 body {
   @apply bg-base text-text antialiased accent-brand;
+}
+
+/* The arrow of the system is too near the border */
+select {
+  appearance: none;
+  padding-inline-end: 2.5rem;
+  background-image: var(--select-arrow);
+  background-position: right 0.875rem center;
+  background-size: 1rem;
+  background-repeat: no-repeat;
 }
 
 :focus-visible {
