@@ -142,6 +142,15 @@
     "open": "Abrir",
     "close": "Cerrar la app"
   },
+  "tray": {
+    "stopAndQuit": "Guardar, apagar y cerrar la app",
+    "save": "Guardar el mundo",
+    "openedOutside": "Abierto fuera de la app",
+    "backupFailed": "La última copia ha fallado",
+    "saved": "El mundo está guardado",
+    "askStop": "¿Apagar {name}? El server guarda el mundo y se apaga.",
+    "askQuit": "¿Cerrar la app? Antes guarda los mundos y apaga sus servers."
+  },
   "tabs": {
     "label": "Secciones del server",
     "summary": "Resumen",

@@ -142,6 +142,15 @@
     "open": "Open",
     "close": "Close the app"
   },
+  "tray": {
+    "stopAndQuit": "Save, stop and close the app",
+    "save": "Save the world",
+    "openedOutside": "Opened outside the app",
+    "backupFailed": "The last backup failed",
+    "saved": "The world is saved",
+    "askStop": "Stop {name}? The server saves the world and stops.",
+    "askQuit": "Close the app? It saves the worlds and stops its servers first."
+  },
   "tabs": {
     "label": "Sections of the server",
     "summary": "Summary",

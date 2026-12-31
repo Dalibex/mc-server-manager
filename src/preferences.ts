@@ -1,6 +1,6 @@
 import { computed, onScopeDispose, readonly, shallowRef, watchEffect } from "vue";
 import { useI18n } from "vue-i18n";
-import { savePreferences, setTrayTexts, type Preferences } from "./api";
+import { savePreferences, setTrayTexts, type Preferences, type TrayTexts } from "./api";
 import { pickLocale } from "./i18n";
 
 const DEFAULTS: Preferences = {
@@ -44,7 +44,7 @@ export function changePreferences(changes: Partial<Preferences>): Promise<void> 
 
 /** Applies the theme and the language to the page while the app is open. */
 export function useLook() {
-  const { t, locale } = useI18n();
+  const { t, tm, rt, locale } = useI18n();
   const systemIsLight = window.matchMedia("(prefers-color-scheme: light)");
   const isSystemLight = shallowRef(systemIsLight.matches);
   const notice = () => (isSystemLight.value = systemIsLight.matches);
@@ -68,12 +68,35 @@ export function useLook() {
     localStorage.setItem(LAST_LOOK, `${theme} ${language}`);
   });
   watchEffect(() => {
-    const texts = {
+    /** The codes of an error with their texts. */
+    const codes = (group: Record<string, string>) =>
+      Object.fromEntries(Object.entries(group).map(([code, text]) => [code, rt(text)]));
+    const texts: TrayTexts = {
       serverIsOn: t("leave.tooltip"),
       open: t("leave.open"),
-      stopAndQuit: t("leave.stop"),
+      stopAndQuit: t("tray.stopAndQuit"),
       quit: t("leave.close"),
       shutdown: t("leave.shutdown"),
+      start: t("turnOn"),
+      save: t("tray.save"),
+      backUp: t("backups.create"),
+      stop: t("turnOff"),
+      cancel: t("cancel"),
+      running: t("state.running"),
+      starting: t("state.starting"),
+      stopping: t("state.stopping"),
+      stopped: t("state.stopped"),
+      unknown: t("state.unknown"),
+      openedOutside: t("tray.openedOutside"),
+      backingUp: t("work.backup"),
+      restoring: t("work.restore"),
+      backedUp: t("work.done.backup"),
+      backupFailed: t("tray.backupFailed"),
+      saved: t("tray.saved"),
+      failed: t("actionFailed"),
+      askStop: t("tray.askStop", { name: "{name}" }),
+      askQuit: t("tray.askQuit"),
+      errors: { ...codes(tm("errors")), ...codes(tm("backups.error")) },
     };
     // Without them, the icon has its texts in English
     setTrayTexts(texts).catch(() => undefined);

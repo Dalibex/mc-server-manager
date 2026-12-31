@@ -2,6 +2,7 @@ mod background;
 mod settings;
 #[cfg(windows)]
 mod shutdown;
+mod tray;
 
 use std::{
     collections::BTreeMap,
@@ -108,6 +109,13 @@ impl Known {
         let known = self.0.lock().unwrap_or_else(PoisonError::into_inner);
         let server = known.iter().find(|server| server.path == folder);
         server.cloned().ok_or_else(|| "code:notFound".into())
+    }
+
+    fn list(&self) -> Vec<Server> {
+        self.0
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .clone()
     }
 
     fn all(&self, folders: &[PathBuf]) -> Result<Vec<Server>, String> {
@@ -550,6 +558,7 @@ pub fn run() {
             background::stop_and_exit,
             background::keep_in_background,
             background::closing_question_is_open,
+            background::take_wanted_start,
             background::set_tray_texts
         ])
         .setup(|app| {
@@ -560,6 +569,7 @@ pub fn run() {
             app.manage(Skins::new(folder.join("skins")));
             background::watch_backups(app.handle().clone());
             background::watch_usage(app.handle().clone());
+            background::watch_tray(app.handle().clone());
             #[cfg(windows)]
             shutdown::watch(app.handle().clone());
             if let Ok(settings) = load_settings(app.handle().clone()) {

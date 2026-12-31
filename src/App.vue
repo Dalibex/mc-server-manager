@@ -92,6 +92,12 @@ onMounted(() =>
     folder.value = settings.serversFolder;
     setPreferences(settings);
     if (folder.value) servers.value = await api.listServers();
+    // The user tried it from the hidden icon, and the app has a question about it
+    const wanted = await api.takeWantedStart();
+    const server = servers.value.find(({ path }) => path === wanted);
+    if (!server) return;
+    selectedPath.value = server.path;
+    void starting.start(server);
   }),
 );
 </script>
