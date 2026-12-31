@@ -347,6 +347,22 @@ fn server_icon(
     Ok(Response::new(icon.unwrap_or_default()))
 }
 
+/// The items of the Minecraft on this computer, or an empty answer if there is none. First comes
+/// the length of a JSON text in four bytes, then the text, and then the PNG files one after another.
+#[tauri::command(async)]
+fn game_items(language: String) -> Result<Response, String> {
+    let Some(found) = mcsm_core::game_items(&language).map_err(explain)? else {
+        return Ok(Response::new(Vec::new()));
+    };
+    let sizes: Vec<_> = found.pictures.iter().map(Vec::len).collect();
+    let index = serde_json::json!({ "items": found.items, "sizes": sizes }).to_string();
+    let length = u32::try_from(index.len()).map_err(|error| error.to_string())?;
+    let mut answer = length.to_le_bytes().to_vec();
+    answer.extend(index.into_bytes());
+    answer.extend(found.pictures.concat());
+    Ok(Response::new(answer))
+}
+
 /// The interface makes the PNG file, of 64 by 64, from the image that the user chooses.
 #[tauri::command(async)]
 fn save_server_icon(known: State<'_, Known>, server: PathBuf, icon: Vec<u8>) -> Result<(), String> {
@@ -519,6 +535,7 @@ pub fn run() {
             server_icon,
             save_server_icon,
             remove_server_icon,
+            game_items,
             open_game_options,
             open_folder,
             docker_usage,

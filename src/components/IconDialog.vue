@@ -9,6 +9,7 @@ import { iconFromCrop, iconFromUrl } from "../iconImage";
 import { LOADER_ICONS } from "../loaderIcons";
 import { changeIcon, iconOf, iconsOf } from "../serverIcons";
 import AppDialog from "./AppDialog.vue";
+import GameItemPicker from "./GameItemPicker.vue";
 import ImageFrame from "./ImageFrame.vue";
 import MotdPreview from "./MotdPreview.vue";
 
@@ -29,10 +30,13 @@ const LOADERS: readonly Loader[] = [
   "unknown",
 ];
 
+/** One of the pictures that the window offers. */
+type Pick = `loader:${Loader}` | `item:${string}`;
+
 type Choice =
   | { kind: "same" }
   | { kind: "none" }
-  | { kind: "new"; png: Uint8Array; image: string | null; name: string; loader: Loader | null };
+  | { kind: "new"; png: Uint8Array; image: string | null; name: string; pick: Pick | null };
 const choice = shallowRef<Choice>({ kind: "same" });
 const shown = computed(() => {
   if (choice.value.kind === "new") return choice.value.image;
@@ -43,7 +47,10 @@ const said = computed(() => {
   if (choice.value.kind === "new") return t("icon.chosen", { name: choice.value.name });
   return choice.value.kind === "none" ? t("icon.none") : "";
 });
-const chosenLoader = computed(() => (choice.value.kind === "new" ? choice.value.loader : null));
+const pick = computed(() => (choice.value.kind === "new" ? choice.value.pick : null));
+const chosenItem = computed(() =>
+  pick.value?.startsWith("item:") ? pick.value.slice("item:".length) : null,
+);
 const canRemove = computed(() =>
   choice.value.kind === "same" ? iconsOf(server).own !== null : choice.value.kind === "new",
 );
@@ -65,7 +72,7 @@ onBeforeUnmount(() => setFrame(null));
 
 /** The last choice wins, also if an earlier image takes longer to open. */
 let turn = 0;
-async function choose(name: string, make: () => Promise<Uint8Array>, loader: Loader | null) {
+async function choose(name: string, make: () => Promise<Uint8Array>, pick: Pick | null) {
   if (isSaving.value) return;
   const mine = ++turn;
   error.value = null;
@@ -74,7 +81,7 @@ async function choose(name: string, make: () => Promise<Uint8Array>, loader: Loa
   try {
     const png = await make();
     if (mine !== turn) return;
-    choice.value = { kind: "new", png, image: imageOf(png.slice().buffer), name, loader };
+    choice.value = { kind: "new", png, image: imageOf(png.slice().buffer), name, pick };
   } catch {
     if (mine === turn) error.value = t("icon.wrongImage");
   }
@@ -110,7 +117,7 @@ async function reframe(crop: Crop) {
   setFrame({ image, name, crop });
   const png = await iconFromCrop(image, crop);
   if (mine !== turn) return;
-  choice.value = { kind: "new", png, image: imageOf(png.slice().buffer), name, loader: null };
+  choice.value = { kind: "new", png, image: imageOf(png.slice().buffer), name, pick: null };
 }
 
 function remove() {
@@ -192,15 +199,22 @@ onMounted(async () => {
           :key="loader"
           type="button"
           class="grid size-14 place-items-center rounded-xl border border-line bg-raised transition-colors hover:border-control aria-pressed:border-2 aria-pressed:border-brand"
-          :aria-pressed="loader === chosenLoader"
+          :aria-pressed="pick === `loader:${loader}`"
           :aria-label="nameOf(loader)"
           :title="nameOf(loader)"
-          @click="choose(nameOf(loader), () => iconFromUrl(LOADER_ICONS[loader]), loader)"
+          @click="
+            choose(nameOf(loader), () => iconFromUrl(LOADER_ICONS[loader]), `loader:${loader}`)
+          "
         >
           <img :src="LOADER_ICONS[loader]" alt="" draggable="false" class="size-9 object-contain" />
         </button>
       </div>
     </div>
+
+    <GameItemPicker
+      :chosen="chosenItem"
+      @choose="(item, make) => choose(item.name, make, `item:${item.id}`)"
+    />
 
     <p v-if="isOn" class="text-sm">{{ t("icon.restart") }}</p>
     <p v-if="server.runtime === 'docker'" class="text-sm">{{ t("icon.docker") }}</p>
