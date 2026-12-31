@@ -112,6 +112,40 @@ pub fn draft(
     file_name: &str,
     progress: &mut dyn FnMut(Progress),
 ) -> io::Result<Draft> {
+    draft_of(data, world, backups, file_name, progress, Needs::Level)
+}
+
+/// The same for a world that is about to be replaced. It can be damaged, and the user may still want
+/// to rescue something of it.
+pub fn draft_of_any(
+    data: &Path,
+    world: &str,
+    backups: &Path,
+    file_name: &str,
+    progress: &mut dyn FnMut(Progress),
+) -> io::Result<Draft> {
+    draft_of(data, world, backups, file_name, progress, Needs::Nothing)
+}
+
+/// What a backup must contain to count.
+#[derive(Clone, Copy, PartialEq)]
+enum Needs {
+    /// `level.dat`, or the copy of it that the game keeps and also reads. Between the two, a power
+    /// cut leaves only the second one.
+    Level,
+    Nothing,
+}
+
+const LEVELS: [&str; 2] = ["level.dat", "level.dat_old"];
+
+fn draft_of(
+    data: &Path,
+    world: &str,
+    backups: &Path,
+    file_name: &str,
+    progress: &mut dyn FnMut(Progress),
+    needs: Needs,
+) -> io::Result<Draft> {
     let world = world_name(world)?;
     if !is_safe(file_name) || file_name.contains('/') || !is_zip(Path::new(file_name)) {
         return Err(io::Error::new(
@@ -126,8 +160,10 @@ pub fn draft(
             restore.display()
         )));
     }
-    let level = data.join(&world).join("level.dat");
-    fs::metadata(&level).map_err(at(&level))?;
+    let [level, old_level] = LEVELS.map(|name| data.join(&world).join(name));
+    if needs == Needs::Level && !exists(&old_level)? {
+        fs::metadata(&level).map_err(at(&level))?;
+    }
     let target = backups.join(file_name);
     refuse_existing(&target)?;
     let mut items = Vec::new();
@@ -155,7 +191,7 @@ pub fn draft(
     };
     let partial = &draft.partial;
     write(file, partial, &items, progress)?;
-    check(&mut open(partial)?, partial, &world, progress)?;
+    check(&mut open(partial)?, partial, &world, progress, needs)?;
     Ok(draft)
 }
 
@@ -174,7 +210,7 @@ fn create(
 #[cfg(test)]
 fn verify(file: &Path, world: &str) -> io::Result<()> {
     let world = world_name(world)?;
-    check(&mut open(file)?, file, &world, &mut |_| {})
+    check(&mut open(file)?, file, &world, &mut |_| {}, Needs::Level)
 }
 
 /// The size and the date of each file of a world. Two equal ones mean that nobody wrote in it.
@@ -203,6 +239,24 @@ impl Snapshot {
             add(data.join(name), &mut files)?;
         }
         Ok(Self(files))
+    }
+
+    /// Only the files where the game keeps the blocks. A game that does not save still writes some
+    /// of the other ones.
+    pub fn of_regions(data: &Path, world: &str) -> io::Result<Self> {
+        let mut all = Self::of(data, world)?;
+        let is_region = |path: &Path| {
+            let folder = path.parent().and_then(Path::file_name);
+            folder.is_some_and(|name| name == "region")
+        };
+        all.0.retain(|path, _| is_region(path));
+        Ok(all)
+    }
+
+    /// Whether there is no file, apart from the lock.
+    pub fn is_empty(&self) -> bool {
+        let mut names = self.0.keys().filter_map(|path| path.file_name());
+        names.all(|name| name == LOCK_FILE)
     }
 
     /// Whether the world is still as it was.
@@ -236,9 +290,10 @@ pub fn list(backups: &Path) -> io::Result<Vec<Backup>> {
     Ok(found)
 }
 
-/// Deletes the oldest backups whose name starts with `prefix`, and keeps `keep` of them. It always
-/// keeps the newest one.
-pub fn prune(backups: &Path, prefix: &str, keep: usize) -> io::Result<()> {
+/// Deletes the oldest backups whose name starts with `prefix`, and keeps `keep` of them. `newest` is
+/// one of them, and it always stays: with a clock that was wrong, the other ones can have a later
+/// date. If another program uses one, the rest go anyway.
+pub fn prune(backups: &Path, prefix: &str, keep: usize, newest: &str) -> io::Result<()> {
     if prefix.is_empty() {
         return Err(io::Error::new(
             io::ErrorKind::InvalidInput,
@@ -247,11 +302,14 @@ pub fn prune(backups: &Path, prefix: &str, keep: usize) -> io::Result<()> {
     }
     let own = list(backups)?
         .into_iter()
-        .filter(|backup| backup.file_name.starts_with(prefix));
-    for backup in own.skip(keep.max(1)) {
-        if_exists(fs::remove_file(&backup.path)).map_err(at(&backup.path))?;
+        .filter(|backup| backup.file_name.starts_with(prefix) && backup.file_name != newest);
+    let mut result = Ok(());
+    for backup in own.skip(keep.max(1) - 1) {
+        if let Err(error) = if_exists(fs::remove_file(&backup.path)) {
+            result = Err(at(&backup.path)(error));
+        }
     }
-    Ok(())
+    result
 }
 
 /// Replaces the world with the one of a backup. The server must be stopped, and the caller has
@@ -273,8 +331,10 @@ pub fn restore_if(
     recover(data)?;
     let plan = prepare(file, data, world, progress)?;
     if !is_quiet() {
-        // The current world has not left its place, so this only deletes the new one
+        // The current world has not left its place, so this only deletes the new one. Without `old`,
+        // `recover` never puts it in place, even if a part of it stays.
         let restore = data.join(RESTORE_FOLDER);
+        remove_empty(&restore.join("old"), &plan.world)?;
         fs::remove_dir_all(&restore).map_err(at(&restore))?;
         return Ok(false);
     }
@@ -364,7 +424,7 @@ fn prepare(
     progress: &mut dyn FnMut(Progress),
 ) -> io::Result<Plan> {
     let mut archive = open(file)?;
-    check(&mut archive, file, &world, progress)?;
+    check(&mut archive, file, &world, progress, Needs::Level)?;
     let mut originals = Vec::new();
     for name in world_folders(&world) {
         let path = data.join(&name);
@@ -563,6 +623,19 @@ struct Item {
     size: Option<u64>,
 }
 
+impl Item {
+    /// The game changes the blocks inside these files. It replaces the other ones as a whole.
+    fn changes_in_place(&self) -> bool {
+        self.path.extension().is_some_and(|end| end == "mca")
+    }
+}
+
+/// Whether a file has the size and the date of before.
+fn is_same_file(path: &Path, before: &fs::Metadata) -> bool {
+    fs::metadata(path)
+        .is_ok_and(|now| now.len() == before.len() && now.modified().ok() == before.modified().ok())
+}
+
 /// Lists a file, or a folder with everything inside it. What does not exist is left out.
 fn collect(data: &Path, name: String, items: &mut Vec<Item>) -> io::Result<()> {
     let path = data.join(&name);
@@ -617,11 +690,32 @@ fn write(
         let Some(source) = if_exists(File::open(&item.path)).map_err(at(&item.path))? else {
             continue;
         };
-        // The server can add data while the app reads, so the size is fixed here
-        let size = source.metadata().map_err(at(&item.path))?.len();
-        zip.start_file(&item.name, options.large_file(size >= LARGE_FILE))
-            .map_err(at(partial))?;
-        copier.copy(&mut source.take(size), &item.path, &mut zip, partial)?;
+        let mut source = source;
+        let mut attempts = 1;
+        loop {
+            let before = source.metadata().map_err(at(&item.path))?;
+            // The server can add data while the app reads, so the size is fixed here
+            let size = before.len();
+            zip.start_file(&item.name, options.large_file(size >= LARGE_FILE))
+                .map_err(at(partial))?;
+            copier.copy(&mut source.take(size), &item.path, &mut zip, partial)?;
+            if !item.changes_in_place() || is_same_file(&item.path, &before) {
+                break;
+            }
+            // Something has saved in the middle, and half of the old file with half of the new one
+            // is a damaged file. The server can write it again soon, but not all the time.
+            if attempts == 5 {
+                let reason = "the server writes it all the time";
+                return Err(at(&item.path)(io::Error::new(
+                    io::ErrorKind::ResourceBusy,
+                    reason,
+                )));
+            }
+            attempts += 1;
+            zip.abort_file().map_err(at(partial))?;
+            thread::sleep(Duration::from_millis(if cfg!(test) { 10 } else { 1000 }));
+            source = File::open(&item.path).map_err(at(&item.path))?;
+        }
     }
     zip.finish()
         .map_err(io::Error::from)
@@ -642,13 +736,18 @@ fn check(
     file: &Path,
     world: &str,
     progress: &mut dyn FnMut(Progress),
+    needs: Needs,
 ) -> io::Result<()> {
     if archive.has_duplicate_names() {
         return Err(at(file)(invalid("it contains two files with one name")));
     }
-    let level = format!("{world}/level.dat");
-    if archive.index_for_name(&level).is_none() {
-        return Err(at(file)(invalid(&format!("it does not contain {level}"))));
+    let levels = LEVELS.map(|name| format!("{world}/{name}"));
+    let has_level = levels
+        .iter()
+        .any(|level| archive.index_for_name(level).is_some());
+    if needs == Needs::Level && !has_level {
+        let reason = format!("it does not contain {}", levels[0]);
+        return Err(at(file)(invalid(&reason)));
     }
     let total = archive.decompressed_size().unwrap_or_default();
     let total = u64::try_from(total).unwrap_or(u64::MAX);
@@ -874,6 +973,92 @@ mod tests {
         assert!(!answer.unwrap());
         assert!(is_extracted, "it asks at the last moment");
         assert_eq!(tree(&server.data), before);
+    }
+
+    #[test]
+    fn copies_again_the_blocks_that_change_in_the_middle() {
+        let server = Server::new();
+        put(&server.data, "world/level.dat", b"level");
+        put(&server.data, "world/region/r.0.0.mca", &vec![1; BUFFER * 2]);
+        let region = server.data.join("world/region/r.0.0.mca");
+        let copy = |changes: usize| {
+            let mut left = changes;
+            draft(
+                &server.data,
+                "world",
+                &server.backups,
+                "a.zip",
+                &mut |now| {
+                    if now.stage == Stage::Copying && left > 0 {
+                        left -= 1;
+                        fs::write(&region, vec![2; BUFFER * 2 + left]).unwrap();
+                    }
+                },
+            )
+        };
+        let backup = copy(1).unwrap().keep().unwrap();
+        let mut archive = open(&backup.path).unwrap();
+        let mut entry = archive.by_name("world/region/r.0.0.mca").unwrap();
+        let mut bytes = Vec::new();
+        entry.read_to_end(&mut bytes).unwrap();
+        assert!(bytes == vec![2; BUFFER * 2], "all of it is the new one");
+        fs::remove_file(&backup.path).unwrap();
+        let error = copy(100).unwrap_err();
+        assert_eq!(error.kind(), io::ErrorKind::ResourceBusy);
+    }
+
+    #[test]
+    fn a_world_with_only_the_old_level_is_a_world() {
+        let server = Server::new();
+        put(&server.data, "world/level.dat_old", b"level");
+        put(&server.data, "world/region/r.0.0.mca", b"blocks");
+        let backup = server.create("world", "a.zip").unwrap();
+        put(&server.data, "world/region/r.0.0.mca", b"other");
+        server.restore(&backup.path, "world").unwrap();
+        let blocks = fs::read(server.data.join("world/region/r.0.0.mca")).unwrap();
+        assert_eq!(blocks, b"blocks");
+    }
+
+    /// Nobody can delete the file while the answer exists.
+    #[cfg(windows)]
+    fn hold(file: &Path) -> File {
+        use std::os::windows::fs::OpenOptionsExt;
+        File::options().read(true).share_mode(0).open(file).unwrap()
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn half_a_world_that_stays_after_a_refusal_is_never_used() {
+        let (server, file) = Server::with_backup("world");
+        for folder in ["world", "world_nether"] {
+            fs::remove_dir_all(server.data.join(folder)).unwrap();
+        }
+        let mut held = None;
+        let answer = restore_if(&file, &server.data, "world", &mut |_| {}, || {
+            let new = server.data.join(RESTORE_FOLDER).join("new");
+            held = Some(hold(&new.join("world/region/r.mca")));
+            false
+        });
+        assert!(answer.is_err(), "a file is in use");
+        drop(held);
+        assert!(!recover(&server.data).unwrap());
+        assert!(!server.data.join("world").exists());
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn a_backup_in_use_does_not_save_the_other_old_ones() {
+        let folder = tempfile::tempdir().unwrap();
+        for name in ["auto-1.zip", "auto-2.zip", "auto-3.zip", "auto-4.zip"] {
+            put(folder.path(), name, b"");
+        }
+        let _held = hold(&folder.path().join("auto-3.zip"));
+        assert!(prune(folder.path(), "auto-", 1, "auto-4.zip").is_err());
+        let left: Vec<_> = fs::read_dir(folder.path())
+            .unwrap()
+            .map(|entry| entry.unwrap().file_name())
+            .collect();
+        assert_eq!(left, ["auto-3.zip", "auto-4.zip"]);
     }
 
     fn put(folder: &Path, name: &str, bytes: &[u8]) {
@@ -1406,10 +1591,24 @@ mod tests {
                 (20, "mine.zip".into()),
             ]
         );
-        assert!(prune(&server.backups, "", 1).is_err());
-        prune(&server.backups, "world-", 2).unwrap();
+        assert!(prune(&server.backups, "", 1, "").is_err());
+        prune(&server.backups, "world-", 2, "world-1.zip").unwrap();
         assert_eq!(found().len(), 3);
-        prune(&server.backups, "world-", 0).unwrap();
+        // Its date says that it is the oldest one, but it is the one that has just been made
+        let clock = tempfile::tempdir().unwrap();
+        for name in ["auto-future-1.zip", "auto-future-2.zip", "auto-new.zip"] {
+            put(clock.path(), name, b"");
+        }
+        let hour_ago = SystemTime::now() - Duration::from_secs(3600);
+        let new = File::options()
+            .write(true)
+            .open(clock.path().join("auto-new.zip"))
+            .unwrap();
+        new.set_modified(hour_ago).unwrap();
+        prune(clock.path(), "auto-", 2, "auto-new.zip").unwrap();
+        let left = tree(clock.path());
+        assert!(left.len() == 2 && left.contains_key("auto-new.zip"));
+        prune(&server.backups, "world-", 0, "world-1.zip").unwrap();
         assert_eq!(
             found(),
             [(50, "world-1.zip".into()), (20, "mine.zip".into())]

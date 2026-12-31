@@ -568,6 +568,10 @@ pub(crate) mod tests {
                 while Path::new("hold").exists() {
                     thread::sleep(Duration::from_millis(10));
                 }
+                // The game writes this file in each save
+                if let Ok(level) = fs::read("world/level.dat") {
+                    fs::write("world/level.dat", level).unwrap();
+                }
                 println!("[Server thread/INFO]: <Bob> ]: Saved the game");
                 thread::sleep(Duration::from_millis(200));
                 println!("[Server thread/INFO]: Saved the game");

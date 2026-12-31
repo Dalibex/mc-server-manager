@@ -24,6 +24,10 @@ pub const SLOW_COMMAND: Duration = Duration::from_secs(60);
 /// To write a large world to the disk.
 const SLOW_SAVE: Duration = Duration::from_secs(5 * 60);
 
+/// A server that closes stops listening some time before its process ends, and until then nobody
+/// knows whether it closes or only fails.
+const PATIENCE: Duration = Duration::from_secs(if cfg!(test) { 2 } else { 60 });
+
 const CLOSING: [&str; 2] = ["Stopping server", "Stopping the server"];
 
 #[derive(Clone)]
@@ -190,13 +194,15 @@ impl Talk {
     /// Lets the server save by itself again, and removes the marker. Returns whether it did not
     /// save by itself until now.
     pub fn turn_saving_on(&self, marker: &Path) -> Result<bool, WorkError> {
+        let start = Instant::now();
         let mut attempts = 0;
         let result = loop {
             attempts += 1;
             match self.ask_to_save_again() {
-                Ok(was_off) => break Ok(was_off),
-                Err(error) if is_closed(&error) => break Err(closed()),
-                Err(error) if attempts == 3 => {
+                // If the first answer was lost, the order of the app was the one that did it
+                Ok(was_off) => break Ok(was_off || attempts > 1),
+                Err(error) if self.has_closed(&error) => break Err(closed()),
+                Err(error) if attempts >= 3 && start.elapsed() >= PATIENCE => {
                     return Err(WorkError::SavingIsOff(error.to_string()));
                 }
                 Err(_) => thread::sleep(Duration::from_secs(1)),
@@ -204,6 +210,15 @@ impl Talk {
         };
         let _ = fs::remove_file(marker);
         result
+    }
+
+    /// Whether an error means that the server is no longer there, or that it says that it closes.
+    fn has_closed(&self, error: &io::Error) -> bool {
+        match self {
+            Self::Console { .. } => error.kind() == io::ErrorKind::BrokenPipe,
+            Self::Rcon { process, .. } => process.and_then(started).is_none(),
+            Self::Docker { .. } => error.to_string().contains("is not running"),
+        }
     }
 }
 
@@ -266,23 +281,17 @@ impl Talk {
                 return Ok(false);
             }
             if log.is_closed || log.has_message_since(first, &CLOSING) {
-                break;
+                return Err(io::ErrorKind::BrokenPipe.into());
             }
             drop(log);
             thread::sleep(Duration::from_millis(100));
         }
-        Err(io::ErrorKind::BrokenPipe.into())
+        Err(io::ErrorKind::TimedOut.into())
     }
 }
 
 fn closed() -> WorkError {
-    WorkError::CannotSave("the server closed during the backup".into())
-}
-
-fn is_closed(error: &io::Error) -> bool {
-    use io::ErrorKind::{BrokenPipe, ConnectionRefused};
-    [BrokenPipe, ConnectionRefused].contains(&error.kind())
-        || error.to_string().contains("is not running")
+    WorkError::CannotSave("code:closed".into())
 }
 
 /// After an error, the server must save again too.
