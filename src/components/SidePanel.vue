@@ -1,0 +1,158 @@
+<script setup lang="ts">
+import { shallowRef, useId } from "vue";
+import { useI18n } from "vue-i18n";
+import type { Server, ServerState } from "../api";
+import { useSidePanel } from "../useSidePanel";
+import ServerIcon from "./ServerIcon.vue";
+import ServerStatus from "./ServerStatus.vue";
+
+/** The list of servers and the buttons of the app. Collapsed, it keeps only their icons, so that
+ * everything is still at hand. */
+const { servers, states, selected } = defineProps<{
+  servers: readonly Server[];
+  states: ReadonlyMap<string, ServerState>;
+  selected: Server | undefined;
+}>();
+const emit = defineEmits<{ select: [server: Server] }>();
+defineSlots<{ default(props: { isCollapsed: boolean }): unknown }>();
+const { t } = useI18n();
+const id = useId();
+const { width, isCollapsed, min, narrowestOpen, highest, resize, reset, toggle, save } =
+  useSidePanel();
+
+/** The pointer is not always on the middle of the border. */
+let offset = 0;
+const isMoving = shallowRef(false);
+
+function grab(event: PointerEvent) {
+  if (event.button !== 0 || !(event.currentTarget instanceof HTMLElement)) return;
+  event.currentTarget.setPointerCapture(event.pointerId);
+  offset = width.value - event.clientX;
+  isMoving.value = true;
+}
+
+function move(event: PointerEvent) {
+  if (isMoving.value) resize(event.clientX + offset);
+}
+
+function release() {
+  if (!isMoving.value) return;
+  isMoving.value = false;
+  save();
+}
+
+const STEP = 16;
+function press(event: KeyboardEvent) {
+  if (event.key === "Enter") return collapseOrOpen();
+  const next = {
+    ArrowLeft: width.value - STEP,
+    // The first step opens a collapsed panel
+    ArrowRight: isCollapsed.value ? narrowestOpen : width.value + STEP,
+    Home: min,
+    End: highest(),
+  }[event.key];
+  if (next === undefined) return;
+  event.preventDefault();
+  resize(next);
+  save();
+}
+
+function collapseOrOpen() {
+  toggle();
+  save();
+}
+
+function restoreWidth() {
+  reset();
+  save();
+}
+</script>
+
+<template>
+  <aside
+    class="relative flex min-h-0 shrink-0 flex-col gap-3 border-r border-line bg-panel py-3"
+    :class="isCollapsed ? 'px-2' : 'px-3'"
+    :style="{ width: `min(${width}px, 45vw)` }"
+  >
+    <div class="flex items-center gap-2" :class="isCollapsed ? 'justify-center' : 'pl-2'">
+      <h1 :id="`${id}-title`" class="mr-auto text-sm font-medium text-muted" :class="{ 'sr-only': isCollapsed }">
+        {{ t("servers") }}
+      </h1>
+      <button
+        type="button"
+        class="grid size-8 place-items-center rounded-lg text-muted transition-colors hover:bg-raised hover:text-text"
+        :aria-expanded="!isCollapsed"
+        :aria-label="t(isCollapsed ? 'panel.open' : 'panel.collapse')"
+        :title="t(isCollapsed ? 'panel.open' : 'panel.collapse')"
+        @click="collapseOrOpen"
+      >
+        <svg viewBox="0 0 16 16" class="size-4" aria-hidden="true">
+          <rect
+            x="1.750"
+            y="2.750"
+            width="12.500"
+            height="10.500"
+            rx="2"
+            fill="none"
+            stroke="currentColor"
+            stroke-width="1.500"
+          />
+          <path v-if="isCollapsed" d="M6 3v10" stroke="currentColor" stroke-width="1.500" />
+          <path v-else d="M2.500 3.500H6v9H2.500Z" fill="currentColor" />
+        </svg>
+      </button>
+    </div>
+    <nav class="min-h-0 flex-1 space-y-1 overflow-y-auto" :aria-labelledby="`${id}-title`">
+      <button
+        v-for="server in servers"
+        :key="server.path"
+        type="button"
+        class="relative flex w-full items-center gap-3 rounded-lg py-2 text-left transition-colors hover:bg-raised"
+        :class="[isCollapsed ? 'justify-center' : 'px-3', { 'bg-raised': server === selected }]"
+        :aria-current="server === selected ? 'true' : undefined"
+        :title="isCollapsed ? server.name : undefined"
+        @click="emit('select', server)"
+      >
+        <ServerIcon :server="server" class="size-8" />
+        <ServerStatus
+          v-if="isCollapsed"
+          is-dot
+          class="absolute right-1.5 bottom-1.5"
+          :status="states.get(server.path)"
+        />
+        <span class="min-w-0" :class="{ 'sr-only': isCollapsed }">
+          <span class="block truncate">{{ server.name }}</span>
+          <span class="block truncate text-xs text-muted">
+            <ServerStatus class="text-text" :status="states.get(server.path)" />
+            · {{ t(`loader.${server.loader}`) }} {{ server.minecraftVersion }}
+          </span>
+        </span>
+      </button>
+    </nav>
+    <div class="grid gap-2"><slot :is-collapsed="isCollapsed" /></div>
+    <div
+      class="group absolute inset-y-0 -right-1.5 z-10 flex w-3 cursor-col-resize touch-none justify-center"
+      role="separator"
+      tabindex="0"
+      aria-orientation="vertical"
+      :aria-label="t('panel.width')"
+      :aria-valuenow="width"
+      :aria-valuemin="min"
+      :aria-valuemax="highest()"
+      :title="t('panel.widthHelp')"
+      @pointerdown="grab"
+      @pointermove="move"
+      @pointerup="release"
+      @pointercancel="release"
+      @lostpointercapture="release"
+      @dblclick="restoreWidth"
+      @keydown="press"
+    >
+      <span
+        class="w-0.5 transition-colors group-hover:bg-brand"
+        :class="{ 'bg-brand': isMoving }"
+        aria-hidden="true"
+      />
+    </div>
+  </aside>
+</template>

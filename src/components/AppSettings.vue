@@ -6,7 +6,9 @@ import { useErrorText } from "../errors";
 import { changePreferences, preferences } from "../preferences";
 import AppDialog from "./AppDialog.vue";
 import ChoiceGroup from "./ChoiceGroup.vue";
+import PanelButton from "./PanelButton.vue";
 
+const { isCollapsed } = defineProps<{ isCollapsed: boolean }>();
 const { t } = useI18n();
 const errorText = useErrorText();
 const id = useId();
@@ -44,24 +46,22 @@ async function changeTray(event: Event) {
 </script>
 
 <template>
-  <button
-    type="button"
-    class="flex items-center justify-center gap-2 rounded-lg px-4 py-2 text-sm text-muted transition-colors hover:bg-raised hover:text-text"
+  <PanelButton
+    class="rounded-lg py-2 text-muted transition-colors hover:bg-raised hover:text-text"
+    :text="t('app.settings')"
+    :is-collapsed="isCollapsed"
     @click="isOpen = true"
   >
-    <svg viewBox="0 0 16 16" class="size-4 shrink-0" aria-hidden="true">
-      <path
-        d="M2 4.500h6m4 0h2M2 11.500h2m4 0h6"
-        fill="none"
-        stroke="currentColor"
-        stroke-width="1.700"
-        stroke-linecap="round"
-      />
-      <circle cx="10" cy="4.500" r="1.900" fill="none" stroke="currentColor" stroke-width="1.700" />
-      <circle cx="6" cy="11.500" r="1.900" fill="none" stroke="currentColor" stroke-width="1.700" />
-    </svg>
-    {{ t("app.settings") }}
-  </button>
+    <path
+      d="M2 4.500h6m4 0h2M2 11.500h2m4 0h6"
+      fill="none"
+      stroke="currentColor"
+      stroke-width="1.700"
+      stroke-linecap="round"
+    />
+    <circle cx="10" cy="4.500" r="1.900" fill="none" stroke="currentColor" stroke-width="1.700" />
+    <circle cx="6" cy="11.500" r="1.900" fill="none" stroke="currentColor" stroke-width="1.700" />
+  </PanelButton>
   <AppDialog v-if="isOpen" :title="t('app.settings')" @close="isOpen = false">
     <div class="mt-3 grid gap-5">
       <ChoiceGroup

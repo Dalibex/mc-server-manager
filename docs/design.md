@@ -132,7 +132,7 @@ The log hides the two lines that the game writes for each RCON connection from t
 
 The user chooses the theme and the language, or leaves both to the system. The interface uses only the color names of `src/style.css`, and each theme gives them values. Text has a contrast of 4.5 or more in both themes. The console and the preview of the message are always dark, as in the game.
 
-The settings live in the core. The page also keeps the last theme and language in its own storage, only to paint the first frame with the right colors.
+The settings live in the core. The page also keeps the last theme and language in its own storage, only to paint the first frame with the right colors. The width of the side panel, and whether it is collapsed, live only there, because the core does not need them.
 
 ## Motion
 
