@@ -20,6 +20,10 @@ jobs:
         os: [windows-latest, ubuntu-24.04]
     runs-on: ${{ matrix.os }}
     timeout-minutes: 30
+    env:
+      # Nobody opens these programs in a debugger, and without that part they are much smaller
+      CARGO_PROFILE_DEV_DEBUG: 0
+      CARGO_INCREMENTAL: 0
     steps:
       - uses: actions/checkout@v7
       - name: Install the libraries that Tauri needs on Linux
@@ -37,6 +41,21 @@ jobs:
         run: pnpm test
       - name: Check types and build the interface
         run: pnpm build
+      - name: Read the version of Rust
+        id: rust
+        shell: bash
+        run: echo "version=$(rustc -V | cut -d ' ' -f 2)" >> "$GITHUB_OUTPUT"
+      # The libraries take most of the time, and they only change with the lock file
+      - name: Restore the compiled libraries
+        id: libraries
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            ~/.cargo/registry/index
+            ~/.cargo/registry/cache
+            target
+          key: rust-${{ matrix.os }}-${{ steps.rust.outputs.version }}-${{ hashFiles('Cargo.lock', '**/Cargo.toml') }}
+          restore-keys: rust-${{ matrix.os }}-${{ steps.rust.outputs.version }}-
       - name: Check the Rust format
         run: cargo fmt --all --check
       - name: Lint the Rust code
@@ -45,3 +64,16 @@ jobs:
         run: cargo test --workspace --locked
       - name: Build the app
         run: pnpm tauri build --debug --no-bundle
+      # A pull request can read what `main` saves, but not the other way around
+      - name: Leave only the libraries to save
+        if: github.ref == 'refs/heads/main' && steps.libraries.outputs.cache-hit != 'true'
+        run: cargo clean -p mcsm-core -p mc-server-manager
+      - name: Save the compiled libraries
+        if: github.ref == 'refs/heads/main' && steps.libraries.outputs.cache-hit != 'true'
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            ~/.cargo/registry/index
+            ~/.cargo/registry/cache
+            target
+          key: ${{ steps.libraries.outputs.cache-primary-key }}
