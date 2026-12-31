@@ -32,11 +32,11 @@ test("a change that fails does not stay, and the next one works", async () => {
   const { invoke } = vi.mocked(await import("@tauri-apps/api/core"));
   const { changePreferences, preferences } = await import("./preferences");
   invoke.mockRejectedValueOnce("code:denied");
-  await expect(changePreferences({ stayInTray: true })).rejects.toBe("code:denied");
-  expect(preferences.value.stayInTray).toBe(false);
-  invoke.mockResolvedValue(undefined);
-  await changePreferences({ stayInTray: true });
+  await expect(changePreferences({ stayInTray: false })).rejects.toBe("code:denied");
   expect(preferences.value.stayInTray).toBe(true);
+  invoke.mockResolvedValue(undefined);
+  await changePreferences({ stayInTray: false });
+  expect(preferences.value.stayInTray).toBe(false);
 });
 
 test("starts with the last look, and ignores a strange one", async () => {

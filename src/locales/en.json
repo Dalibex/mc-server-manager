@@ -122,13 +122,18 @@
   "leave": {
     "title": {
       "servers": "A server is running",
-      "backups": "Automatic backups are on"
+      "backups": "Automatic backups are on",
+      "tray": "The app goes on in the hidden icons"
     },
     "text": {
-      "servers": "If you leave it running, the app stays next to the clock until the server stops.",
-      "backups": "Your server continues without the app, but its automatic backups only work while the app is open. It can stay next to the clock."
+      "servers": "If you close the app, it saves the world and stops the server first. You can also leave it running, and the app stays in the hidden icons until the server stops.",
+      "backups": "Your server continues without the app, but its automatic backups only work while the app is open. It can stay in the hidden icons.",
+      "tray": "They are in the taskbar, behind the arrow next to the clock. From there, the app goes on with your servers and their automatic backups, and you can open it again. To change it, go to the settings of the app."
     },
-    "keep": "Keep in the background",
+    "again": "If you close the window again, the app saves and stops the server.",
+    "keep": "Keep in the hidden icons",
+    "understood": "Got it",
+    "shutdown": "Saving the worlds of Minecraft. Wait a moment.",
     "stop": "Save and stop",
     "stopping": "Saving and stopping",
     "stoppingText": "The app closes by itself when it finishes.",
@@ -202,7 +207,7 @@
     "customNumber": "Custom",
     "copies": "backups",
     "needed": "If it is like the last one, {n} backup will take about {size}. When there are more, the app deletes the oldest automatic one. | If they are like the last one, {n} backups will take about {size}. When there are more, the app deletes the oldest automatic one.",
-    "automaticText": "Only the time with players counts, while the app is open or next to the clock. The app never deletes manual backups by itself.",
+    "automaticText": "Only the time with players counts, while the app is open or in the hidden icons. The app never deletes manual backups by itself.",
     "empty": "This server has no backups yet.",
     "total": "{n} backup, {size} | {n} backups, {size} in total",
     "restore": "Restore",
@@ -584,7 +589,7 @@
     },
     "language": "Language",
     "systemLanguage": "System",
-    "stayInTray": "Stay next to the clock when I close the window",
+    "stayInTray": "Stay in the hidden icons when I close the window",
     "stayInTrayText": "The app goes on measuring the servers and making the automatic backups, and your servers stay open. To close it, use the menu of its icon.",
     "error": "The change could not be saved",
     "close": "Close"

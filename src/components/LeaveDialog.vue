@@ -1,16 +1,23 @@
 <script setup lang="ts">
 import { computed, onMounted, onUnmounted, shallowRef } from "vue";
 import { useI18n } from "vue-i18n";
-import { keepInBackground, onAskBeforeClosing, stopAndExit, type NeedsApp } from "../api";
+import {
+  closingQuestionIsOpen,
+  keepInBackground,
+  onAskBeforeClosing,
+  stopAndExit,
+  type ClosingQuestion,
+} from "../api";
 import { useErrorText } from "../errors";
 import AppDialog from "./AppDialog.vue";
 
 const { t } = useI18n();
 const errorText = useErrorText();
 const step = shallowRef<"closed" | "asking" | "stopping">("closed");
-const reason = shallowRef<NeedsApp>("servers");
+const question = shallowRef<ClosingQuestion>("servers");
 const busy = shallowRef(false);
-const stopText = computed(() => t(reason.value === "servers" ? "leave.stop" : "leave.close"));
+const stopText = computed(() => t(question.value === "servers" ? "leave.stop" : "leave.close"));
+const keepText = computed(() => t(question.value === "tray" ? "leave.understood" : "leave.keep"));
 const error = shallowRef<string | null>(null);
 
 async function run(action: () => Promise<void>) {
@@ -28,12 +35,20 @@ function stop() {
   void run(stopAndExit);
 }
 
-const keep = () => run(keepInBackground);
+const keep = () => run(() => keepInBackground(question.value === "tray"));
 
-const listening = onAskBeforeClosing((why) => {
+const listening = onAskBeforeClosing((asked) => {
+  void closingQuestionIsOpen();
+  const isAgain = step.value === "asking" && question.value === asked;
   error.value = null;
-  reason.value = why;
-  if (step.value === "closed") step.value = "asking";
+  if (step.value === "stopping") return;
+  question.value = asked;
+  step.value = "asking";
+  // The user insists on closing the window. Nothing is lost: the servers save first.
+  if (isAgain && !busy.value) {
+    if (asked === "tray") void keep();
+    else stop();
+  }
 });
 onMounted(() => listening);
 onUnmounted(async () => (await listening)());
@@ -43,18 +58,34 @@ onUnmounted(async () => (await listening)());
   <AppDialog
     v-if="step !== 'closed'"
     :key="step"
-    :title="step === 'asking' ? t(`leave.title.${reason}`) : t('leave.stopping')"
+    :title="step === 'asking' ? t(`leave.title.${question}`) : t('leave.stopping')"
     @close="step = 'closed'"
   >
-    <p>{{ step === "asking" ? t(`leave.text.${reason}`) : t("leave.stoppingText") }}</p>
+    <p>{{ step === "asking" ? t(`leave.text.${question}`) : t("leave.stoppingText") }}</p>
+    <p v-if="step === 'asking' && question === 'servers'" class="text-sm">{{ t("leave.again") }}</p>
     <p v-if="error" role="alert" class="text-warn">{{ error }}</p>
     <template #actions>
       <template v-if="step === 'asking'">
-        <button type="button" class="btn" autofocus @click="step = 'closed'">
+        <button
+          v-if="question !== 'tray'"
+          type="button"
+          class="btn"
+          autofocus
+          @click="step = 'closed'"
+        >
           {{ t("cancel") }}
         </button>
-        <button type="button" class="btn" :disabled="busy" @click="keep">{{ t("leave.keep") }}</button>
-        <button type="button" class="btn btn-brand" @click="stop">
+        <button
+          type="button"
+          class="btn"
+          :class="{ 'order-1 btn-brand': question === 'tray' }"
+          :autofocus="question === 'tray'"
+          :disabled="busy"
+          @click="keep"
+        >
+          {{ keepText }}
+        </button>
+        <button type="button" class="btn" :class="{ 'btn-brand': question !== 'tray' }" @click="stop">
           {{ stopText }}
         </button>
       </template>

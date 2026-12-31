@@ -146,7 +146,7 @@ export interface Preferences {
   showSkins: boolean;
   theme: "system" | "dark" | "light";
   language: "system" | "en" | "es";
-  /** The app goes on next to the clock after the window closes. */
+  /** The app goes on in the hidden icons after the window closes. */
   stayInTray: boolean;
 }
 
@@ -330,19 +330,25 @@ export const killServer = (server: Server) => invoke<void>("kill_server", { serv
 /** Saves and closes the servers of the app, and then closes the app. */
 export const stopAndExit = () => invoke<void>("stop_and_exit");
 
-export const keepInBackground = () => invoke<void>("keep_in_background");
+/** Closes the window and leaves the icon. With `stays`, the app goes on also without servers. */
+export const keepInBackground = (stays: boolean) => invoke<void>("keep_in_background", { stays });
 
-/** The texts of the icon next to the clock, for when there is no window. */
+/** Tells the app that the page works. Without it, the app closes the window by itself. */
+export const closingQuestionIsOpen = () => invoke<void>("closing_question_is_open");
+
+/** The texts of the hidden icon, for when there is no window. */
 export const setTrayTexts = (texts: {
   serverIsOn: string;
   open: string;
   stopAndQuit: string;
   quit: string;
+  shutdown: string;
 }) => invoke<void>("set_tray_texts", { texts });
 
-/** What ends when the app closes: servers, or only the automatic backups of others. */
-export type NeedsApp = "servers" | "backups";
+/** What ends when the app closes: servers, or only the automatic backups of others. With `tray`,
+ * nothing ends, but the user does not know yet where the app goes. */
+export type ClosingQuestion = "servers" | "backups" | "tray";
 
-export const onAskBeforeClosing = (ask: (reason: NeedsApp) => void) =>
-  listen<NeedsApp>("ask-before-closing", (event) => ask(event.payload));
+export const onAskBeforeClosing = (ask: (question: ClosingQuestion) => void) =>
+  listen<ClosingQuestion>("ask-before-closing", (event) => ask(event.payload));
 

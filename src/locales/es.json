@@ -122,13 +122,18 @@
   "leave": {
     "title": {
       "servers": "Hay un server encendido",
-      "backups": "Hay copias automáticas activas"
+      "backups": "Hay copias automáticas activas",
+      "tray": "La app sigue en los iconos ocultos"
     },
     "text": {
-      "servers": "Si lo dejas encendido, la app se queda junto al reloj hasta que se apague.",
-      "backups": "Tu server sigue encendido sin la app, pero sus copias automáticas solo se hacen con ella abierta. Puede quedarse junto al reloj."
+      "servers": "Si cierras la app, antes guarda el mundo y apaga el server. También puedes dejarlo encendido, y la app se queda en los iconos ocultos hasta que se apague.",
+      "backups": "Tu server sigue encendido sin la app, pero sus copias automáticas solo se hacen con ella abierta. Puede quedarse en los iconos ocultos.",
+      "tray": "Están en la barra de tareas, en la flecha que hay junto al reloj. Desde ahí la app sigue cuidando tus servers y haciendo las copias automáticas, y puedes volver a abrirla. Para que no lo haga, cámbialo en Ajustes de la app."
     },
-    "keep": "Dejar en segundo plano",
+    "again": "Si vuelves a cerrar la ventana, la app guarda y apaga.",
+    "keep": "Dejar en iconos ocultos",
+    "understood": "Entendido",
+    "shutdown": "Guardando los mundos de Minecraft. Espera un momento.",
     "stop": "Guardar y apagar",
     "stopping": "Guardando y apagando",
     "stoppingText": "La app se cerrará sola cuando termine.",
@@ -202,7 +207,7 @@
     "customNumber": "Personalizado",
     "copies": "copias",
     "needed": "Si es como la última, {n} copia ocupará unos {size}. Cuando haya más, la app borra la automática más antigua. | Si son como la última, {n} copias ocuparán unos {size}. Cuando haya más, la app borra la automática más antigua.",
-    "automaticText": "Solo cuenta el tiempo con jugadores dentro y la app abierta, también junto al reloj. Las copias manuales no se borran solas.",
+    "automaticText": "Solo cuenta el tiempo con jugadores dentro y la app abierta, también en los iconos ocultos. Las copias manuales no se borran solas.",
     "empty": "Todavía no hay copias de este server.",
     "total": "{n} copia, {size} | {n} copias, {size} en total",
     "restore": "Restaurar",
@@ -584,7 +589,7 @@
     },
     "language": "Idioma",
     "systemLanguage": "Sistema",
-    "stayInTray": "Seguir junto al reloj al cerrar la ventana",
+    "stayInTray": "Seguir en los iconos ocultos al cerrar la ventana",
     "stayInTrayText": "La app sigue midiendo los servers y haciendo las copias automáticas, y tus servers siguen encendidos. Para cerrarla del todo, usa el menú de su icono.",
     "error": "No se ha podido guardar el cambio",
     "close": "Cerrar"

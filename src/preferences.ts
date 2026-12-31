@@ -7,7 +7,7 @@ const DEFAULTS: Preferences = {
   showSkins: false,
   theme: "system",
   language: "system",
-  stayInTray: false,
+  stayInTray: true,
 };
 /** The page needs the look before the settings arrive, so that the window does not flash. The
  * settings of the app are the ones that count. */
@@ -73,6 +73,7 @@ export function useLook() {
       open: t("leave.open"),
       stopAndQuit: t("leave.stop"),
       quit: t("leave.close"),
+      shutdown: t("leave.shutdown"),
     };
     // Without them, the icon has its texts in English
     setTrayTexts(texts).catch(() => undefined);

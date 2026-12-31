@@ -90,7 +90,7 @@ impl Talk {
     }
 
     /// Writes the whole world to the disk, and returns when it is there.
-    fn save(&self) -> io::Result<()> {
+    pub fn save(&self) -> io::Result<()> {
         const COMMAND: &str = "save-all flush";
         const SAVED: [&str; 2] = ["Saved the game", "Saved the world"];
         const FAILED: [&str; 1] = ["Unable to save the game"];

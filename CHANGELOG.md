@@ -10,6 +10,7 @@ This file lists the changes that a user of the app can notice. It follows [Keep 
 - The log of the console shows what your commands write in green, and a filter shows only those lines.
 - Any frequency and number of automatic backups, with the space that they will take.
 - The side panel can collapse to its icons, and its border moves to change the width.
+- Windows waits until the servers have saved when you shut down the computer or sign out.
 - Choice of the part of an image that becomes the icon of a server.
 - Any item or block of Minecraft as the icon of a server, if the game is installed on the computer.
 - Backups of a server with Docker while Docker is closed. The app discards the backup if Docker opens in the middle.
@@ -19,6 +20,8 @@ This file lists the changes that a user of the app can notice. It follows [Keep 
 - A command with no answer says what happened, such as "Sent to the chat" after `say`.
 - The app asks before a backup, and says how much space it will take.
 - Before a restore, the app says clearly that it saves the current world first, and how much space that takes.
+- The app goes on in the hidden icons when its window closes, unless you turn it off. The first time, it says where it is.
+- With that option off, a second attempt to close the window saves and stops the servers before the app closes.
 - In Spanish, the hardcore mode has the name that players use.
 - Round buttons with an icon start, stop and restart a server. The app always asks before a stop or a restart.
 
