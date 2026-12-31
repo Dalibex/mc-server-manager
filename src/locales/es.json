@@ -275,6 +275,12 @@
   "restarting": "Se volverá a encender cuando termine de guardar y se apague.",
   "playersInside": "Hay {n} jugador dentro | Hay {n} jugadores dentro",
   "playersInsideText": "Se desconectarán.",
+  "times": {
+    "closed": "Se cerró el {date}",
+    "total": "Tiempo total de ejecución",
+    "totalText": "Tiempo de encendido desde que se creó el mundo.",
+    "years": "{n} año | {n} años"
+  },
   "usage": {
     "players": "Jugadores",
     "memory": "Memoria",

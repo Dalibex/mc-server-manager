@@ -78,9 +78,16 @@ export function topOf(points: readonly ChartPoint[]): number {
   return [10, 25, 50].find((top) => peak <= top * 0.9) ?? 100;
 }
 
-/** Writes a time such as `2 h 05 min 09 s`. The units are the same in every language. */
-export function durationText(milliseconds: number): string {
+const YEAR = 365 * 86_400;
+
+/** Writes a time such as `2 h 05 min 09 s`. The units are the same in every language, except the
+ * years, and `yearsText` writes them. */
+export function durationText(milliseconds: number, yearsText?: (years: number) => string): string {
   const total = Math.max(0, Math.floor(milliseconds / 1000));
+  const years = Math.floor(total / YEAR);
+  if (yearsText && years) {
+    return `${yearsText(years)} ${durationText((total % YEAR) * 1000)}`;
+  }
   const units = [
     [Math.floor(total / 86_400), "d"],
     [Math.floor(total / 3600) % 24, "h"],

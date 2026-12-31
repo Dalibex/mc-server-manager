@@ -1,10 +1,11 @@
 <script setup lang="ts">
-import { computed, shallowRef, useId } from "vue";
+import { computed, onScopeDispose, shallowRef, useId } from "vue";
 import { useI18n } from "vue-i18n";
 import { looksClosed, type Server, type ServerState } from "../api";
 import { useErrorText } from "../errors";
-import type { Range } from "../usage";
+import { durationText, type Range } from "../usage";
 import { useOnlinePlayers } from "../useOnlinePlayers";
+import { useWorldTimes } from "../useWorldTimes";
 import GameOptions from "./GameOptions.vue";
 import IconDialog from "./IconDialog.vue";
 import LaunchSettings from "./LaunchSettings.vue";
@@ -43,7 +44,7 @@ const emit = defineEmits<{
   rescan: [];
   dismiss: [];
 }>();
-const { t } = useI18n();
+const { t, d } = useI18n();
 
 const errorText = useErrorText();
 const id = useId();
@@ -74,6 +75,20 @@ const { online, count: onlineCount } = useOnlinePlayers(
   () => state,
 );
 const onlineNames = computed(() => online.value.map(({ name }) => name).join(", "));
+
+const now = shallowRef(Date.now());
+const timer = setInterval(() => {
+  if (!document.hidden) now.value = Date.now();
+}, 1000);
+onScopeDispose(() => clearInterval(timer));
+const times = useWorldTimes(
+  () => server,
+  () => state,
+  () => now.value,
+);
+const totalText = computed(() =>
+  times.value ? durationText(times.value.total, (years) => t("times.years", years)) : null,
+);
 
 const port = computed(() => state?.port ?? server.port);
 const isOff = computed(() => state?.state === "stopped");
@@ -122,6 +137,9 @@ const reasonText = computed(() => {
             <p class="text-muted">
               <ServerStatus role="status" class="font-medium text-text" :status="state" />
               <template v-if="port"> · {{ t("port", { port }) }}</template>
+            </p>
+            <p v-if="times?.closed" class="text-sm text-muted">
+              {{ t("times.closed", { date: d(times.closed, "long") }) }}
             </p>
           </div>
         </div>
@@ -233,6 +251,11 @@ const reasonText = computed(() => {
             </dd>
           </div>
         </dl>
+        <div v-if="totalText" class="rounded-xl bg-raised p-4">
+          <p class="text-sm text-muted">{{ t("times.total") }}</p>
+          <p class="text-lg font-medium tabular-nums">{{ totalText }}</p>
+          <p class="text-sm text-muted">{{ t("times.totalText") }}</p>
+        </div>
         <ServerFolder :key="`folder-${server.path}`" :server="server" />
       </template>
     </div>

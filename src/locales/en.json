@@ -275,6 +275,12 @@
   "restarting": "It starts again when it has saved and stopped.",
   "playersInside": "{n} player is inside | {n} players are inside",
   "playersInsideText": "They will be disconnected.",
+  "times": {
+    "closed": "Closed on {date}",
+    "total": "Total running time",
+    "totalText": "How long the server has been on since the world was created.",
+    "years": "{n} year | {n} years"
+  },
   "usage": {
     "players": "Players",
     "memory": "Memory",

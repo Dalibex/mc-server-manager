@@ -270,6 +270,19 @@ export const gameItems = (language: string) => invoke<ArrayBuffer>("game_items",
 export const openGameOptions = (server: Server) =>
   invoke<void>("open_game_options", { server: server.path });
 
+/** In seconds. The last two are since 1970. */
+export interface WorldTimes {
+  /** How long the world has run. */
+  total: number;
+  /** When the game wrote that total. */
+  saved: number | null;
+  /** When the server wrote its last line. */
+  lastLine: number | null;
+}
+/** It is null when the server has no world yet. */
+export const worldTimes = (server: Server) =>
+  invoke<WorldTimes | null>("world_times", { server: server.path });
+
 /** Opens the folder of the server in the file manager of the system. */
 export const openFolder = (server: Server) =>
   invoke<void>("open_folder", { server: server.path });
