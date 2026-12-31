@@ -15,6 +15,7 @@
   "emptyText": "Cada server debe estar en su propia subcarpeta.",
   "loading": "Buscando servers",
   "error": "No se ha podido leer la carpeta",
+  "settingsError": "No se han podido leer los ajustes de la app",
   "type": "Tipo",
   "version": "Versión de Minecraft",
   "port": "Puerto {port}",
@@ -59,9 +60,9 @@
   "turnOn": "Encender",
   "turnOff": "Guardar y apagar",
   "confirm": {
-    "stop": "¿Apagar el server?",
+    "stop": "¿Apagar {name}?",
     "stopText": "El server guarda el mundo y se apaga.",
-    "restart": "¿Reiniciar el server?",
+    "restart": "¿Reiniciar {name}?",
     "restartText": "El server guarda el mundo, se apaga y se vuelve a encender."
   },
   "openedOutside": "Se abrió fuera de la app y no tiene RCON. Apágalo desde su ventana.",
@@ -69,9 +70,14 @@
   "dockerError": "Docker ha dado este error:",
   "waitingFor": "Se encenderá cuando {name} termine de guardar y se apague.",
   "actionFailed": "No se ha podido hacer",
+  "warning": {
+    "action": "La última acción ha fallado",
+    "docker": "Docker ha dado un error",
+    "savingIsOff": "Ya no guarda solo"
+  },
   "kill": {
     "action": "Forzar cierre",
-    "title": "¿Forzar el cierre?",
+    "title": "¿Forzar el cierre de {name}?",
     "text": "Se perderá lo que el server aún no haya guardado, y el mundo puede quedar dañado.",
     "wait": "Seguir esperando"
   },
@@ -89,6 +95,7 @@
     "portInUseByProgram": "Otro programa ya usa el puerto {port}.",
     "cannotStopOther": "La app no puede apagarlo. Apágalo tú y vuelve a intentarlo.",
     "stopOther": "Guardar y apagar el otro",
+    "otherNotStopped": "Docker no ha podido apagar {name}, así que este server no se ha encendido.",
     "otherPort": "Usar el puerto {port}",
     "lowMemory": "El server puede usar hasta {needed} de memoria y ahora hay {free} libres. El PC puede ir muy lento.",
     "anyway": "Encender igualmente",
@@ -298,13 +305,13 @@
     "limit": "límite: {memory}",
     "now": "ahora",
     "measuring": "Midiendo",
-    "summary": "{title}, últimos {time}: ahora {now}, media {average}, máximo {highest}",
+    "summary": "{title}, desde hace {time}: ahora {now}, media {average}, máximo {highest}",
     "title": "Uso del PC",
     "range": "Tiempo que se muestra",
     "average": "Media",
     "highest": "Máximo",
     "ago": "hace {time}",
-    "pastSummary": "{title}, últimos {time}: media {average}, máximo {highest}"
+    "pastSummary": "{title}, desde hace {time}: media {average}, máximo {highest}"
   },
   "game": {
     "title": "Opciones del juego",
@@ -424,7 +431,7 @@
       "server-port": "Puerto",
       "server-port-text": "Los jugadores lo necesitan para entrar si no es 25565.",
       "server-ip": "Dirección del PC",
-      "server-ip-text": "Déjala vacía si no sabes que la necesitas. Con una equivocada, el server no arranca.",
+      "server-ip-text": "Con una dirección equivocada, el server no arranca. Déjala vacía salvo que sepas que la necesitas.",
       "enable-status": "Mostrar en la lista de servers",
       "enable-status-text": "Sin esto, el server parece cerrado en la lista, pero se puede entrar. Esta app también ve menos.",
       "enable-rcon": "Consola remota (RCON)",
@@ -528,7 +535,11 @@
     "sameProject": "Otra carpeta usa el mismo nombre de proyecto de Docker, y Docker apagaría su server para encender este. Pon otro valor en `name` dentro del archivo Compose de este server.",
     "noAnswer": "El comando se ha enviado, pero el server no ha dicho cómo ha ido. Mira el registro antes de repetirlo.",
     "noFolder": "Este server todavía no tiene su carpeta de datos. Enciéndelo una vez primero.",
-    "shuttingDown": "El ordenador se está apagando, así que el server no se ha encendido."
+    "shuttingDown": "El PC se está apagando, así que el server no se ha encendido.",
+    "closing": "La app se está cerrando.",
+    "mustBeStopped": "El server tiene que estar apagado.",
+    "unknownState": "No se sabe si el server está encendido.",
+    "otherWorld": "El server está usando otro mundo que el de sus archivos. Reinícialo para hacer la copia."
   },
   "stopToChangeFolder": "Apaga los servers de la app para cambiar de carpeta.",
   "javaOptions": {

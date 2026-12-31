@@ -15,6 +15,7 @@
   "emptyText": "Each server must be in its own subfolder.",
   "loading": "Looking for servers",
   "error": "The folder could not be read",
+  "settingsError": "The settings of the app could not be read",
   "type": "Type",
   "version": "Minecraft version",
   "port": "Port {port}",
@@ -59,9 +60,9 @@
   "turnOn": "Start",
   "turnOff": "Save and stop",
   "confirm": {
-    "stop": "Stop the server?",
+    "stop": "Stop {name}?",
     "stopText": "The server saves the world and stops.",
-    "restart": "Restart the server?",
+    "restart": "Restart {name}?",
     "restartText": "The server saves the world, stops and starts again."
   },
   "openedOutside": "It was opened outside the app and has no RCON. Stop it from its own window.",
@@ -69,9 +70,14 @@
   "dockerError": "Docker gave this error:",
   "waitingFor": "It starts when {name} has saved and stopped.",
   "actionFailed": "That did not work",
+  "warning": {
+    "action": "The last action failed",
+    "docker": "Docker gave an error",
+    "savingIsOff": "It does not save by itself any more"
+  },
   "kill": {
     "action": "Force it to close",
-    "title": "Force it to close?",
+    "title": "Force {name} to close?",
     "text": "You lose what the server has not saved yet, and the world can be damaged.",
     "wait": "Keep waiting"
   },
@@ -89,6 +95,7 @@
     "portInUseByProgram": "Another program already uses port {port}.",
     "cannotStopOther": "The app cannot stop it. Stop it yourself and try again.",
     "stopOther": "Save and stop the other",
+    "otherNotStopped": "Docker could not stop {name}, so this server did not start.",
     "otherPort": "Use port {port}",
     "lowMemory": "The server can use up to {needed} of memory, and {free} are free now. The computer can become very slow.",
     "anyway": "Start anyway",
@@ -528,7 +535,11 @@
     "sameProject": "Another folder has the same Docker project name, and Docker would stop its server to start this one. Write another value in `name` in the Compose file of this server.",
     "noAnswer": "The command was sent, but the server did not say how it went. Look at the log before you repeat it.",
     "noFolder": "This server has no folder for its data yet. Start it once first.",
-    "shuttingDown": "The computer is shutting down, so the server has not started."
+    "shuttingDown": "The computer is shutting down, so the server has not started.",
+    "closing": "The app is closing.",
+    "mustBeStopped": "The server must be stopped.",
+    "unknownState": "It is not known whether the server is running.",
+    "otherWorld": "The server uses another world than the one in its files. Restart it to back it up."
   },
   "stopToChangeFolder": "Stop the servers of the app to change the folder.",
   "javaOptions": {
