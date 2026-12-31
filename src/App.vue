@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, onMounted, ref, watch, watchEffect } from "vue";
+import { computed, onMounted, onUnmounted, ref, watch, watchEffect } from "vue";
 import { useI18n } from "vue-i18n";
 import * as api from "./api";
 import { useErrorText } from "./errors";
@@ -12,6 +12,7 @@ import PanelButton from "./components/PanelButton.vue";
 import RefreshButton from "./components/RefreshButton.vue";
 import StartDialog from "./components/StartDialog.vue";
 import { loadIcons } from "./serverIcons";
+import { hasDrafts } from "./useGameOptions";
 import { useStart } from "./useStart";
 import { useStates } from "./useStates";
 
@@ -27,6 +28,12 @@ const { states, refreshStates } = useStates(servers, isWaiting);
 const starting = useStart({ servers, states, refresh: refreshStates });
 const { blocked, busy, waiting, failure } = starting;
 watchEffect(() => (isWaiting.value = waiting.value.size > 0));
+// The window can close while the page has something that is not in the core
+watch(
+  () => isWaiting.value || busy.value || hasDrafts.value,
+  (isNeeded) => void api.keepPage(isNeeded).catch(() => undefined),
+  { immediate: true },
+);
 const selectedPath = ref<string | null>(null);
 const loading = ref(true);
 const error = ref<string | null>(null);
@@ -86,18 +93,25 @@ const chooseFolder = () =>
     folder.value = chosen.folder;
   });
 
+/** The user tried it from the hidden icon, and the app has a question about it. */
+async function startWanted() {
+  if (!servers.value.length) return;
+  const wanted = await api.takeWantedStart().catch(() => null);
+  const server = servers.value.find(({ path }) => path === wanted);
+  if (!server) return;
+  selectedPath.value = server.path;
+  void starting.start(server);
+}
+const listening = api.onStartWanted(() => void startWanted());
+onUnmounted(async () => (await listening)());
+
 onMounted(() =>
   run(async () => {
     const settings = await api.loadSettings();
     folder.value = settings.serversFolder;
     setPreferences(settings);
     if (folder.value) servers.value = await api.listServers();
-    // The user tried it from the hidden icon, and the app has a question about it
-    const wanted = await api.takeWantedStart().catch(() => null);
-    const server = servers.value.find(({ path }) => path === wanted);
-    if (!server) return;
-    selectedPath.value = server.path;
-    void starting.start(server);
+    await startWanted();
   }),
 );
 </script>
@@ -120,6 +134,7 @@ onMounted(() =>
           <PanelButton
             class="btn"
             :text="t('changeFolder')"
+            :note="hasOwnServers ? t('stopToChangeFolder') : undefined"
             :is-collapsed="isCollapsed"
             :disabled="loading || hasOwnServers"
             @click="chooseFolder"
@@ -185,6 +200,6 @@ onMounted(() =>
       @accept-eula="starting.acceptEulaAndStart"
       @stop-other="starting.stopOtherAndStart"
     />
-    <LeaveDialog />
+    <LeaveDialog :has-servers="hasOwnServers" @stop="starting.stopAllWaiting" />
   </div>
 </template>

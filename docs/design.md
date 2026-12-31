@@ -82,6 +82,7 @@ The servers are children of the app. No way to close the app may end one without
 - **Closing the window leaves the app in the hidden icons**, also without servers. This is on by default, and the first time the app says where it goes.
 - **The menu of the icon manages the servers.** It lists them with the color of their state, the open ones first, and starts, saves, backs up or stops each one. It asks before a stop. If a start needs an answer, such as another port, the app opens its window.
 - **With that option off, the app asks** what to do with the servers that it started: stop them, or leave them open. In the second case the icon stays until they close. If the user closes the window again, the app saves, stops them and closes.
+- **A page with something of its own only hides**, such as changes without saving, or a server that starts again when it has stopped. It closes when that ends.
 - **If the page has failed, it cannot ask.** After three seconds without a sign of it, the app goes to the hidden icons and the servers stay open.
 - **Windows waits for the worlds** when it shuts down or the user signs out. The app stops its servers, and asks the other ones to save, because Docker opens its containers again later. Windows only gives time to an app with a visible window, so a window of one pixel waits out of the screen. On Linux, the system asks Java to end, and the game saves.
 - **If the app fails, the servers continue**, but the app can no longer write in their console.

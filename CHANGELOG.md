@@ -7,14 +7,14 @@ This file lists the changes that a user of the app can notice. It follows [Keep 
 ### Added
 
 - Button in the summary of a server that opens its folder.
-- The log of the console shows what your commands write in green, and a filter shows only those lines.
+- The log of the console shows in green your commands and what they write in the chat, and a filter shows only those lines.
 - Any frequency and number of automatic backups, with the space that they will take.
 - The side panel can collapse to its icons, and its border moves to change the width.
 - When each server closed, and how long its world has run in total.
 - The menu of the hidden icon shows your servers with the color of their state, and starts, saves, backs up and stops them.
 - Windows waits until the servers have saved when you shut down the computer or sign out.
 - Choice of the part of an image that becomes the icon of a server.
-- Any item or block of Minecraft as the icon of a server, if the game is installed on the computer.
+- Most items and blocks of Minecraft as the icon of a server, if the game is installed on the computer.
 - Backups of a server with Docker while Docker is closed. The app discards the backup if Docker opens in the middle.
 
 ### Changed

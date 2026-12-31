@@ -92,6 +92,7 @@ export function useLook() {
       restoring: t("work.restore"),
       backedUp: t("work.done.backup"),
       backupFailed: t("tray.backupFailed"),
+      restoreFailed: t("tray.restoreFailed"),
       saved: t("tray.saved"),
       failed: t("actionFailed"),
       askStop: t("tray.askStop", { name: "{name}" }),

@@ -20,6 +20,14 @@ test("a running server goes on counting since the last save", () => {
   expect(timesNow({ ...times, saved: null }, state("running"), 9e9)?.total).toBe(3_600_000);
 });
 
+test("a server that is paused, or that has just started, does not count the clock", () => {
+  const hour = 3_600_000;
+  expect(timesNow(times, state("running"), 1_000_000 + 8 * hour)?.total).toBe(hour + 330_000);
+  const usage = { started: 50_000 } as ServerState["usage"];
+  const fresh = { ...state("running"), usage };
+  expect(timesNow(times, fresh, 50_010_000)?.total).toBe(hour + 10_000);
+});
+
 test("without a state or a world there is nothing to say", () => {
   expect(timesNow(times, undefined, 9e9)?.closed).toBeNull();
   expect(timesNow(null, state("stopped"), 9e9)).toBeNull();

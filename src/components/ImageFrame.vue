@@ -76,7 +76,10 @@ function release() {
 
 const zoomTo = (size: number) => (crop.value = zoomCrop(image, crop.value, size));
 
-const wheel = (event: WheelEvent) => zoomTo(crop.value.size * (event.deltaY > 0 ? 1.1 : 1 / 1.1));
+function wheel({ deltaY }: WheelEvent) {
+  // Zero is a movement to the sides
+  if (deltaY) zoomTo(crop.value.size * (deltaY > 0 ? 1.1 : 1 / 1.1));
+}
 
 function press(event: KeyboardEvent) {
   const step = crop.value.size / 20;
@@ -105,7 +108,7 @@ const mostZoom = computed(() => Math.log(limits.value.max / limits.value.min));
       class="relative touch-none overflow-hidden rounded-xl bg-base"
       :class="isMoving ? 'cursor-grabbing' : 'cursor-grab'"
       :style="{ width: `${VIEW}px`, height: `${VIEW}px` }"
-      role="group"
+      role="application"
       tabindex="0"
       :aria-label="t('icon.frame')"
       :aria-describedby="`${id}-help`"

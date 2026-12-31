@@ -49,7 +49,7 @@ function press(event: KeyboardEvent) {
     // The first step opens a collapsed panel
     ArrowRight: isCollapsed.value ? narrowestOpen : width.value + STEP,
     Home: min,
-    End: highest(),
+    End: highest.value,
   }[event.key];
   if (next === undefined) return;
   event.preventDefault();
@@ -72,7 +72,7 @@ function restoreWidth() {
   <aside
     class="relative flex min-h-0 shrink-0 flex-col gap-3 border-r border-line bg-panel py-3"
     :class="isCollapsed ? 'px-2' : 'px-3'"
-    :style="{ width: `min(${width}px, 45vw)` }"
+    :style="{ width: `${width}px` }"
   >
     <div class="flex items-center gap-2" :class="isCollapsed ? 'justify-center' : 'pl-2'">
       <h1 :id="`${id}-title`" class="mr-auto text-sm font-medium text-muted" :class="{ 'sr-only': isCollapsed }">
@@ -138,7 +138,7 @@ function restoreWidth() {
       :aria-label="t('panel.width')"
       :aria-valuenow="width"
       :aria-valuemin="min"
-      :aria-valuemax="highest()"
+      :aria-valuemax="highest"
       :title="t('panel.widthHelp')"
       @pointerdown="grab"
       @pointermove="move"

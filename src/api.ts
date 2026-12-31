@@ -372,6 +372,7 @@ export const TRAY_TEXTS = [
   "restoring",
   "backedUp",
   "backupFailed",
+  "restoreFailed",
   "saved",
   "failed",
   "askStop",
@@ -385,6 +386,11 @@ export const setTrayTexts = (texts: TrayTexts) => invoke<void>("set_tray_texts",
 
 /** The server that the user wanted to start from the hidden icon, if it needs an answer here. */
 export const takeWantedStart = () => invoke<string | null>("take_wanted_start");
+/** The same, when the window was already open. */
+export const onStartWanted = (look: () => void) => listen("start-wanted", look);
+
+/** Whether the page has something that is not in the core. Then, closing the window only hides it. */
+export const keepPage = (isNeeded: boolean) => invoke<void>("keep_page", { isNeeded });
 
 /** What ends when the app closes: servers, or only the automatic backups of others. With `tray`,
  * nothing ends, but the user does not know yet where the app goes. */

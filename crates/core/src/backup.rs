@@ -77,6 +77,19 @@ pub fn create(
     file_name: &str,
     progress: &mut dyn FnMut(Progress),
 ) -> io::Result<Backup> {
+    create_if(data, world, backups, file_name, progress, || Ok(()))
+}
+
+/// Like `create`, but `last_look` can still refuse the backup when it is ready, before it gets its
+/// final name.
+pub fn create_if(
+    data: &Path,
+    world: &str,
+    backups: &Path,
+    file_name: &str,
+    progress: &mut dyn FnMut(Progress),
+    last_look: impl FnOnce() -> io::Result<()>,
+) -> io::Result<Backup> {
     let world = world_name(world)?;
     if !is_safe(file_name) || file_name.contains('/') || !is_zip(Path::new(file_name)) {
         return Err(io::Error::new(
@@ -113,6 +126,7 @@ pub fn create(
         .map_err(at(&partial))?;
     let result = write(file, &partial, &items, progress)
         .and_then(|()| check(&mut open(&partial)?, &partial, &world, progress))
+        .and_then(|()| last_look())
         .and_then(|()| refuse_existing(&target))
         .and_then(|()| rename(&partial, &target));
     if let Err(error) = result {

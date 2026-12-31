@@ -24,6 +24,8 @@ pub const SLOW_COMMAND: Duration = Duration::from_secs(60);
 /// To write a large world to the disk.
 const SLOW_SAVE: Duration = Duration::from_secs(5 * 60);
 
+const CLOSING: [&str; 2] = ["Stopping server", "Stopping the server"];
+
 #[derive(Clone)]
 pub enum Talk {
     Console {
@@ -156,7 +158,7 @@ impl Talk {
             marker,
             is_done: false,
         };
-        self.run("save-off").map_err(cannot_save)?;
+        self.turn_saving_off().map_err(cannot_save)?;
         self.save().map_err(cannot_save)?;
         let result = action();
         saving.is_done = true;
@@ -194,6 +196,38 @@ impl Talk {
 }
 
 impl Talk {
+    /// Returns when the game has read the order. The game runs its commands in turn, so an earlier
+    /// save has ended then, and nobody takes its answer as the one of the next save.
+    fn turn_saving_off(&self) -> io::Result<()> {
+        const COMMAND: &str = "save-off";
+        const OFF: [&str; 4] = [
+            "Automatic saving is now disabled",
+            "Saving is already turned off",
+            // Before Minecraft 1.13
+            "Turned off world auto-saving",
+            "Disabled level saving",
+        ];
+        let Self::Console { log, .. } = self else {
+            return self.run(COMMAND).map(drop);
+        };
+        let first = console::lock(log).next();
+        self.run(COMMAND)?;
+        let start = Instant::now();
+        // A server with other words does not lose its backups because of them
+        while start.elapsed() < SLOW_SAVE {
+            let log = console::lock(log);
+            if log.has_message_since(first, &OFF) {
+                break;
+            }
+            if log.has_message_since(first, &CLOSING) {
+                return Err(io::ErrorKind::BrokenPipe.into());
+            }
+            drop(log);
+            thread::sleep(Duration::from_millis(100));
+        }
+        Ok(())
+    }
+
     /// A server that is closing accepts a command in its console, but it does not answer.
     fn ask_to_save_again(&self) -> io::Result<()> {
         const COMMAND: &str = "save-on";
@@ -204,7 +238,6 @@ impl Talk {
             "Turned on world auto-saving",
             "Enabled level saving",
         ];
-        const CLOSING: [&str; 2] = ["Stopping server", "Stopping the server"];
         let Self::Console { log, .. } = self else {
             return self.run(COMMAND).map(drop);
         };

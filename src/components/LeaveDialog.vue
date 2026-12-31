@@ -11,12 +11,26 @@ import {
 import { useErrorText } from "../errors";
 import AppDialog from "./AppDialog.vue";
 
+const { hasServers } = defineProps<{
+  /** The app has servers open, and they stop if it closes. */
+  hasServers: boolean;
+}>();
+/** The app is about to close, so nothing else may start. */
+const emit = defineEmits<{ stop: [] }>();
 const { t } = useI18n();
 const errorText = useErrorText();
 const step = shallowRef<"closed" | "asking" | "stopping">("closed");
 const question = shallowRef<ClosingQuestion>("servers");
 const busy = shallowRef(false);
-const stopText = computed(() => t(question.value === "servers" ? "leave.stop" : "leave.close"));
+const stopText = computed(() => {
+  if (question.value === "servers") return t("leave.stop");
+  return t(hasServers ? "tray.stopAndQuit" : "leave.close");
+});
+const askText = computed(() => {
+  // Only Windows has hidden icons behind an arrow
+  const isOther = question.value === "tray" && !navigator.userAgent.includes("Windows");
+  return t(isOther ? "leave.text.trayOther" : `leave.text.${question.value}`);
+});
 const keepText = computed(() => t(question.value === "tray" ? "leave.understood" : "leave.keep"));
 const error = shallowRef<string | null>(null);
 
@@ -31,17 +45,24 @@ async function run(action: () => Promise<void>) {
 }
 
 function stop() {
+  emit("stop");
   step.value = "stopping";
   void run(stopAndExit);
 }
 
 const keep = () => run(() => keepInBackground(question.value === "tray"));
 
+/** A double click on the X must not answer a question that nobody has read. */
+const TIME_TO_READ = 1000;
+let askedAt = 0;
+
 const listening = onAskBeforeClosing((asked) => {
   void closingQuestionIsOpen();
   const isAgain = step.value === "asking" && question.value === asked;
   error.value = null;
   if (step.value === "stopping") return;
+  if (isAgain && Date.now() - askedAt < TIME_TO_READ) return;
+  if (!isAgain) askedAt = Date.now();
   question.value = asked;
   step.value = "asking";
   // The user insists on closing the window. Nothing is lost: the servers save first.
@@ -61,7 +82,7 @@ onUnmounted(async () => (await listening)());
     :title="step === 'asking' ? t(`leave.title.${question}`) : t('leave.stopping')"
     @close="step = 'closed'"
   >
-    <p>{{ step === "asking" ? t(`leave.text.${question}`) : t("leave.stoppingText") }}</p>
+    <p>{{ step === "asking" ? askText : t("leave.stoppingText") }}</p>
     <p v-if="step === 'asking' && question === 'servers'" class="text-sm">{{ t("leave.again") }}</p>
     <p v-if="error" role="alert" class="text-warn">{{ error }}</p>
     <template #actions>

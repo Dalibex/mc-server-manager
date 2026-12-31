@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, shallowRef } from "vue";
+import { computed, shallowRef, watch } from "vue";
 import { useI18n } from "vue-i18n";
 import { looksClosed, type ServerState } from "../api";
 import AppDialog from "./AppDialog.vue";
@@ -28,6 +28,16 @@ const canKill = computed(
 const isKnown = computed(() => state.state !== "unknown" || state.port !== null);
 
 const players = computed(() => state.players?.online ?? 0);
+
+/** The server can close, or start a backup, while the user reads the question. */
+const canStillDoIt = computed(() => {
+  if (asked.value === "kill") return canKill.value;
+  const isOpen = state.state === "running" || (state.state === "starting" && asked.value === "stop");
+  return isOpen && state.control !== "none" && state.work === null;
+});
+watch(canStillDoIt, (can) => {
+  if (!can) asked.value = null;
+});
 
 function run(action: Action) {
   asked.value = null;
@@ -112,7 +122,7 @@ function run(action: Action) {
       <template v-if="players">
         <p class="font-medium text-warn">{{ t("playersInside", players) }}</p>
         <p v-if="names" class="break-words">{{ names }}</p>
-        <p>{{ t("playersInsideText") }}</p>
+        <p>{{ t("playersInsideText", players) }}</p>
       </template>
       <template #actions>
         <button type="button" class="btn" autofocus @click="asked = null">{{ t("cancel") }}</button>

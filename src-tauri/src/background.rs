@@ -42,8 +42,13 @@ pub struct Background {
     /// noticed.
     questions: AtomicUsize,
     noticed: AtomicUsize,
-    /// A double click on the icon asks twice for the window.
+    /// The window opens or closes. A double click on the icon asks twice for it.
     opening: Mutex<()>,
+    /// The page has something that is not in the core, such as changes without saving or a server
+    /// that has to start later. Then the window only hides.
+    page_is_needed: AtomicBool,
+    /// It grows with each icon, because a slow look at the servers can end when there is a new one.
+    icons: AtomicUsize,
 }
 
 impl Background {
@@ -92,7 +97,7 @@ pub fn ask_before_closing(window: Window) {
             return ask(&window, Question::Tray);
         }
         // Without the icon, the user decides as if the setting was off
-        if stays && go_to_background(app, true).is_ok() {
+        if stays && go_to_background(app, true, Page::Works).is_ok() {
             return;
         }
         let servers = window.state::<Servers>();
@@ -115,7 +120,7 @@ fn ask(window: &Window, question: Question) {
     let _ = window.emit("ask-before-closing", question);
     thread::sleep(PATIENCE);
     if background.noticed.load(Ordering::SeqCst) < this {
-        let _ = go_to_background(window.app_handle(), false);
+        let _ = go_to_background(window.app_handle(), false, Page::HasFailed);
     }
 }
 
@@ -166,12 +171,36 @@ pub fn keep_in_background(app: AppHandle, stays: bool) -> Result<(), String> {
     if stays {
         crate::change_settings(&app, |settings| settings.knows_tray = true)?;
     }
-    go_to_background(&app, stays)
+    go_to_background(&app, stays, Page::Works)
+}
+
+/// The page says whether the window can close without losing something.
+#[tauri::command(async)]
+pub fn keep_page(app: AppHandle, background: State<'_, Background>, is_needed: bool) {
+    let _opening = background.opening.lock();
+    background.page_is_needed.store(is_needed, Ordering::SeqCst);
+    if !is_needed && background.is_active() {
+        // It has ended while nobody could see it
+        close_windows(&app);
+    }
+}
+
+fn close_windows(app: &AppHandle) {
+    for window in app.webview_windows().into_values() {
+        let _ = window.destroy();
+    }
+}
+
+#[derive(PartialEq)]
+enum Page {
+    Works,
+    HasFailed,
 }
 
 /// `stays` is for an app that goes on also when its servers close.
-fn go_to_background(app: &AppHandle, stays: bool) -> Result<(), String> {
+fn go_to_background(app: &AppHandle, stays: bool, page: Page) -> Result<(), String> {
     let background = app.state::<Background>();
+    let _opening = background.opening.lock();
     // The user can press the button twice
     if background.is_active.swap(true, Ordering::SeqCst) {
         return Ok(());
@@ -181,8 +210,13 @@ fn go_to_background(app: &AppHandle, stays: bool) -> Result<(), String> {
         return Err(error.to_string());
     }
     background.stays.store(stays, Ordering::SeqCst);
-    for window in app.webview_windows().into_values() {
-        window.destroy().map_err(|e| e.to_string())?;
+    if page == Page::Works && background.page_is_needed.load(Ordering::SeqCst) {
+        for window in app.webview_windows().into_values() {
+            window.hide().map_err(|e| e.to_string())?;
+        }
+    } else {
+        background.page_is_needed.store(false, Ordering::SeqCst);
+        close_windows(app);
     }
     if stays {
         return Ok(());
@@ -260,14 +294,20 @@ fn read_entries(app: &AppHandle) -> Vec<Entry> {
 /// Windows can show the menu while it changes, so it only changes when it says something new.
 fn refresh_tray(app: &AppHandle) {
     let background = app.state::<Background>();
+    let icons = background.icons.load(Ordering::SeqCst);
+    let now = (read_entries(app), has_servers(app));
     let Some(icon) = app.tray_by_id(TRAY) else {
         return;
     };
-    let now = (read_entries(app), has_servers(app));
     let mut shown = background
         .shown
         .lock()
         .unwrap_or_else(PoisonError::into_inner);
+    // Another icon has come in the meantime, and it does not have this menu
+    if background.icons.load(Ordering::SeqCst) != icons {
+        background.is_wanted.store(true, Ordering::SeqCst);
+        return;
+    }
     if shown.as_ref() == Some(&now) {
         return;
     }
@@ -302,6 +342,7 @@ fn add_tray(app: &AppHandle) -> tauri::Result<()> {
     let has_servers = has_servers(app);
     // The states can take some seconds, and the window must close now. They come right after.
     let menu = tray::menu(app, &[], &texts, has_servers)?;
+    background.icons.fetch_add(1, Ordering::SeqCst);
     *background
         .shown
         .lock()
@@ -360,6 +401,8 @@ fn ask_from_tray(app: &AppHandle, text: String, agree: Option<String>) -> bool {
 fn quit(app: &AppHandle) {
     let texts = app.state::<Background>().texts();
     if !has_servers(app) || ask_from_tray(app, texts.ask_quit, Some(texts.stop_and_quit)) {
+        // A page that is only hidden could start a server again
+        close_windows(app);
         stop_and_exit(app.clone(), app.state());
     }
 }
@@ -381,9 +424,7 @@ fn run_action(app: &AppHandle, action: Action, path: &Path) {
         };
     };
     let servers = app.state::<Servers>();
-    // What an earlier work said is old now
     remember(None);
-    servers.forget_result(&server);
     let result = match action {
         Action::Start => {
             let all = app.state::<crate::Known>().list();
@@ -445,7 +486,10 @@ pub fn open_window(app: &AppHandle) {
         let servers = app.state::<Servers>();
         let _opening = background.opening.lock();
         if let Some(window) = app.get_webview_window("main") {
-            servers.stay_open(|| {});
+            servers.stay_open(|| background.is_active.store(false, Ordering::SeqCst));
+            app.remove_tray_by_id(TRAY);
+            // The page also looks for it when it opens
+            let _ = window.emit("start-wanted", ());
             let _ = window.show();
             let _ = window.unminimize();
             let _ = window.set_focus();

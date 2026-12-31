@@ -69,8 +69,9 @@ function choose(item: GameItem) {
         {{ t("icon.gameMore", { count: all.items.length }) }}
       </template>
       <template v-else-if="found.length > MOST">
-        {{ t("icon.gameTooMany", { count: found.length - MOST }) }}
+        {{ t("icon.gameTooMany", found.length - MOST) }}
       </template>
+      <template v-else>{{ t("icon.gameFound", found.length) }}</template>
     </p>
   </div>
 </template>

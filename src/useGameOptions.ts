@@ -8,6 +8,11 @@ type Draft = Readonly<Record<string, string>>;
  * open, so nothing is lost when the user looks at another tab or server. */
 const drafts = shallowRef<ReadonlyMap<string, Draft>>(new Map());
 
+/** Whether some server has changes without saving. */
+export const hasDrafts = computed(() =>
+  [...drafts.value.values()].some((draft) => Object.keys(draft).length > 0),
+);
+
 /** The options of the file of a server, and the changes of the user. */
 export function useGameOptions(server: () => Server, isOff: () => boolean) {
   const errorText = useErrorText();

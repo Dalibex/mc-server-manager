@@ -4,7 +4,7 @@ use std::{
     net::{IpAddr, Ipv4Addr, Ipv6Addr, TcpListener},
     path::{Path, PathBuf},
     process::{Child, ChildStdin, Command, Stdio},
-    sync::{Arc, Mutex, MutexGuard, OnceLock, PoisonError},
+    sync::{Arc, Mutex, MutexGuard, OnceLock, PoisonError, Weak},
     thread::{self, JoinHandle},
     time::{Duration, Instant, SystemTime, UNIX_EPOCH},
 };
@@ -69,10 +69,20 @@ pub struct Manager {
     saving_usage: Mutex<()>,
 }
 
+/// The servers that were open when the computer began to shut down.
+pub struct Shutdown {
+    stop: Vec<PathBuf>,
+    /// The ones that have not begun to save yet.
+    save: Vec<(Talk, PathBuf)>,
+    saving: Vec<JoinHandle<()>>,
+}
+
 /// What the app knows about the servers. Keep the lock only for a moment.
 #[derive(Default)]
 struct Servers {
     children: HashMap<PathBuf, Running>,
+    /// The saves that the app has asked for. Each one goes on while somebody has its `Arc`.
+    saves: HashMap<PathBuf, Weak<()>>,
     /// The Docker commands in progress.
     jobs: HashMap<PathBuf, Job>,
     /// The servers that the app asked to stop.
@@ -900,22 +910,34 @@ impl Manager {
             let mut created = None;
             let mut create = || {
                 let name = backup_name(&folder, prefix);
-                let backup = backup::create(&data, &world, &folder, &name, progress)?;
-                created = Some(backup.path);
+                let Some(docker) = &closed_docker else {
+                    let backup = backup::create(&data, &world, &folder, &name, progress)?;
+                    created = Some(backup.path);
+                    return Ok(());
+                };
+                let before = Snapshot::of(&data, &world)?;
+                let mut has_changed = false;
+                let look = || {
+                    has_changed = !is_still_quiet(docker, &data, &world, &before);
+                    if has_changed {
+                        return Err(io::Error::other("the world changed"));
+                    }
+                    Ok(())
+                };
+                let result = backup::create_if(&data, &world, &folder, &name, progress, look);
+                if has_changed {
+                    return Err(WorkError::WorldChanged);
+                }
+                result?;
                 Ok(())
             };
             let result = match &talk {
                 Some(talk) => talk.while_saved(&folder.join(MARKER_FILE), create),
                 None => backup::recover(&data)
                     .map_err(WorkError::from)
-                    .and_then(|_| match &closed_docker {
-                        Some(docker) => while_docker_is_closed(docker, &data, &world, create),
-                        None => create(),
-                    }),
+                    .and_then(|_| create()),
             };
-            if let (Err(WorkError::CannotSave(_) | WorkError::WorldChanged), Some(file)) =
-                (&result, created)
-            {
+            if let (Err(WorkError::CannotSave(_)), Some(file)) = (&result, created) {
                 // It looks like a good one, but the server wrote its world in the middle
                 fs::remove_file(file)?;
             }
@@ -988,7 +1010,8 @@ impl Manager {
         let mut known = lock(&self.servers);
         let is_busy = known.work.contains_key(&server.path)
             || known.jobs.contains_key(&server.path)
-            || known.stopping.contains_key(&server.path);
+            || known.stopping.contains_key(&server.path)
+            || known.is_saving(&server.path);
         if is_busy || known.exit != Exit::No {
             return Err(WorkError::Other("the server is busy".into()));
         }
@@ -1020,43 +1043,69 @@ impl Manager {
 
     /// Asks an open server to write its world to the disk, and returns when it is there.
     pub fn save_world(&self, server: &Server) -> Result<(), WorkError> {
-        // A backup saves the world by itself, and the server must not write during the copy
-        if lock(&self.servers).work.contains_key(&server.path) {
-            return Err(WorkError::Other("the server is busy".into()));
-        }
         let reason = "the app cannot send commands to this server";
         let talk = self
             .talk(server)
             .ok_or_else(|| WorkError::CannotSave(reason.into()))?;
+        let Some(_turn) = lock(&self.servers).begin_save(&server.path) else {
+            return Err(WorkError::Other("the server is busy".into()));
+        };
         talk.save()
             .map_err(|error| WorkError::CannotSave(error.to_string()))
     }
 
-    /// The computer shuts down. The servers of the app save and close, and the other ones that the
-    /// app can talk to only save, because Docker opens its containers again later. The threads end
-    /// when each world is on the disk.
-    pub fn prepare_shutdown(&self) -> Vec<JoinHandle<()>> {
-        let servers = {
+    /// The computer shuts down. The servers of the app will save and close, and the other ones that
+    /// the app can talk to will only save, because Docker opens its containers again later.
+    pub fn begin_shutdown(&self) -> Shutdown {
+        let (stop, others) = {
             let mut known = lock(&self.servers);
             known.notice_ends();
-            known.stop_children();
-            let mut servers = known.list.clone();
-            servers.retain(|server| !known.children.contains_key(&server.path));
-            servers
+            let stop: Vec<_> = known.children.keys().cloned().collect();
+            let mut others = known.list.clone();
+            others.retain(|server| !stop.contains(&server.path));
+            (stop, others)
         };
-        let talks = servers.iter().filter_map(|server| self.talk(server));
-        talks
-            .map(|talk| thread::spawn(move || drop(talk.save())))
-            .collect()
+        let save = others
+            .into_iter()
+            .filter_map(|server| Some((self.talk(&server)?, server.path)))
+            .collect();
+        Shutdown {
+            stop,
+            save,
+            saving: Vec::new(),
+        }
     }
 
-    /// Whether a server of the app is still open, or a backup or a restore goes on.
-    pub fn is_ending(&self) -> bool {
+    /// Goes on with a shutdown, and returns whether the computer still has to wait.
+    pub fn is_ending(&self, shutdown: &mut Shutdown) -> bool {
         let mut known = lock(&self.servers);
         known.notice_ends();
-        // The ones with a backup in progress stop after it
-        known.stop_children();
-        !known.children.is_empty() || !known.work.is_empty()
+        let is_open = |known: &Servers| {
+            let mut stop = shutdown.stop.iter();
+            stop.any(|path| known.children.contains_key(path))
+        };
+        for path in &shutdown.stop {
+            // During a backup, the server stops when it ends
+            if !known.stopping.contains_key(path) && !known.work.contains_key(path) {
+                known.stop_child(path);
+            }
+        }
+        shutdown.save.retain(|(talk, path)| {
+            // A save in the middle of a backup would change the world under the copy
+            let Some(turn) = known.begin_save(path) else {
+                return true;
+            };
+            let talk = talk.clone();
+            shutdown.saving.push(thread::spawn(move || {
+                let _ = talk.save();
+                drop(turn);
+            }));
+            false
+        });
+        is_open(&known)
+            || !known.work.is_empty()
+            || !shutdown.save.is_empty()
+            || !shutdown.saving.iter().all(JoinHandle::is_finished)
     }
 
     /// Asks all the servers of the app to save and close, because the app closes too.
@@ -1095,6 +1144,22 @@ impl Manager {
 }
 
 impl Servers {
+    fn is_saving(&self, folder: &Path) -> bool {
+        let save = self.saves.get(folder);
+        save.is_some_and(|turn| turn.strong_count() > 0)
+    }
+
+    /// A save during a backup would change the world under the copy, and two at once would take the
+    /// answer of each other. The save lasts until the caller drops the answer.
+    fn begin_save(&mut self, folder: &Path) -> Option<Arc<()>> {
+        if self.work.contains_key(folder) || self.is_saving(folder) {
+            return None;
+        }
+        let turn = Arc::new(());
+        self.saves.insert(folder.to_owned(), Arc::downgrade(&turn));
+        Some(turn)
+    }
+
     fn notice_ends(&mut self) {
         let closed: Vec<_> = self
             .children
@@ -1629,25 +1694,14 @@ fn is_docker_closed(status: &Status) -> bool {
     *status == Status::Stopped(Some(Reason::DockerStopped))
 }
 
-/// Copies the world of a container while Docker is closed. The container can start by itself when
-/// Docker opens. On Linux it can even go on without Docker, so a change in the world counts too.
-fn while_docker_is_closed(
-    docker: &Docker,
-    data: &Path,
-    world: &str,
-    create: impl FnOnce() -> Result<(), WorkError>,
-) -> Result<(), WorkError> {
-    let before = Snapshot::of(data, world)?;
-    create()?;
-    let is_closed = docker
+/// Whether nothing has written in the world of a container since `before`, while Docker is closed.
+/// The container can start by itself when Docker opens. On Linux it can even go on without Docker,
+/// so a change in the world counts too.
+fn is_still_quiet(docker: &Docker, data: &Path, world: &str, before: &Snapshot) -> bool {
+    docker
         .containers()
-        .is_err_and(|status| is_docker_closed(&status));
-    let is_same = Snapshot::of(data, world).is_ok_and(|after| after == before);
-    if is_closed && is_same {
-        Ok(())
-    } else {
-        Err(WorkError::WorldChanged)
-    }
+        .is_err_and(|status| is_docker_closed(&status))
+        && Snapshot::of(data, world).is_ok_and(|after| after == *before)
 }
 
 /// Windows does not let anyone read a file that the game has locked. Two processes damage a world.
@@ -2350,44 +2404,112 @@ mod tests {
         let server = &world.servers[0];
         write_world(server, "world");
         let manager = Manager::default();
-        assert!(!manager.is_ending());
+        assert!(!manager.is_ending(&mut manager.begin_shutdown()));
         world.spawn(&manager, world.port);
         let _answers = Answers::on(&world.listener);
         until(|| world.first(&manager).status == Status::Running);
         manager.back_up(server, false).unwrap();
-        assert!(manager.prepare_shutdown().is_empty(), "no other server");
-        assert!(manager.is_ending());
-        until(|| !manager.is_ending());
+        let mut shutdown = manager.begin_shutdown();
+        assert!(manager.is_ending(&mut shutdown));
+        until(|| !manager.is_ending(&mut shutdown));
         assert_eq!(manager.backups(server).unwrap().len(), 1);
         let lines = manager.console(server, 0, 0).unwrap().lines;
-        assert!(lines.contains(&"> stop".to_owned()));
-        // If the user cancels the shutdown, the app goes on
+        let position = |text: &str| lines.iter().position(|line| line == text);
+        assert!(position("> save-on").unwrap() < position("> stop").unwrap());
+
+        // The user cancels the shutdown and starts the server again
+        world.spawn(&manager, world.port);
+        until(|| world.first(&manager).status == Status::Running);
         assert_eq!(manager.back_up(server, false), Ok(()));
         until(|| world.first(&manager).result.is_some());
+        manager.stop(server).unwrap();
+        until(|| manager.needs_app().is_none());
     }
 
     #[test]
-    fn a_shutdown_saves_a_container_but_does_not_stop_it() {
+    fn a_shutdown_saves_a_container_after_its_backup_and_does_not_stop_it() {
         let root = tempfile::tempdir().unwrap();
         let folder = root.path().join("mc");
-        fs::create_dir(&folder).unwrap();
-        let compose = "services: { mc: { image: itzg/minecraft-server, container_name: mc } }";
+        let data = folder.join("data/world");
+        fs::create_dir_all(&data).unwrap();
+        fs::write(data.join("level.dat"), "level").unwrap();
+        let compose = "services: { mc: { image: itzg/minecraft-server, container_name: mc, \
+                       volumes: ['./data:/data'] } }";
         fs::write(folder.join("compose.yaml"), compose).unwrap();
         let servers = scan(root.path()).unwrap();
         let docker = FakeDocker::new(&folder);
         docker.answer("running\tUp 1 minute (healthy)");
+        fs::write(docker.0.path().join("started.txt"), "10:00").unwrap();
         let manager = Manager {
             docker: Docker::at(&docker.program()),
             ..Default::default()
         };
         assert_eq!(manager.check(&servers)[0].status, Status::Running);
-        let saving = manager.prepare_shutdown();
-        assert_eq!(saving.len(), 1);
-        saving.into_iter().for_each(|one| one.join().unwrap());
-        assert!(!manager.is_ending());
+        manager.back_up(&servers[0], false).unwrap();
+        let mut shutdown = manager.begin_shutdown();
+        until(|| !manager.is_ending(&mut shutdown));
+
         let calls = docker.calls().replace('"', "");
-        assert!(calls.contains("exec mc rcon-cli save-all flush"));
+        let orders: Vec<_> = calls
+            .lines()
+            .filter_map(|line| line.trim().strip_prefix("exec mc rcon-cli "))
+            .collect();
+        // A save in the middle would change the world under the copy
+        assert_eq!(
+            orders,
+            ["save-off", "save-all flush", "save-on", "save-all flush"]
+        );
         assert!(!calls.contains("stop"));
+    }
+
+    #[test]
+    fn a_save_and_a_backup_take_turns() {
+        let world = World::new();
+        let server = &world.servers[0];
+        write_world(server, "world");
+        let manager = Manager::default();
+        assert!(manager.save_world(server).is_err(), "it is stopped");
+        world.spawn(&manager, world.port);
+        let _answers = Answers::on(&world.listener);
+        until(|| world.first(&manager).status == Status::Running);
+        let hold = server.path.join("hold");
+        fs::write(&hold, "").unwrap();
+        thread::scope(|scope| {
+            let saving = scope.spawn(|| manager.save_world(server));
+            until(|| lock(&manager.servers).is_saving(&server.path));
+            assert!(manager.back_up(server, false).is_err(), "it is saving");
+            assert!(manager.save_world(server).is_err(), "it is saving");
+            fs::remove_file(&hold).unwrap();
+            assert_eq!(saving.join().unwrap(), Ok(()));
+        });
+        fs::write(&hold, "").unwrap();
+        manager.back_up(server, false).unwrap();
+        assert!(manager.save_world(server).is_err(), "a backup goes on");
+        fs::remove_file(&hold).unwrap();
+        until(|| world.first(&manager).result.is_some());
+        assert_eq!(world.first(&manager).result.unwrap().error, None);
+    }
+
+    #[test]
+    fn a_backup_does_not_take_the_answer_of_a_save_that_the_user_wrote() {
+        let world = World::new();
+        let server = &world.servers[0];
+        let manager = Manager::default();
+        world.spawn(&manager, world.port);
+        let talk = lock(&manager.servers).children[&server.path].talk();
+        talk.run("save-all flush").unwrap();
+        let mut saves = 0;
+        let marker = server.path.join(MARKER_FILE);
+        talk.while_saved(&marker, || {
+            let lines = manager.console(server, 0, 0).unwrap().lines;
+            saves = lines
+                .iter()
+                .filter(|line| line.ends_with("INFO]: Saved the game"))
+                .count();
+            Ok(())
+        })
+        .unwrap();
+        assert_eq!(saves, 2, "both saves have ended before the copy");
     }
 
     #[test]
@@ -2730,20 +2852,13 @@ mod tests {
         let fake = FakeDocker::new(data.path());
         fake.close(false);
         let docker = Docker::at(&fake.program());
-        let copy = |create: &mut dyn FnMut()| {
-            while_docker_is_closed(&docker, data.path(), "world", || {
-                create();
-                Ok(())
-            })
-        };
-        assert_eq!(copy(&mut || {}), Ok(()));
+        let before = Snapshot::of(data.path(), "world").unwrap();
+        let is_quiet = || is_still_quiet(&docker, data.path(), "world", &before);
+        assert!(is_quiet());
         // The game writes this file when it opens the world. On Linux, a container can go on
         // without Docker.
-        let lock = world.join("session.lock");
-        assert_eq!(
-            copy(&mut || fs::write(&lock, "").unwrap()),
-            Err(WorkError::WorldChanged)
-        );
+        fs::write(world.join("session.lock"), "").unwrap();
+        assert!(!is_quiet());
     }
 
     #[test]

@@ -6,7 +6,10 @@
 
 use std::{
     ptr::{null, null_mut},
-    sync::OnceLock,
+    sync::{
+        OnceLock,
+        atomic::{AtomicBool, Ordering},
+    },
     thread,
     time::Duration,
 };
@@ -27,15 +30,17 @@ use windows_sys::Win32::{
     UI::WindowsAndMessaging::{
         CreateWindowExW, DefWindowProcW, DispatchMessageW, GetClientRect, GetMessageW,
         GetSystemMetrics, HWND_TOPMOST, MSG, PM_REMOVE, PeekMessageW, RegisterClassW, SM_CXSCREEN,
-        SM_CYSCREEN, SW_SHOWNOACTIVATE, SWP_NOACTIVATE, SetWindowPos, ShowWindow, WM_ENDSESSION,
-        WM_PAINT, WM_QUERYENDSESSION, WNDCLASSW, WS_BORDER, WS_EX_NOACTIVATE, WS_EX_TOOLWINDOW,
-        WS_POPUP,
+        SM_CYSCREEN, SW_SHOWNOACTIVATE, SWP_NOACTIVATE, SetWindowPos, ShowWindow, WM_CLOSE,
+        WM_ENDSESSION, WM_PAINT, WM_QUERYENDSESSION, WNDCLASSW, WS_BORDER, WS_EX_NOACTIVATE,
+        WS_EX_TOOLWINDOW, WS_POPUP,
     },
 };
 
 use crate::background::Background;
 
 static APP: OnceLock<AppHandle> = OnceLock::new();
+/// The user has cancelled the shutdown while the app was waiting for the servers.
+static IS_CANCELLED: AtomicBool = AtomicBool::new(false);
 
 const CLASS: &str = "mcsm-shutdown";
 /// Where the window waits. Windows does not let an app without a visible window ask for time, so
@@ -102,10 +107,13 @@ extern "system" fn answer(window: HWND, message: u32, first: WPARAM, second: LPA
         WM_ENDSESSION => {
             // The user cancelled it
             if first == 0 {
+                IS_CANCELLED.store(true, Ordering::SeqCst);
                 hide(window);
             }
             0
         }
+        // Another program can ask every window to close. Without this one, Windows would not wait.
+        WM_CLOSE => 0,
         WM_PAINT => {
             paint(window);
             0
@@ -127,9 +135,9 @@ fn text() -> Vec<u16> {
 fn save_everything(window: HWND) {
     let Some(app) = APP.get() else { return };
     let servers = app.state::<Servers>();
-    let saving = servers.prepare_shutdown();
-    let is_done = || !servers.is_ending() && saving.iter().all(thread::JoinHandle::is_finished);
-    if is_done() {
+    IS_CANCELLED.store(false, Ordering::SeqCst);
+    let mut shutdown = servers.begin_shutdown();
+    if !servers.is_ending(&mut shutdown) {
         return;
     }
     let reason = text();
@@ -140,9 +148,9 @@ fn save_everything(window: HWND) {
         let x = (GetSystemMetrics(SM_CXSCREEN) - width) / 2;
         let y = (GetSystemMetrics(SM_CYSCREEN) - height) / 2;
         SetWindowPos(window, HWND_TOPMOST, x, y, width, height, SWP_NOACTIVATE);
-        while !is_done() {
+        while !IS_CANCELLED.load(Ordering::SeqCst) && servers.is_ending(&mut shutdown) {
             let mut message = MSG::default();
-            // Only to paint: the other messages can wait
+            // Only to paint. Windows also gives here the answer of the user, if they cancel.
             while PeekMessageW(&mut message, window, WM_PAINT, WM_PAINT, PM_REMOVE) != 0 {
                 DispatchMessageW(&message);
             }

@@ -169,7 +169,8 @@ fn read_items(jar: &mut Jar, names: &HashMap<String, String>) -> io::Result<Game
                 Some(position) => *position,
                 None => {
                     let file = format!("assets/minecraft/textures/{texture}.png");
-                    let Some(picture) = read(jar, &file)? else {
+                    // A damaged picture is not worth the other ones
+                    let Ok(Some(picture)) = read(jar, &file) else {
                         break;
                     };
                     items.pictures.push(picture);

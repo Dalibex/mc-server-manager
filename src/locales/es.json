@@ -128,7 +128,8 @@
     "text": {
       "servers": "Si cierras la app, antes guarda el mundo y apaga el server. También puedes dejarlo encendido, y la app se queda en los iconos ocultos hasta que se apague.",
       "backups": "Tu server sigue encendido sin la app, pero sus copias automáticas solo se hacen con ella abierta. Puede quedarse en los iconos ocultos.",
-      "tray": "Están en la barra de tareas, en la flecha que hay junto al reloj. Desde ahí la app sigue cuidando tus servers y haciendo las copias automáticas, y puedes volver a abrirla. Para que no lo haga, cámbialo en Ajustes de la app."
+      "tray": "Están en la barra de tareas, en la flecha que hay junto al reloj. Desde ahí la app sigue cuidando tus servers y haciendo las copias automáticas, y puedes volver a abrirla. Para que no lo haga, cámbialo en Ajustes de la app.",
+      "trayOther": "Su icono está con los demás iconos del sistema. Desde ahí la app sigue cuidando tus servers y haciendo las copias automáticas, y puedes volver a abrirla. Para que no lo haga, cámbialo en Ajustes de la app."
     },
     "again": "Si vuelves a cerrar la ventana, la app guarda y apaga.",
     "keep": "Dejar en iconos ocultos",
@@ -147,6 +148,7 @@
     "save": "Guardar el mundo",
     "openedOutside": "Abierto fuera de la app",
     "backupFailed": "La última copia ha fallado",
+    "restoreFailed": "No se ha podido restaurar la copia",
     "saved": "El mundo está guardado",
     "askStop": "¿Apagar {name}? El server guarda el mundo y se apaga.",
     "askQuit": "¿Cerrar la app? Antes guarda los mundos y apaga sus servers."
@@ -182,7 +184,7 @@
     },
     "levelTitle": {
       "all": "Todas las líneas",
-      "mine": "Lo que escriben tus comandos",
+      "mine": "Tus comandos y lo que escriben en el chat",
       "warning": "Avisos y errores",
       "error": "Solo errores"
     },
@@ -274,7 +276,7 @@
   "restart": "Reiniciar",
   "restarting": "Se volverá a encender cuando termine de guardar y se apague.",
   "playersInside": "Hay {n} jugador dentro | Hay {n} jugadores dentro",
-  "playersInsideText": "Se desconectarán.",
+  "playersInsideText": "Se desconectará. | Se desconectarán.",
   "times": {
     "closed": "Se cerró el {date}",
     "total": "Tiempo total de ejecución",
@@ -617,15 +619,16 @@
     "remove": "Quitar el icono",
     "bestSize": "Lo ideal es {size} × {size} píxeles. Si es más grande, la puedes encuadrar.",
     "frame": "Encuadre de la imagen",
-    "frameHelp": "Arrastra la imagen para moverla. Acércala con la barra o con la rueda del ratón.",
+    "frameHelp": "Arrastra la imagen para moverla, o usa las flechas del teclado. Acércala con la barra o con la rueda del ratón.",
     "zoom": "Acercar",
     "ours": "O uno de estos:",
     "gray": "Cubo gris",
     "game": "O un objeto de Minecraft:",
     "gameSearch": "Buscar, por ejemplo: espada",
     "gameMore": "Escribe para buscar entre los {count} objetos y bloques de tu Minecraft.",
-    "gameTooMany": "Hay {count} más. Escribe algo más para encontrarlos.",
-    "gameNone": "Ningún objeto se llama así.",
+    "gameTooMany": "Hay {n} más. Escribe algo más para encontrarlo. | Hay {n} más. Escribe algo más para encontrarlos.",
+    "gameFound": "{n} objeto encontrado. | {n} objetos encontrados.",
+    "gameNone": "La app no tiene ningún dibujo con ese nombre.",
     "restart": "La app lo enseña enseguida. En el juego sale cuando reinicies el server.",
     "wrongImage": "No se ha podido abrir ese archivo como imagen. Prueba con un PNG, JPG o WebP.",
     "save": "Guardar",

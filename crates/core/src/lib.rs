@@ -41,8 +41,8 @@ pub use launch::{
     launch_options, save_settings,
 };
 pub use manager::{
-    Closing, Control, Manager, NeedsApp, ServerState, StartProblem, StartRequest, WorkKind,
-    WorkResult, WorkState,
+    Closing, Control, Manager, NeedsApp, ServerState, Shutdown, StartProblem, StartRequest,
+    WorkKind, WorkResult, WorkState,
 };
 pub use open::{open_file, open_folder};
 pub use options::PlayerLists;

@@ -128,7 +128,8 @@
     "text": {
       "servers": "If you close the app, it saves the world and stops the server first. You can also leave it running, and the app stays in the hidden icons until the server stops.",
       "backups": "Your server continues without the app, but its automatic backups only work while the app is open. It can stay in the hidden icons.",
-      "tray": "They are in the taskbar, behind the arrow next to the clock. From there, the app goes on with your servers and their automatic backups, and you can open it again. To change it, go to the settings of the app."
+      "tray": "They are in the taskbar, behind the arrow next to the clock. From there, the app goes on with your servers and their automatic backups, and you can open it again. To change it, go to the settings of the app.",
+      "trayOther": "Its icon is with the other icons of the system. From there, the app goes on with your servers and their automatic backups, and you can open it again. To change it, go to the settings of the app."
     },
     "again": "If you close the window again, the app saves and stops the server.",
     "keep": "Keep in the hidden icons",
@@ -147,6 +148,7 @@
     "save": "Save the world",
     "openedOutside": "Opened outside the app",
     "backupFailed": "The last backup failed",
+    "restoreFailed": "The backup could not be restored",
     "saved": "The world is saved",
     "askStop": "Stop {name}? The server saves the world and stops.",
     "askQuit": "Close the app? It saves the worlds and stops its servers first."
@@ -182,7 +184,7 @@
     },
     "levelTitle": {
       "all": "Every line",
-      "mine": "What your commands write",
+      "mine": "Your commands and what they write in the chat",
       "warning": "Warnings and errors",
       "error": "Only errors"
     },
@@ -274,7 +276,7 @@
   "restart": "Restart",
   "restarting": "It starts again when it has saved and stopped.",
   "playersInside": "{n} player is inside | {n} players are inside",
-  "playersInsideText": "They will be disconnected.",
+  "playersInsideText": "They will be disconnected. | They will be disconnected.",
   "times": {
     "closed": "Closed on {date}",
     "total": "Total running time",
@@ -617,14 +619,15 @@
     "remove": "Remove the icon",
     "bestSize": "The best size is {size} × {size} pixels. You can choose the part of a larger one.",
     "frame": "Part of the image",
-    "frameHelp": "Drag the image to move it. Zoom with the bar or the mouse wheel.",
+    "frameHelp": "Drag the image to move it, or use the arrow keys. Zoom with the bar or the mouse wheel.",
     "zoom": "Zoom",
     "ours": "Or one of these:",
     "game": "Or an item of Minecraft:",
     "gameSearch": "Search, for example: sword",
     "gameMore": "Write to search in the {count} items and blocks of your Minecraft.",
-    "gameTooMany": "There are {count} more. Write more to find them.",
-    "gameNone": "No item has that name.",
+    "gameTooMany": "There is {n} more. Write more to find it. | There are {n} more. Write more to find them.",
+    "gameFound": "{n} item found. | {n} items found.",
+    "gameNone": "The app has no picture with that name.",
     "gray": "Gray cube",
     "restart": "The app shows it at once. The game shows it after you restart the server.",
     "wrongImage": "That file could not be opened as an image. Try a PNG, JPG or WebP file.",

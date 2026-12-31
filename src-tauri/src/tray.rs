@@ -45,6 +45,7 @@ pub struct TrayTexts {
     pub restoring: String,
     pub backed_up: String,
     pub backup_failed: String,
+    pub restore_failed: String,
     pub saved: String,
     pub failed: String,
     pub ask_stop: String,
@@ -98,6 +99,7 @@ impl Default for TrayTexts {
             restoring: text("Restoring a backup"),
             backed_up: text("The last backup is good"),
             backup_failed: text("The last backup failed"),
+            restore_failed: text("The last restore failed"),
             saved: text("The world is saved"),
             failed: text("It did not work"),
             ask_stop: text("Stop {name}? It saves the world first."),
@@ -218,32 +220,37 @@ fn entry(server: &Server, state: &ServerState, saved: Option<bool>, texts: &Tray
     if server.data.is_none() {
         actions.retain(|action| *action != Action::BackUp);
     }
+    let result = state.result.as_ref();
+    let failure = result.and_then(|result| Some((result.kind, result.error.as_ref()?)));
     let note = if let Some(work) = &state.work {
         actions.clear();
         Some(match work.kind {
-            WorkKind::Restore => &texts.restoring,
-            WorkKind::Backup | WorkKind::AutomaticBackup => &texts.backing_up,
+            WorkKind::Restore => texts.restoring.clone(),
+            WorkKind::Backup | WorkKind::AutomaticBackup => texts.backing_up.clone(),
+        })
+    } else if let Some((kind, error)) = failure {
+        // It stays until the user reads it in the window
+        Some(match (kind, error) {
+            (_, WorkError::SavingIsOff(_)) => texts.explain("code:savingIsOff"),
+            (WorkKind::Restore, _) => texts.restore_failed.clone(),
+            _ => texts.backup_failed.clone(),
         })
     } else if state.status == Status::Running && !can_talk {
-        Some(&texts.opened_outside)
-    } else if let Some(result) = state
-        .result
-        .as_ref()
-        .filter(|it| it.kind != WorkKind::Restore)
-    {
-        Some(match result.error {
-            None => &texts.backed_up,
-            Some(_) => &texts.backup_failed,
-        })
+        Some(texts.opened_outside.clone())
+    } else if let Some(is_good) = saved {
+        let text = if is_good { &texts.saved } else { &texts.failed };
+        Some(text.clone())
     } else {
-        saved.map(|is_good| if is_good { &texts.saved } else { &texts.failed })
+        result
+            .filter(|result| result.kind != WorkKind::Restore)
+            .map(|_| texts.backed_up.clone())
     };
     Entry {
         path: server.path.clone(),
         light,
         title: format!("{} · {name}", server.name),
         actions,
-        note: note.cloned(),
+        note,
     }
 }
 
@@ -457,6 +464,9 @@ mod tests {
         };
         assert_eq!(note(None), "The last backup is good");
         assert_eq!(note(Some(WorkError::DiskFull)), "The last backup failed");
+        // The server does not save by itself, and only the user can correct it
+        let is_off = note(Some(WorkError::SavingIsOff("timeout".into())));
+        assert_eq!(is_off, "code:savingIsOff");
     }
 
     #[test]

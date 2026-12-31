@@ -3,8 +3,9 @@ import { worldTimes, type Server, type ServerState, type WorldTimes } from "./ap
 import { startPolling } from "./polling";
 import { isWindowVisible } from "./windowVisible";
 
-/** The game writes its world every five minutes. */
 const PAUSE = 30_000;
+/** The game writes its world every five minutes. After that, it is paused without players. */
+const LONGEST_WITHOUT_SAVE = 5 * 60_000 + PAUSE;
 
 /** How long the world of a server has run, and when it closed. `now` is in milliseconds. */
 export function timesNow(
@@ -14,9 +15,13 @@ export function timesNow(
 ): { total: number; closed: number | null } | null {
   if (!times) return null;
   const { total, saved, lastLine } = times;
-  // Since then, the game has counted more than what its file says
-  const isRunning = state?.state === "running";
-  const more = isRunning && saved !== null ? Math.max(0, now - saved * 1000) : 0;
+  let more = 0;
+  if (state?.state === "running" && saved !== null) {
+    // Since then, the game has counted more than what its file says. The last save can be from
+    // before this start.
+    const since = Math.max(saved, state.usage?.started ?? 0) * 1000;
+    more = Math.max(0, Math.min(now - since, LONGEST_WITHOUT_SAVE));
+  }
   const closed = state?.state === "stopped" ? (lastLine ?? saved) : null;
   return { total: total * 1000 + more, closed: closed === null ? null : closed * 1000 };
 }

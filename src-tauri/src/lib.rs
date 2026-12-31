@@ -567,6 +567,7 @@ pub fn run() {
             background::keep_in_background,
             background::closing_question_is_open,
             background::take_wanted_start,
+            background::keep_page,
             background::set_tray_texts
         ])
         .setup(|app| {
@@ -604,7 +605,11 @@ pub fn run() {
             // Without a code, the reason is that the last window has closed
             RunEvent::ExitRequested {
                 api, code: None, ..
-            } if app.state::<Background>().is_active() => api.prevent_exit(),
+            } if app.state::<Background>().is_active()
+                || app.state::<Manager>().needs_app().is_some() =>
+            {
+                api.prevent_exit();
+            }
             RunEvent::Exit => {
                 let _ = app.state::<Manager>().save_usage();
             }

@@ -545,6 +545,9 @@ pub(crate) mod tests {
                 println!("[Server thread/INFO]: Stopping server");
                 break;
             }
+            if line == "save-off" {
+                println!("[Server thread/INFO]: Automatic saving is now disabled");
+            }
             if line == "save-on" {
                 println!("[Server thread/INFO]: Automatic saving is now enabled");
             }

@@ -83,15 +83,19 @@ function kind({ fileName }: api.Backup) {
   return fileName.startsWith("mcsm-") ? t("backups.kind.manual") : t("backups.kind.other");
 }
 
+/** Returns whether it went well. */
 async function run(action: () => Promise<void>, blocks = true) {
   error.value = null;
   isSending.value = blocks;
+  let isGood = true;
   try {
     await action();
   } catch (reason) {
     error.value = workErrorText(reason);
+    isGood = false;
   }
   isSending.value = false;
+  return isGood;
 }
 
 const load = () =>
@@ -108,12 +112,18 @@ function backUp() {
   });
 }
 
-const saveSchedule = (changes: Partial<api.BackupSettings>) =>
-  run(async () => {
-    if (!settings.value) return;
-    const next = { ...settings.value, backups: { ...settings.value.backups, ...changes } };
-    settings.value = (await api.saveLaunchSettings(server, next)).settings;
-  });
+/** Each save sends all the settings, so it waits for the one before and starts from its result. */
+let saving = Promise.resolve(true);
+function saveSchedule(changes: Partial<api.BackupSettings>) {
+  saving = saving.then(() =>
+    run(async () => {
+      if (!settings.value) return;
+      const next = { ...settings.value, backups: { ...settings.value.backups, ...changes } };
+      settings.value = (await api.saveLaunchSettings(server, next)).settings;
+    }),
+  );
+  return saving;
+}
 
 function confirm() {
   const answer = asked.value;
@@ -167,7 +177,7 @@ watch(
             :label="t('backups.period')"
             :custom="t('backups.customPeriod')"
             :unit="t('backups.minutesOfPlay')"
-            @change="saveSchedule({ everyMinutes: $event || null })"
+            :save="(minutes) => saveSchedule({ everyMinutes: minutes || null })"
           />
           <NumberChoice
             :value="settings.backups.keep"
@@ -176,7 +186,7 @@ watch(
             :label="t('backups.keep')"
             :custom="t('backups.customNumber')"
             :unit="t('backups.copies')"
-            @change="saveSchedule({ keep: $event })"
+            :save="(keep) => saveSchedule({ keep })"
           />
         </div>
         <p v-if="settings.backups.everyMinutes && needed" class="text-sm">
@@ -238,7 +248,8 @@ watch(
     >
       <p>{{ t("backups.createText") }}</p>
       <p class="font-medium text-text">
-        {{ newest ? t("backups.createSize", { size: size(newest.size) }) : t("backups.createFirst") }}
+        <template v-if="newest">{{ t("backups.createSize", { size: size(newest.size) }) }}</template>
+        <template v-else-if="backups">{{ t("backups.createFirst") }}</template>
       </p>
       <p v-if="isDockerClosed" class="text-warn">{{ t("backups.keepDockerClosed") }}</p>
       <template #actions>
@@ -268,6 +279,7 @@ watch(
           type="button"
           class="btn"
           :class="asked.action === 'restore' ? 'btn-brand' : 'text-danger'"
+          :disabled="asked.action === 'restore' ? !canRestore : isBusy"
           @click="confirm"
         >
           {{ t(asked.action === "restore" ? "backups.saveAndRestore" : "backups.delete") }}

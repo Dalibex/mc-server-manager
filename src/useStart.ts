@@ -42,6 +42,9 @@ export function useStart({ servers, states, refresh }: Options) {
     if (left.delete(server.path)) waiting.value = left;
   }
 
+  /** The app closes, and a server that starts now would stop it. */
+  const stopAllWaiting = () => void (waiting.value = new Map());
+
   async function run(server: Server, action: () => Promise<void>) {
     failure.value = null;
     busy.value = true;
@@ -125,6 +128,7 @@ export function useStart({ servers, states, refresh }: Options) {
     acceptEulaAndStart,
     stopOtherAndStart,
     stopWaiting,
+    stopAllWaiting,
     /** Closes the question about a start. */
     cancel() {
       blocked.value = null;
