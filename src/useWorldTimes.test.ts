@@ -114,6 +114,18 @@ test("a save that says less than the page does not move the total back", async (
   close();
 });
 
+test("the total of an older backup counts after a restore", async () => {
+  const { show, close, setWork } = open(1000);
+  expect(await show("one", "stopped", 1100)).toBe(0);
+  // During the restore, the world is still the one of before
+  await setWork("restore");
+  await vi.advanceTimersByTimeAsync(60_000);
+  vi.mocked(api.worldTimes).mockResolvedValue({ total: 600, saved: 500, lastLine: null });
+  await setWork(null);
+  expect(await show("one", "stopped", 1201)).toBe(-3000);
+  close();
+});
+
 test("without the time when it was ready, the total waits for a save of this start", async () => {
   const before = open(1000);
   expect(await before.show("one", "running", 1300, 1090)).toBe(0);

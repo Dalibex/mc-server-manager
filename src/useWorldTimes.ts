@@ -62,6 +62,11 @@ export function useWorldTimes(
   function neverGoBack() {
     if (!times.value) return;
     const { path } = server();
+    // The world of the backup can be older, and the file still has the one of before
+    if (state()?.work?.kind === "restore") {
+      shown.delete(path);
+      return;
+    }
     const total = times.value.total * 1000;
     more.value = Math.max(more.value, (shown.get(path) ?? 0) - total);
     shown.set(path, total + more.value);

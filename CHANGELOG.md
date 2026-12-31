@@ -13,6 +13,10 @@ This file lists the changes that a user of the app can notice. It follows [Keep 
 
 - The app opens on the home page, and no longer on the first server.
 
+### Fixed
+
+- After a restore of an older backup, the total running time stayed at the one of before until you closed the app.
+
 ## [0.2.0] - 2026-12-31
 
 ### Added
