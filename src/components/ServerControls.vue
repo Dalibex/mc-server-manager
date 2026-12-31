@@ -6,7 +6,7 @@ import AppDialog from "./AppDialog.vue";
 import TurnArrow from "./TurnArrow.vue";
 
 const { state, busy } = defineProps<{
-  /** The name of the server. */
+  /** The name of the server. The home page has these buttons for each one. */
   name: string;
   state: ServerState;
   /** The connected players. */
@@ -86,7 +86,7 @@ function run(action: Action) {
       ref="main"
       type="button"
       class="btn-round btn-brand"
-      :aria-label="t('turnOn')"
+      :aria-label="`${t('turnOn')}: ${name}`"
       :title="t('turnOn')"
       :aria-disabled="isBlocked"
       @click="start"
@@ -107,7 +107,7 @@ function run(action: Action) {
       ref="main"
       type="button"
       class="btn-round text-danger"
-      :aria-label="t('turnOff')"
+      :aria-label="`${t('turnOff')}: ${name}`"
       :title="t('turnOff')"
       :aria-disabled="isBlocked || state.state === 'stopping'"
       @click="ask('stop')"
@@ -120,7 +120,7 @@ function run(action: Action) {
       v-if="state.state === 'running' && state.control !== 'none'"
       type="button"
       class="btn-round"
-      :aria-label="t('restart')"
+      :aria-label="`${t('restart')}: ${name}`"
       :title="t('restart')"
       :aria-disabled="isBlocked"
       @click="ask('restart')"

@@ -1,5 +1,31 @@
 {
   "servers": "Servers",
+  "home": {
+    "title": "Inicio",
+    "heading": "Tus servers",
+    "running": "{n} encendido | {n} encendidos",
+    "playing": "{n} jugando | {n} jugando",
+    "allOff": "Están todos apagados.",
+    "off": "Apagados",
+    "others": "Los demás",
+    "noPlayers": "Sin jugadores",
+    "since": {
+      "today": "desde hoy, {time}",
+      "yesterday": "desde ayer, {time}",
+      "earlier": "desde el {time}"
+    },
+    "closed": {
+      "today": "Se cerró hoy, {time}",
+      "yesterday": "Se cerró ayer, {time}",
+      "earlier": "Se cerró el {time}"
+    },
+    "backup": {
+      "today": "Última copia: hoy",
+      "yesterday": "Última copia: ayer",
+      "earlier": "Última copia: {date}",
+      "none": "Sin copias todavía"
+    }
+  },
   "panel": {
     "collapse": "Contraer el panel",
     "open": "Abrir el panel",
@@ -137,9 +163,9 @@
     "text": {
       "servers": "Si cierras la app, antes guarda el mundo y apaga el server. También puedes dejarlo encendido, y la app se queda en los iconos ocultos hasta que se apague.",
       "backups": "Tu server sigue encendido sin la app, pero sus copias automáticas solo se hacen con ella abierta. Puede quedarse en los iconos ocultos.",
-      "tray": "Están en la barra de tareas, en la flecha que hay junto al reloj. Desde ahí la app sigue cuidando tus servers y haciendo las copias automáticas, y puedes volver a abrirla. Para que no lo haga, cámbialo en Ajustes de la app.",
+      "tray": "Están en la barra de tareas, en la flecha que hay junto al reloj. Desde ahí la app sigue cuidando tus servers y haciendo las copias automáticas, y puedes volver a abrirla. Para que no lo haga, cámbialo en Ajustes.",
       "unsaved": "Las opciones de algún server tienen cambios que no has guardado. Si cierras la app, se pierden.",
-      "trayOther": "Su icono está con los demás iconos del sistema. Desde ahí la app sigue cuidando tus servers y haciendo las copias automáticas, y puedes volver a abrirla. Para que no lo haga, cámbialo en Ajustes de la app."
+      "trayOther": "Su icono está con los demás iconos del sistema. Desde ahí la app sigue cuidando tus servers y haciendo las copias automáticas, y puedes volver a abrirla. Para que no lo haga, cámbialo en Ajustes."
     },
     "drafts": "Hay opciones con cambios sin guardar. Si cierras la app, se pierden.",
     "restarting": "Un server se está reiniciando. Si cierras la app, se queda apagado.",
@@ -618,7 +644,7 @@
   "refreshing": "Actualizando",
   "refreshed": "Actualizado",
   "app": {
-    "settings": "Ajustes de la app",
+    "settings": "Ajustes",
     "theme": "Tema",
     "themes": {
       "system": "Sistema",
@@ -656,5 +682,33 @@
     "docker": "Con Docker, la opción ICON del archivo Compose puede poner otro icono cuando el server arranca.",
     "chosen": "Elegido: {name}",
     "none": "Sin icono propio"
+  },
+  "banner": {
+    "change": "Cambiar el banner",
+    "changeOf": "Cambiar el banner de {name}",
+    "title": "Banner de {name}",
+    "text": "Solo se ve en esta app.",
+    "remove": "Restablecer",
+    "none": "El banner de siempre",
+    "bestSize": "El mejor tamaño es {width} × {height} píxeles. Puedes elegir la parte de una más grande.",
+    "plain": "O un color liso:",
+    "colors": {
+      "none": "Nada, solo gris",
+      "emerald": "Verde esmeralda",
+      "lime": "Verde lima",
+      "turquoise": "Turquesa",
+      "sky": "Azul cielo",
+      "night": "Azul noche",
+      "purple": "Morado",
+      "pink": "Rosa",
+      "red": "Rojo",
+      "orange": "Naranja",
+      "gold": "Dorado",
+      "earth": "Marrón tierra",
+      "obsidian": "Obsidiana",
+      "snow": "Blanco nieve"
+    },
+    "game": "O un paisaje de tu Minecraft:",
+    "view": "Paisaje {n}"
   }
 }

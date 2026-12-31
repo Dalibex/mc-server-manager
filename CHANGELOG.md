@@ -4,6 +4,19 @@ This file lists the changes that a user of the app can notice. It follows [Keep 
 
 ## [Unreleased]
 
+### Added
+
+- Home page with all your servers: who is playing, since when each one runs if it does not use Docker, when the others closed and their last backup. You can start, stop and restart them from there.
+- Banner for each server, on that page and on its own one. Choose a landscape of your Minecraft, if the game is installed on the computer, a plain color, nothing at all, or your own image.
+
+### Changed
+
+- The app opens on the home page, and no longer on the first server.
+
+### Fixed
+
+- After a restore of an older backup, the total running time stayed at the one of before until you closed the app.
+
 ## [0.2.0] - 2026-12-31
 
 ### Added

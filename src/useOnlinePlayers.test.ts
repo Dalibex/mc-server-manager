@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import { effectScope, nextTick, shallowRef } from "vue";
 import * as api from "./api";
-import { useOnlinePlayers } from "./useOnlinePlayers";
+import { playersMemory, useOnlinePlayers } from "./useOnlinePlayers";
 
 vi.mock("@tauri-apps/api/core", () => ({ invoke: vi.fn() }));
 vi.mock("./windowVisible", () => ({ isWindowVisible: async () => true }));
@@ -11,7 +11,11 @@ afterEach(() => void vi.useRealTimers());
 
 const player = (name: string) => ({ name, uuid: `id-${name}`, lastSeen: null });
 
-function open(players: api.ServerState["players"], control: api.ServerState["control"] = "rcon") {
+function open(
+  players: api.ServerState["players"],
+  control: api.ServerState["control"] = "rcon",
+  memory = playersMemory(),
+) {
   const server = shallowRef({ path: "one" } as api.Server);
   const state = shallowRef({ state: "running", control, players } as api.ServerState);
   const scope = effectScope();
@@ -19,6 +23,7 @@ function open(players: api.ServerState["players"], control: api.ServerState["con
     useOnlinePlayers(
       () => server.value,
       () => state.value,
+      memory,
     ),
   )!;
   const names = () => online.value.map(({ name }) => name);
@@ -101,4 +106,18 @@ test("keeps the names that it has when the app cannot ask", async () => {
   open(hidden, "none").close();
   await vi.advanceTimersByTimeAsync(0);
   expect(ask).not.toHaveBeenCalled();
+});
+
+test("does not ask more because the user goes to the home page and comes back", async () => {
+  const ask = vi.spyOn(api, "onlinePlayers").mockResolvedValue([player("Ana"), player("Leo")]);
+  ask.mockClear();
+  const memory = playersMemory();
+  const hidden = { online: 2, max: 9, names: ["Ana"] };
+  for (let visit = 0; visit < 5; visit++) {
+    const { names, close } = open(hidden, "rcon", memory);
+    await vi.advanceTimersByTimeAsync(1000);
+    expect(names()).toEqual(["Ana", "Leo"]);
+    close();
+  }
+  expect(ask).toHaveBeenCalledTimes(1);
 });

@@ -110,6 +110,16 @@ select {
   @apply rounded-full border border-line px-3 py-1 text-sm text-muted transition-colors hover:border-control hover:text-text disabled:opacity-60 aria-pressed:border-brand aria-pressed:text-text;
 }
 
+/* A server of the home page. The green border says which one the pointer or the keyboard is on. */
+@utility server-card {
+  @apply relative overflow-hidden rounded-2xl bg-raised outline-2 outline-transparent transition-[outline-color] duration-150 ease-out hover:outline-brand has-[.whole-card:focus-visible]:outline-brand;
+}
+
+/* The name of a server is a button, and it covers its card. What goes over it needs `z-10`. */
+@utility whole-card {
+  @apply text-left wrap-anywhere after:absolute after:inset-0 focus-visible:outline-none!;
+}
+
 @utility btn-brand {
   @apply bg-brand text-on-brand hover:bg-brand/85;
 }

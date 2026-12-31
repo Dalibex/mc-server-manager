@@ -266,6 +266,23 @@ export const removeServerIcon = (server: Server) =>
 /** The items of the Minecraft on this computer. `readGameItems` explains the answer. */
 export const gameItems = (language: string) => invoke<ArrayBuffer>("game_items", { language });
 
+/** The PNG file of the banner of a server, which is empty if the user has not chosen any. */
+export const serverBanner = (server: Server) =>
+  invoke<ArrayBuffer>("server_banner", { server: server.path });
+
+/** The PNG file must have the size of `BANNER`. */
+export const saveServerBanner = (server: Server, banner: Uint8Array) =>
+  invoke<void>("save_server_banner", { server: server.path, banner: Array.from(banner) });
+
+export const removeServerBanner = (server: Server) =>
+  invoke<void>("remove_server_banner", { server: server.path });
+
+/** The names of the landscapes of the Minecraft on this computer, the newest ones first. */
+export const gameViews = () => invoke<string[]>("game_views");
+
+/** The PNG file of a landscape, which is empty if it is not there any more. */
+export const gameView = (name: string) => invoke<ArrayBuffer>("game_view", { name });
+
 /** Opens `server.properties` in the text editor of the system. */
 export const openGameOptions = (server: Server) =>
   invoke<void>("open_game_options", { server: server.path });

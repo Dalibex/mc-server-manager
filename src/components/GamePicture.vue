@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { onMounted, useTemplateRef } from "vue";
-import { ICON_SIZE } from "../crop";
+import { ICON } from "../crop";
 import type { GameItem, GameItems } from "../gameItems";
 import { pictureOf } from "../gamePicture";
 
@@ -16,5 +16,5 @@ onMounted(async () => {
 </script>
 
 <template>
-  <canvas ref="canvas" :width="ICON_SIZE" :height="ICON_SIZE" aria-hidden="true" />
+  <canvas ref="canvas" :width="ICON.width" :height="ICON.height" aria-hidden="true" />
 </template>

@@ -1,9 +1,10 @@
 <script setup lang="ts">
 import { computed, onMounted, shallowRef, useId } from "vue";
 import { useI18n } from "vue-i18n";
+import { ICON } from "../crop";
 import { findItems, loadGameItems, type GameItem, type GameItems } from "../gameItems";
 import { pictureOf } from "../gamePicture";
-import { drawIcon } from "../iconImage";
+import { drawPicture } from "../picture";
 import GamePicture from "./GamePicture.vue";
 
 /** The items and the blocks of the Minecraft on this computer. Without it, there is nothing. */
@@ -30,7 +31,7 @@ onMounted(async () => {
 
 function choose(item: GameItem) {
   const items = all.value;
-  if (items) emit("choose", item, async () => drawIcon(await pictureOf(item, items)));
+  if (items) emit("choose", item, async () => drawPicture(ICON, await pictureOf(item, items)));
 }
 </script>
 

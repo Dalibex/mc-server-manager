@@ -1,4 +1,4 @@
-import { computed, onScopeDispose, shallowRef, watch } from "vue";
+import { computed, onScopeDispose, shallowRef, watch, type ShallowRef } from "vue";
 import { onlinePlayers, type Server, type ServerState } from "./api";
 import { withoutHidden, type OnlinePlayer } from "./players";
 import { startPolling } from "./polling";
@@ -8,11 +8,27 @@ import { isWindowVisible } from "./windowVisible";
  * server. */
 const PAUSE = 30_000;
 
+/** It stays while the user looks at another server or at the home page. Each map is by path. */
+export interface PlayersMemory {
+  /** The last answer of each server, because the user can come back before the next question. */
+  answers: ShallowRef<ReadonlyMap<string, readonly OnlinePlayer[] | null>>;
+  lastTimes: Map<string, number>;
+}
+export const playersMemory = (): PlayersMemory => ({
+  answers: shallowRef(new Map()),
+  lastTimes: new Map(),
+});
+const ofTheApp = playersMemory();
+
 /**
  * Who is connected. The answer to the status request has the names, except the ones of the players
  * who hide them. Only then the app asks the server with a command.
  */
-export function useOnlinePlayers(server: () => Server, state: () => ServerState | undefined) {
+export function useOnlinePlayers(
+  server: () => Server,
+  state: () => ServerState | undefined,
+  { answers, lastTimes }: PlayersMemory = ofTheApp,
+) {
   const told = computed(() => withoutHidden(state()?.players?.names ?? []));
   const toldCount = computed(() => state()?.players?.online ?? null);
   /** It changes when somebody joins or leaves, and is null when there is nothing to ask. The game
@@ -24,10 +40,6 @@ export function useOnlinePlayers(server: () => Server, state: () => ServerState 
     return isComplete ? null : [server().path, toldCount.value, ...[...told.value].sort()].join();
   });
 
-  /** The last answer of each server, because the user can come back before the next question. */
-  const answers = shallowRef<ReadonlyMap<string, readonly OnlinePlayer[] | null>>(new Map());
-
-  const lastTimes = new Map<string, number>();
   const isTooSoon = () => Date.now() - (lastTimes.get(server().path) ?? -PAUSE) < PAUSE;
 
   async function ask() {

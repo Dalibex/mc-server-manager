@@ -1,5 +1,31 @@
 {
   "servers": "Servers",
+  "home": {
+    "title": "Home",
+    "heading": "Your servers",
+    "running": "{n} running | {n} running",
+    "playing": "{n} playing | {n} playing",
+    "allOff": "All of them are stopped.",
+    "off": "Stopped",
+    "others": "Other servers",
+    "noPlayers": "No players",
+    "since": {
+      "today": "since today, {time}",
+      "yesterday": "since yesterday, {time}",
+      "earlier": "since {time}"
+    },
+    "closed": {
+      "today": "Closed today, {time}",
+      "yesterday": "Closed yesterday, {time}",
+      "earlier": "Closed on {time}"
+    },
+    "backup": {
+      "today": "Last backup: today",
+      "yesterday": "Last backup: yesterday",
+      "earlier": "Last backup: {date}",
+      "none": "No backups yet"
+    }
+  },
   "panel": {
     "collapse": "Collapse the panel",
     "open": "Open the panel",
@@ -618,7 +644,7 @@
   "refreshing": "Refreshing",
   "refreshed": "Up to date",
   "app": {
-    "settings": "App settings",
+    "settings": "Settings",
     "theme": "Theme",
     "themes": {
       "system": "System",
@@ -656,5 +682,33 @@
     "docker": "With Docker, the ICON option of the Compose file can put another icon when the server starts.",
     "chosen": "Chosen: {name}",
     "none": "Without an icon of its own"
+  },
+  "banner": {
+    "change": "Change the banner",
+    "changeOf": "Change the banner of {name}",
+    "title": "Banner of {name}",
+    "text": "Only this app shows it.",
+    "remove": "Reset",
+    "none": "The usual banner",
+    "bestSize": "The best size is {width} × {height} pixels. You can choose the part of a larger one.",
+    "plain": "Or a plain color:",
+    "colors": {
+      "none": "Nothing, only gray",
+      "emerald": "Emerald green",
+      "lime": "Lime green",
+      "turquoise": "Turquoise",
+      "sky": "Sky blue",
+      "night": "Night blue",
+      "purple": "Purple",
+      "pink": "Pink",
+      "red": "Red",
+      "orange": "Orange",
+      "gold": "Gold",
+      "earth": "Earth brown",
+      "obsidian": "Obsidian",
+      "snow": "Snow white"
+    },
+    "game": "Or a landscape of your Minecraft:",
+    "view": "Landscape {n}"
   }
 }
