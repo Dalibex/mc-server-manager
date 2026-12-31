@@ -2,11 +2,11 @@
 import { computed, onBeforeUnmount, onMounted, shallowRef, useId, useTemplateRef } from "vue";
 import { useI18n } from "vue-i18n";
 import { gameOptions, type GameOptions, type Server } from "../api";
-import { cropOf, ICON_SIZE, needsFrame, type Crop } from "../crop";
+import { cropOf, ICON, needsFrame, type Crop } from "../crop";
 import { useErrorText } from "../errors";
 import { imageOf } from "../faces";
-import { iconFromCrop, iconFromUrl } from "../iconImage";
 import { LOADER_ICONS } from "../loaderIcons";
+import { iconFromUrl, pictureFromCrop } from "../picture";
 import { changeIcon, iconOf, iconsOf } from "../serverIcons";
 import AppDialog from "./AppDialog.vue";
 import GameItemPicker from "./GameItemPicker.vue";
@@ -103,9 +103,9 @@ function chooseFile(event: Event) {
     async () => {
       const mine = turn;
       const image = await createImageBitmap(file);
-      const crop = cropOf(image);
-      const png = await iconFromCrop(image, crop);
-      if (mine === turn && needsFrame(image)) setFrame({ image, name: file.name, crop });
+      const crop = cropOf(image, ICON);
+      const png = await pictureFromCrop(image, ICON, crop);
+      if (mine === turn && needsFrame(image, ICON)) setFrame({ image, name: file.name, crop });
       else image.close();
       return png;
     },
@@ -119,7 +119,7 @@ async function reframe(crop: Crop) {
   const { image, name } = frame.value;
   const mine = ++turn;
   setFrame({ image, name, crop });
-  const png = await iconFromCrop(image, crop);
+  const png = await pictureFromCrop(image, ICON, crop);
   if (mine !== turn) return;
   choice.value = { kind: "new", png, image: imageOf(png.slice().buffer), name, pick: null };
 }
@@ -170,6 +170,7 @@ onMounted(async () => {
     <ImageFrame
       v-if="frame"
       :image="frame.image"
+      :picture="ICON"
       :model-value="frame.crop"
       @update:model-value="reframe"
     />
@@ -192,7 +193,7 @@ onMounted(async () => {
       <button v-if="canRemove" type="button" class="btn text-text" @click="remove">
         {{ t("icon.remove") }}
       </button>
-      <p class="text-sm">{{ t("icon.bestSize", { size: ICON_SIZE }) }}</p>
+      <p class="text-sm">{{ t("icon.bestSize", { size: ICON.width }) }}</p>
     </div>
 
     <div class="grid gap-2" role="group" :aria-labelledby="`${id}-ours`">

@@ -1,31 +1,42 @@
 <script setup lang="ts">
 import { computed, onMounted, shallowRef, useId, useTemplateRef, watch } from "vue";
 import { useI18n } from "vue-i18n";
-import { cropLimits, moveCrop, zoomCrop, type Crop } from "../crop";
+import { cropLimits, moveCrop, zoomCrop, type Crop, type Size } from "../crop";
 
-/** The user moves and zooms an image behind a fixed square, which is what the icon shows. */
-const { image } = defineProps<{ image: ImageBitmap }>();
+/** The user moves and zooms an image behind a fixed frame, which is what the picture shows. */
+const { image, picture } = defineProps<{
+  image: ImageBitmap;
+  /** The picture that the part becomes. */
+  picture: Size;
+}>();
 const crop = defineModel<Crop>({ required: true });
 const { t } = useI18n();
 const id = useId();
 
-/** The canvas shows some of the image around the square. In pixels of the page. */
-const VIEW = 264;
-const SQUARE = 200;
-const EDGE = (VIEW - SQUARE) / 2;
+/** The canvas shows some of the image around the frame. In pixels of the page. */
+const EDGE = 32;
+const isWide = computed(() => picture.width > picture.height);
+const frame = computed(() => {
+  const width = isWide.value ? 440 : 200;
+  return { width, height: Math.round((width * picture.height) / picture.width) };
+});
+const view = computed(() => ({
+  width: frame.value.width + 2 * EDGE,
+  height: frame.value.height + 2 * EDGE,
+}));
 
 const canvas = useTemplateRef("canvas");
-const limits = computed(() => cropLimits(image));
+const limits = computed(() => cropLimits(image, picture));
 /** Pixels of the page for each one of the image. */
-const scale = computed(() => SQUARE / crop.value.size);
+const scale = computed(() => frame.value.width / crop.value.width);
 
 function draw() {
   const target = canvas.value;
   const context = target?.getContext("2d");
   if (!target || !context) return;
   const density = window.devicePixelRatio || 1;
-  target.width = VIEW * density;
-  target.height = VIEW * density;
+  target.width = view.value.width * density;
+  target.height = view.value.height * density;
   context.scale(density, density);
   context.imageSmoothingEnabled = scale.value < 1;
   const { x, y } = crop.value;
@@ -40,9 +51,9 @@ function draw() {
   context.globalAlpha = 1;
   context.save();
   context.beginPath();
-  context.rect(EDGE, EDGE, SQUARE, SQUARE);
+  context.rect(EDGE, EDGE, frame.value.width, frame.value.height);
   context.clip();
-  context.clearRect(EDGE, EDGE, SQUARE, SQUARE);
+  context.clearRect(EDGE, EDGE, frame.value.width, frame.value.height);
   context.drawImage(image, ...place);
   context.restore();
 }
@@ -62,7 +73,7 @@ function grab(event: PointerEvent) {
 
 function move(event: PointerEvent) {
   if (!last) return;
-  // The image follows the pointer, so the square goes the other way
+  // The image follows the pointer, so the frame goes the other way
   const right = (last.x - event.clientX) / scale.value;
   const down = (last.y - event.clientY) / scale.value;
   last = { x: event.clientX, y: event.clientY };
@@ -74,15 +85,15 @@ function release() {
   isMoving.value = false;
 }
 
-const zoomTo = (size: number) => (crop.value = zoomCrop(image, crop.value, size));
+const zoomTo = (width: number) => (crop.value = zoomCrop(image, picture, crop.value, width));
 
 function wheel({ deltaY }: WheelEvent) {
   // Zero is a movement to the sides
-  if (deltaY) zoomTo(crop.value.size * (deltaY > 0 ? 1.1 : 1 / 1.1));
+  if (deltaY) zoomTo(crop.value.width * (deltaY > 0 ? 1.1 : 1 / 1.1));
 }
 
 function press(event: KeyboardEvent) {
-  const step = crop.value.size / 20;
+  const step = crop.value.width / 20;
   const way = {
     ArrowLeft: [-step, 0],
     ArrowRight: [step, 0],
@@ -96,18 +107,21 @@ function press(event: KeyboardEvent) {
 
 /** The bar goes from the whole image to the closest look, and each step looks the same. */
 const zoom = computed({
-  get: () => Math.log(limits.value.max / crop.value.size),
+  get: () => Math.log(limits.value.max / crop.value.width),
   set: (value) => zoomTo(limits.value.max / Math.exp(value)),
 });
 const mostZoom = computed(() => Math.log(limits.value.max / limits.value.min));
 </script>
 
 <template>
-  <div class="grid justify-items-center gap-2 sm:grid-cols-[auto_1fr] sm:items-center sm:gap-4">
+  <div
+    class="grid justify-items-center gap-2"
+    :class="{ 'sm:grid-cols-[auto_1fr] sm:items-center sm:gap-4': !isWide }"
+  >
     <div
       class="relative touch-none overflow-hidden rounded-xl bg-base"
       :class="isMoving ? 'cursor-grabbing' : 'cursor-grab'"
-      :style="{ width: `${VIEW}px`, height: `${VIEW}px` }"
+      :style="{ width: `${view.width}px`, height: `${view.height}px` }"
       role="application"
       tabindex="0"
       :aria-label="t('icon.frame')"
