@@ -70,13 +70,18 @@ impl Background {
     }
 
     /// Whether the window has to stay, although hidden.
-    fn page_has_something(&self) -> bool {
+    pub fn page_has_something(&self) -> bool {
         self.would_lose_something() || self.page_has_problem.load(Ordering::SeqCst)
     }
 
     /// Whether something would be lost with the app.
-    fn would_lose_something(&self) -> bool {
+    pub fn would_lose_something(&self) -> bool {
         self.page_has_drafts.load(Ordering::SeqCst) || self.page_is_working.load(Ordering::SeqCst)
+    }
+
+    /// Whether the app must not close by itself now: nobody would see it, or the page is in use.
+    pub fn needs_its_page(&self) -> bool {
+        self.is_active() || self.page_has_something()
     }
 
     /// Whether an order of the user has failed since the window closed, so nobody has read the
@@ -675,7 +680,8 @@ pub fn show_window(app: AppHandle) {
         };
         servers.stay_open(|| background.is_active.store(false, Ordering::SeqCst));
         let window = WebviewWindowBuilder::from_config(&app, config).and_then(|w| w.build());
-        if window.is_ok() {
+        if let Ok(window) = window {
+            crate::show_version(&window);
             // The new window has the color of the dark theme
             if let Ok(settings) = crate::load_settings(app.clone()) {
                 crate::apply_theme(&app, settings.preferences.theme);

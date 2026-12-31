@@ -8,6 +8,8 @@ This file lists the changes that a user of the app can notice. It follows [Keep 
 
 - Home page with all your servers: who is playing, since when each one runs if it does not use Docker, when the others closed and their last backup. You can start, stop and restart them from there.
 - Banner for each server, on that page and on its own one. Choose a landscape of your Minecraft, if the game is installed on the computer, a plain color, nothing at all, or your own image.
+- The app keeps itself up to date. It looks for a new version when it opens and once a day. It installs it when it opens if no server of the app is running, or when you press the button. You can turn this off in the settings.
+- The version of the app, in the title bar and in the settings.
 
 ### Changed
 

@@ -566,6 +566,7 @@
     "noFolder": "Este server todavía no tiene su carpeta de datos. Enciéndelo una vez primero.",
     "shuttingDown": "El PC se está apagando, así que el server no se ha encendido.",
     "closing": "La app se está cerrando.",
+    "noPermission": "El sistema no ha dado permiso. También puedes descargar la versión nueva de GitHub e instalarla tú.",
     "mustBeStopped": "El server tiene que estar apagado.",
     "unknownState": "No se sabe si el server está encendido.",
     "otherWorld": "El server está usando otro mundo que el de sus archivos. Reinícialo para hacer la copia."
@@ -656,7 +657,19 @@
     "stayInTray": "Seguir en los iconos ocultos al cerrar la ventana",
     "stayInTrayText": "La app sigue midiendo los servers y haciendo las copias automáticas, y tus servers siguen encendidos. Para cerrarla del todo, usa el menú de su icono.",
     "error": "No se ha podido guardar el cambio",
-    "close": "Cerrar"
+    "close": "Cerrar",
+    "findUpdates": "Mantener la app actualizada",
+    "findUpdatesText": "Al abrirse y una vez al día, la app pregunta a GitHub si hay una versión nueva. Si la encuentra al abrirse y no hay servers de la app encendidos, la instala.",
+    "findUpdatesTextOther": "Al abrirse y una vez al día, la app pregunta a GitHub si hay una versión nueva. Te avisa cuando la hay.",
+    "version": "Versión {version}"
+  },
+  "update": {
+    "install": "Instalar la {version}",
+    "text": "Hay una versión nueva de la app. Al instalarla, se cierra unos segundos y se vuelve a abrir.",
+    "busy": "Hay una versión nueva de la app. Para instalarla, apaga antes los servers y guarda tus cambios.",
+    "installing": "Actualizando la app",
+    "installingText": "Se está instalando la versión {version}. La app se cierra y se vuelve a abrir sola.",
+    "failed": "No se ha podido actualizar"
   },
   "icon": {
     "change": "Cambiar el icono",

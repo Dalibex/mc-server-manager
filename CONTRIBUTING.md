@@ -62,7 +62,7 @@ Only the maintainer does this.
    git push origin v0.2.0
    ```
 
-3. GitHub builds a `.exe` for Windows and a `.deb` for Ubuntu and Debian. It puts them in a draft release, with the notes of that version from `CHANGELOG.md`. Try the installers and publish the draft.
+3. GitHub builds a `.exe` for Windows and a `.deb` for Ubuntu and Debian. It signs them with the key in the secrets of the repository, and puts them in a draft release, with the notes of that version from `CHANGELOG.md` and the file `latest.json`. Try the installers and publish the draft. From that moment, the installed apps update to it.
 
 ## License
 

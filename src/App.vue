@@ -12,6 +12,7 @@ import {
 import { useI18n } from "vue-i18n";
 import * as api from "./api";
 import { useErrorText } from "./errors";
+import { downloadedBytes } from "./javaDownload";
 import { setPreferences, useLook } from "./preferences";
 import HomePage from "./components/HomePage.vue";
 import ServerDetails from "./components/ServerDetails.vue";
@@ -21,6 +22,7 @@ import SidePanel from "./components/SidePanel.vue";
 import PanelButton from "./components/PanelButton.vue";
 import RefreshButton from "./components/RefreshButton.vue";
 import StartDialog from "./components/StartDialog.vue";
+import UpdateNotice from "./components/UpdateNotice.vue";
 import { loadBanners } from "./serverBanners";
 import { loadIcons } from "./serverIcons";
 import { hasDrafts } from "./useGameOptions";
@@ -28,6 +30,7 @@ import { useKeptPage } from "./useKeptPage";
 import { useSelection } from "./useSelection";
 import { useStart } from "./useStart";
 import { useStates } from "./useStates";
+import { useUpdate } from "./useUpdate";
 
 const { t } = useI18n();
 const errorText = useErrorText();
@@ -76,6 +79,18 @@ const hasOwnServers = computed(() =>
 );
 /** Until its first state arrives, a server can also be one of them. */
 const isChecking = computed(() => servers.value.some(({ path }) => !states.value.has(path)));
+
+const { status: update, failure: updateFailure, install: installUpdate } = useUpdate();
+/** The app must close to install its new version, and something would stop or be lost. */
+const cannotClose = computed(
+  () =>
+    hasOwnServers.value ||
+    isWaiting.value ||
+    busy.value ||
+    hasDrafts.value ||
+    downloadedBytes.value !== null ||
+    [...states.value.values()].some((state) => state.work),
+);
 
 /** The server that must close before the chosen one starts. */
 const waitingFor = computed(() => {
@@ -154,6 +169,14 @@ onMounted(async () => {
       @home="goHome"
     >
       <template #default="{ isCollapsed }">
+        <UpdateNotice
+          v-if="update?.next"
+          :status="update"
+          :failure="updateFailure"
+          :is-busy="cannotClose"
+          :is-collapsed="isCollapsed"
+          @install="installUpdate"
+        />
         <template v-if="folder">
           <RefreshButton
             :action="refreshAndTell"
@@ -180,7 +203,7 @@ onMounted(async () => {
             {{ t("stopToChangeFolder") }}
           </p>
         </template>
-        <AppSettings :is-collapsed="isCollapsed" />
+        <AppSettings :is-collapsed="isCollapsed" :version="update?.current" />
       </template>
     </SidePanel>
 
