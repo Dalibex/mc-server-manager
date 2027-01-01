@@ -4,6 +4,7 @@ mod backup;
 mod banner;
 mod compose;
 mod console;
+mod crash;
 mod detect;
 mod docker;
 mod files;
@@ -26,6 +27,7 @@ mod port;
 mod process;
 mod properties;
 mod rcon;
+mod redact;
 mod skins;
 mod status;
 mod talk;
@@ -36,6 +38,7 @@ mod world;
 pub use backup::{Backup, Stage};
 pub use banner::{remove_server_banner, save_server_banner, server_banner};
 pub use console::ConsoleLines;
+pub use crash::{CrashCause, CrashReport, FailedMod, ModProblem, ModProblemKind};
 pub use detect::{Loader, Runtime, Server, scan};
 pub use docker::DockerUsage;
 pub use game_items::{GameItem, GameItems, game_items};
@@ -52,7 +55,7 @@ pub use manager::{
     Closing, Control, Manager, NeedsApp, ServerState, Shutdown, StartProblem, StartRequest,
     WorkKind, WorkResult, WorkState,
 };
-pub use open::{open_file, open_folder};
+pub use open::{open_file, open_folder, open_mods};
 pub use options::PlayerLists;
 pub use ping::Players;
 pub use players::KnownPlayer;

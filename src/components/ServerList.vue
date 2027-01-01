@@ -160,21 +160,33 @@ function askToRemove(group: ServerGroup) {
 </script>
 
 <template>
-  <div class="flex min-h-8 items-center" :class="{ 'sr-only': isCollapsed }">
-    <h1 :id="`${id}-title`" class="flex-1 pl-3 text-sm font-medium text-muted">
+  <div class="flex min-h-8 items-center gap-2" :class="{ 'sr-only': isCollapsed }">
+    <h1 :id="`${id}-title`" class="min-w-0 flex-1 truncate pl-3 text-sm font-medium text-muted">
       {{ t("servers") }}
     </h1>
+    <!-- With its text, because a plus sign alone looks like a new server -->
     <button
       v-if="servers.length && !isCollapsed"
       type="button"
-      class="grid size-8 shrink-0 place-items-center rounded-lg text-muted transition-colors hover:bg-raised hover:text-text"
-      :aria-label="t('groups.new')"
-      :title="t('groups.new')"
+      class="flex h-8 shrink-0 items-center gap-1.5 rounded-lg px-2 text-sm text-muted transition-colors hover:bg-raised hover:text-text"
       @click="question = { kind: 'new', server: null }"
     >
-      <svg viewBox="0 0 16 16" class="size-4" aria-hidden="true">
-        <path d="M8 3v10M3 8h10" stroke="currentColor" stroke-width="1.500" stroke-linecap="round" />
+      <svg
+        viewBox="0 0 16 16"
+        class="size-4"
+        fill="none"
+        stroke="currentColor"
+        stroke-width="1.500"
+        stroke-linecap="round"
+        stroke-linejoin="round"
+        aria-hidden="true"
+      >
+        <path
+          d="M14.250 7V6A1.250 1.250 0 0 0 13 4.750H8L6.500 2.750H3A1.250 1.250 0 0 0 1.750 4v8A1.250 1.250 0 0 0 3 13.250h5.250"
+        />
+        <path d="M12.500 9.500v5M10 12h5" />
       </svg>
+      {{ t("groups.new") }}
     </button>
   </div>
   <nav

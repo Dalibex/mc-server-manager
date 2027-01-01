@@ -15,9 +15,9 @@ use std::{
 
 use background::Background;
 use mcsm_core::{
-    Backup, ConsoleLines, DockerUsage, IconPlace, KnownPlayer, LaunchOptions, LaunchSettings,
-    Manager, NeedsApp, PlayerLists, Release, Server, ServerState, Skins, StartProblem,
-    StartRequest, UsageHistory, WorkError, WorldTimes, json_file,
+    Backup, ConsoleLines, CrashReport, DockerUsage, IconPlace, KnownPlayer, LaunchOptions,
+    LaunchSettings, Manager, NeedsApp, PlayerLists, Release, Server, ServerState, Skins,
+    StartProblem, StartRequest, UsageHistory, WorkError, WorldTimes, json_file,
 };
 use serde::Serialize;
 use settings::{PanelOrder, Preferences, Settings, Theme};
@@ -491,6 +491,23 @@ fn open_folder(known: State<'_, Known>, server: PathBuf) -> Result<(), String> {
     mcsm_core::open_folder(&known.get(&server)?.path).map_err(explain)
 }
 
+/// Why a server closed by itself, or nothing if it did not or it is open again.
+#[tauri::command(async)]
+fn crash_report(
+    manager: State<'_, Manager>,
+    known: State<'_, Known>,
+    server: PathBuf,
+) -> Result<Option<CrashReport>, String> {
+    Ok(manager.crash_report(&known.get(&server)?))
+}
+
+/// Opens the folder with the mods of the server in the file manager of the system.
+#[tauri::command(async)]
+fn open_mods(known: State<'_, Known>, server: PathBuf) -> Result<(), String> {
+    let data = known.get(&server)?.data.ok_or("code:unsupported")?;
+    mcsm_core::open_mods(&data).map_err(explain)
+}
+
 #[tauri::command(async)]
 fn docker_usage(
     manager: State<'_, Manager>,
@@ -650,6 +667,8 @@ pub fn run() {
             open_game_options,
             open_folder,
             world_times,
+            crash_report,
+            open_mods,
             docker_usage,
             usage_history,
             list_backups,
@@ -726,7 +745,10 @@ pub fn run() {
 
 #[cfg(test)]
 mod tests {
-    use mcsm_core::{Control, Players, Reason, ServerState, StartProblem, Status, Usage};
+    use mcsm_core::{
+        Control, CrashCause, CrashReport, FailedMod, ModProblem, ModProblemKind, Players, Reason,
+        ServerState, StartProblem, Status, Usage,
+    };
     use serde_json::json;
 
     /// `src/api.ts` repeats these shapes by hand.
@@ -788,6 +810,103 @@ mod tests {
         assert_eq!(
             serde_json::to_value(problem).unwrap(),
             json!({ "kind": "lowMemory", "neededMb": 2, "freeMb": 1 })
+        );
+    }
+    #[test]
+    fn the_interface_can_read_why_a_server_closed() {
+        let name = String::from("Create");
+        let other = String::from("Flywheel");
+        for (kind, shape) in [
+            (ModProblemKind::Missing, "missing"),
+            (ModProblemKind::Platform, "platform"),
+            (ModProblemKind::Conflict, "conflict"),
+        ] {
+            assert_eq!(serde_json::to_value(kind).unwrap(), shape);
+        }
+        let kind = ModProblemKind::WrongVersion;
+        for (cause, shape) in [
+            (CrashCause::OutOfMemory, json!({ "kind": "outOfMemory" })),
+            (
+                CrashCause::NoFreeMemory {
+                    may_need_64_bits: true,
+                },
+                json!({ "kind": "noFreeMemory", "mayNeed64Bits": true }),
+            ),
+            (
+                CrashCause::NewJava { needed: None },
+                json!({ "kind": "newJava", "needed": null }),
+            ),
+            (CrashCause::PortInUse, json!({ "kind": "portInUse" })),
+            (CrashCause::WrongAddress, json!({ "kind": "wrongAddress" })),
+            (CrashCause::PortDenied, json!({ "kind": "portDenied" })),
+            (CrashCause::WorldInUse, json!({ "kind": "worldInUse" })),
+            (
+                CrashCause::ClientMod {
+                    mods: Vec::new(),
+                    is_sure: false,
+                },
+                json!({ "kind": "clientMod", "mods": [], "isSure": false }),
+            ),
+            (
+                CrashCause::DuplicateMod {
+                    name: "create".into(),
+                    files: vec!["a.jar".into()],
+                },
+                json!({ "kind": "duplicateMod", "name": "create", "files": ["a.jar"] }),
+            ),
+            (CrashCause::DamagedWorld, json!({ "kind": "damagedWorld" })),
+            (
+                CrashCause::OldJava { needed: Some(21) },
+                json!({ "kind": "oldJava", "needed": 21 }),
+            ),
+            (
+                CrashCause::SlowTick { seconds: None },
+                json!({ "kind": "slowTick", "seconds": null }),
+            ),
+            (
+                CrashCause::Unknown { description: None },
+                json!({ "kind": "unknown", "description": null }),
+            ),
+            (
+                CrashCause::Mods {
+                    mods: vec![FailedMod {
+                        name: name.clone(),
+                        file: None,
+                    }],
+                    is_sure: true,
+                },
+                json!({ "kind": "mods", "mods": [{ "name": "Create", "file": null }], "isSure": true }),
+            ),
+            (
+                CrashCause::IncompatibleMods {
+                    problems: vec![ModProblem { name, other, kind }],
+                },
+                json!({
+                    "kind": "incompatibleMods",
+                    "problems": [{ "name": "Create", "other": "Flywheel", "kind": "wrongVersion" }]
+                }),
+            ),
+        ] {
+            assert_eq!(serde_json::to_value(cause).unwrap(), shape);
+        }
+        let report = CrashReport {
+            cause: CrashCause::OutOfMemory,
+            closed: 9,
+            ran: 5,
+            saved: None,
+            may_have_lost_changes: true,
+            text: "text".into(),
+        };
+        assert_eq!(
+            serde_json::to_value(report).unwrap(),
+            json!({
+                "cause": { "kind": "outOfMemory" },
+                "closed": 9,
+                "ran": 5,
+                "saved": null,
+                "mayHaveLostChanges": true,
+                "text": "text"
+            })
         );
     }
 }

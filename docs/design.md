@@ -108,6 +108,19 @@ The log shows in another color the lines that the commands of the user write, su
 
 The log hides the two lines that the game writes for each RCON connection from this computer. A search finds them.
 
+## When a server closes by itself
+
+The summary of a server without Docker that the app started says why it closed, and what the user can do. The core finds the cause in the last report of `crash-reports` and in the end of the console, on this computer. It sends nothing to other services.
+
+- **A guess looks like a guess.** The app is sure of a mod only when the error says that this mod, and no other, failed. A mod in `Suspected Mods` is a guess, and so is one that only has a class in the stack trace.
+- **An old report never explains a new failure.** A report counts only if its date is between the start and the end of that run. A server can also go on after a report, so once it was ready, an old one needs an error in the console that closes the server.
+- **The last error wins.** A server goes on after many errors. If the port does not open, that is the cause. If not, the app looks at the error of the report, and then at the error of the console after which the server closed. After the server was ready, what its start wrote does not count. An error that a server can survive, such as a plugin that does not load, is not a cause without another one, because the system can end Java at any moment.
+- **A player cannot invent a cause.** The names of the animals and the commands of the players appear in the console and in the details of a report. So a text only counts at the start of an error, and the app does not believe the messages with the level `INFO` or `WARN`. The exceptions are two warnings of the start, such as the one of the port, because nobody can play yet.
+- **A crash can look like a normal stop.** After an error in the game, the server saves its worlds and Java can end without an error code. The error `Encountered an unexpected exception` in the console tells them apart, also if the user presses the button to stop it after the crash.
+- **The app says that changes can be missing** when the server was ready and the console does not have the last line of the final save.
+- **The app does not change the mods.** It opens their folder, and shows the name of a file only if it is there. For a damaged world, it goes to the backups, which ask before a restore.
+- **The text to ask for help loses too much rather than too little.** The app takes out the IP addresses, the name of the user in the paths, the values of options such as `password` or `token`, the keys of links, and the commands of the players. A version with four numbers stays only in the name of a `.jar` file and in the list of mods of the report. The chat and the names of the players stay, and the page says so.
+
 ## Options of the game
 
 - **The app shows all the options** that `server.properties` has, because each version of the game has different ones. It explains the usual ones and shows the others with their name in the file. Changes that are not saved stay until the app closes. Any option with `password`, `secret` or `token` in its name never reaches the interface.

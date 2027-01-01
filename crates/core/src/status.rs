@@ -548,6 +548,18 @@ pub(crate) mod tests {
                 println!("[Server thread/INFO]: Stopping server");
                 break;
             }
+            if line == "done" {
+                println!("[Server thread/INFO]: Done (3.1s)! For help, type \"help\"");
+            }
+            if line == "horse" {
+                println!(
+                    "[Server thread/WARN]: Encountered an unexpected exception (vehicle of Steve) moved wrongly!"
+                );
+            }
+            if line == "crash" {
+                println!("[Server thread/ERROR]: Encountered an unexpected exception");
+                break;
+            }
             if line == "save-off" {
                 saves = false;
                 println!("[Server thread/INFO]: Automatic saving is now disabled");

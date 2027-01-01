@@ -17,6 +17,7 @@ use crate::{
     Runtime, Server,
     backup::{self, Backup, Draft, Progress, Snapshot, Stage},
     console::{self, ConsoleLines, DockerLog, Log, LogFile, SharedLog},
+    crash::{self, CrashReport, Run},
     docker::{self, Container, Docker, DockerUsage},
     files,
     history::{History, UsageHistory, UsagePoint},
@@ -94,8 +95,8 @@ struct Servers {
     jobs: HashMap<PathBuf, Job>,
     /// The servers that the app asked to stop.
     stopping: HashMap<PathBuf, Stopping>,
-    /// The last lines of the servers that closed by themselves.
-    failures: HashMap<PathBuf, String>,
+    /// The servers that closed by themselves.
+    failures: HashMap<PathBuf, Failure>,
     /// The errors of the last Docker command.
     errors: HashMap<PathBuf, String>,
     /// When something that the user asked for failed the last time.
@@ -122,8 +123,16 @@ struct Servers {
     is_shutting_down: bool,
 }
 
+/// A server that closed by itself.
+struct Failure {
+    /// The last lines of its console.
+    lines: String,
+    run: Run,
+}
+
 struct Running {
     process: Child,
+    started: SystemTime,
     input: Arc<Mutex<ChildStdin>>,
     log: SharedLog,
     readers: Vec<JoinHandle<()>>,
@@ -412,8 +421,9 @@ impl Manager {
                 .map(|(path, child)| (path.clone(), child.port))
                 .collect()
         };
+        let began = SystemTime::now();
         let found = monitor.check(servers, &ports, &self.docker);
-        let states = lock(&self.servers).describe_all(servers, found);
+        let states = lock(&self.servers).describe_all(servers, found, began);
         for (server, state) in servers.iter().zip(&states) {
             if let Some(usage) = state.usage {
                 self.record(&server.path, Some(usage.memory_mb), usage.cpu_permille);
@@ -671,6 +681,20 @@ impl Manager {
             }) => self.docker.kill(&container.name).map_err(io::Error::other),
             _ => Err(io::ErrorKind::Unsupported.into()),
         }
+    }
+
+    /// Why a server closed by itself, or nothing if it did not.
+    pub fn crash_report(&self, server: &Server) -> Option<CrashReport> {
+        let (run, console) = {
+            let known = lock(&self.servers);
+            let failure = known.failures.get(&server.path)?;
+            let log = known.old_logs.get(&server.path);
+            let lines: Option<Vec<String>> =
+                log.map(|log| console::lock(log).iter().map(str::to_owned).collect());
+            (failure.run.clone(), lines.unwrap_or_default())
+        };
+        // It opens many files, and nothing else may wait for it
+        Some(crash::explain(server, &run, &console))
     }
 
     /// Returns the new lines of the console of a server, after the ones that the interface has.
@@ -1425,10 +1449,14 @@ impl Servers {
                 continue;
             };
             let requested = self.stopping.remove(&path).is_some();
-            // Someone can also write `stop` in the game. That is not a failure.
-            if !requested && !(exit.success() && child.was_ready) {
+            if !requested {
                 child.wait_for_lines();
-                self.failures.insert(path.clone(), child.last_lines());
+            }
+            // Someone can also write `stop` in the game. That is not a failure.
+            let ended_well = requested || (exit.success() && child.has_loaded());
+            // The user can press the button when it has already failed and still saves
+            if !ended_well || child.has_crashed() {
+                self.failures.insert(path.clone(), child.failure());
                 self.failed_alone_at = Some(Instant::now());
             }
             console::lock(&child.log).is_closed = true;
@@ -1544,7 +1572,13 @@ impl Servers {
         open.any(has_backups).then_some(NeedsApp::Backups)
     }
 
-    fn describe_all(&mut self, servers: &[Server], found: Vec<Checked>) -> Vec<ServerState> {
+    /// `began` is the moment before the app looked for what it `found`.
+    fn describe_all(
+        &mut self,
+        servers: &[Server],
+        found: Vec<Checked>,
+        began: SystemTime,
+    ) -> Vec<ServerState> {
         // Copies of a folder have the same remote console, and only one of them can use it
         let mut consoles = HashMap::new();
         for (server, found) in servers.iter().zip(&found) {
@@ -1558,7 +1592,7 @@ impl Servers {
         servers
             .iter()
             .zip(found)
-            .map(|(server, found)| self.describe(server, found, &consoles))
+            .map(|(server, found)| self.describe(server, found, &consoles, began))
             .collect()
     }
 
@@ -1567,6 +1601,7 @@ impl Servers {
         server: &Server,
         found: Checked,
         consoles: &HashMap<u16, u32>,
+        began: SystemTime,
     ) -> ServerState {
         let path = &server.path;
         let has_rcon = server.runtime == Runtime::Native
@@ -1585,8 +1620,12 @@ impl Servers {
             None => self.containers.remove(path),
         };
         if found.process.is_some() || control != Control::None {
-            self.failures.remove(path);
-            self.old_logs.remove(path);
+            // Another thread can have seen it close since then
+            let failure = self.failures.get(path);
+            if failure.is_none_or(|failure| failure.run.noticed <= began) {
+                self.failures.remove(path);
+                self.old_logs.remove(path);
+            }
             let open = Open {
                 process: found.process,
                 container: found.container.clone(),
@@ -1628,9 +1667,9 @@ impl Servers {
             let is_slow = stopping.since.elapsed() > SLOW_STOP;
             status = Status::Stopping(is_slow.then_some(Reason::SlowStop));
         } else if looks_closed(&status)
-            && let Some(lines) = self.failures.get(path)
+            && let Some(failure) = self.failures.get(path)
         {
-            status = Status::Stopped(Some(Reason::Closed(lines.clone())));
+            status = Status::Stopped(Some(Reason::Closed(failure.lines.clone())));
         }
         ServerState {
             status,
@@ -1726,6 +1765,7 @@ impl Servers {
             // Ctrl+C in the terminal of the app must not reach the server
             command.process_group(0);
         }
+        let started = SystemTime::now();
         let mut process = command
             .current_dir(folder)
             .stdin(Stdio::piped())
@@ -1742,6 +1782,7 @@ impl Servers {
         self.stopping.remove(folder);
         let running = Running {
             process,
+            started,
             input: Arc::new(Mutex::new(input)),
             log,
             readers,
@@ -1808,6 +1849,27 @@ impl Running {
 
     fn last_lines(&self) -> String {
         last_lines(console::lock(&self.log).iter())
+    }
+
+    /// After an error of the game, Java can end as if everything was fine.
+    fn has_crashed(&self) -> bool {
+        console::lock(&self.log).iter().any(crash::is_crash)
+    }
+
+    fn failure(&self) -> Failure {
+        Failure {
+            lines: self.last_lines(),
+            run: Run {
+                started: self.started,
+                noticed: SystemTime::now(),
+                was_ready: self.has_loaded(),
+            },
+        }
+    }
+
+    /// The app does not look at a server all the time, so it can load and close between two looks.
+    fn has_loaded(&self) -> bool {
+        self.was_ready || console::lock(&self.log).has_loaded
     }
 }
 
@@ -2094,6 +2156,7 @@ mod tests {
 
     use super::*;
     use crate::{
+        CrashCause,
         launch::{BackupSettings, LaunchSettings},
         scan,
         status::tests::{Answers, accept, fake_java, until},
@@ -2259,6 +2322,107 @@ mod tests {
         manager.close_children();
         until(|| !manager.needs_app().is_some());
         assert_eq!(world.first(&manager).status, Status::Stopped(None));
+    }
+
+    /// Writes to the server as somebody inside the game, so the app does not know what it does.
+    fn play(world: &World, manager: &Manager, command: &str) {
+        let input = Arc::clone(&lock(&manager.servers).children[&world.servers[0].path].input);
+        writeln!(input.lock().unwrap(), "{command}").unwrap();
+    }
+
+    /// Starts the first server and waits until it is ready.
+    fn run(world: &World, manager: &Manager) {
+        world.spawn(manager, world.port);
+        let answers = Answers::on(&world.listener);
+        until(|| world.first(manager).status == Status::Running);
+        drop(answers);
+    }
+
+    #[test]
+    fn a_player_can_close_the_server_and_cannot_invent_a_crash() {
+        let world = World::new();
+        let manager = Manager::default();
+        for commands in [&["stop"][..], &["horse", "stop"]] {
+            run(&world, &manager);
+            for command in commands {
+                play(&world, &manager, command);
+            }
+            until(|| manager.needs_app().is_none());
+            assert_eq!(world.first(&manager).status, Status::Stopped(None));
+        }
+    }
+
+    #[test]
+    fn a_stop_in_the_game_is_not_a_crash_when_nobody_looked_at_the_start() {
+        let world = World::new();
+        let manager = Manager::default();
+        world.spawn(&manager, world.port);
+        play(&world, &manager, "done");
+        play(&world, &manager, "stop");
+        until(|| manager.needs_app().is_none());
+        assert_eq!(world.first(&manager).status, Status::Stopped(None));
+        // Before that line, nobody could play and close it
+        world.spawn(&manager, world.port);
+        play(&world, &manager, "stop");
+        until(|| manager.needs_app().is_none());
+        assert!(manager.crash_report(&world.servers[0]).is_some());
+    }
+
+    #[test]
+    fn a_look_that_began_before_a_crash_does_not_hide_it() {
+        let world = World::new();
+        let manager = Manager::default();
+        run(&world, &manager);
+        let began = SystemTime::now();
+        let ports = HashMap::from([(world.servers[0].path.clone(), world.port)]);
+        let found = lock(&manager.monitor).check(&world.servers, &ports, &manager.docker);
+        assert!(found[0].process.is_some());
+        play(&world, &manager, "crash");
+        until(|| manager.needs_app().is_none());
+        lock(&manager.servers).describe_all(&world.servers, found, began);
+        assert!(manager.crash_report(&world.servers[0]).is_some());
+        let status = world.first(&manager).status;
+        assert!(matches!(status, Status::Stopped(Some(Reason::Closed(_)))));
+    }
+
+    #[test]
+    fn a_crash_stays_when_the_user_presses_stop_after_it() {
+        let world = World::new();
+        let manager = Manager::default();
+        run(&world, &manager);
+        lock(&manager.servers).mark_as_stopping(&world.servers[0].path, None);
+        play(&world, &manager, "crash");
+        until(|| manager.needs_app().is_none());
+        let status = world.first(&manager).status;
+        assert!(matches!(status, Status::Stopped(Some(Reason::Closed(_)))));
+        assert!(manager.crash_report(&world.servers[0]).is_some());
+    }
+
+    #[test]
+    fn a_crash_is_a_failure_also_when_java_ends_well() {
+        let world = World::new();
+        let manager = Manager::default();
+        for (command, is_failure) in [("stop", false), ("crash", true)] {
+            run(&world, &manager);
+            manager.send(&world.servers[0], command).unwrap();
+            until(|| manager.needs_app().is_none());
+            let status = world.first(&manager).status;
+            let has_failed = matches!(status, Status::Stopped(Some(Reason::Closed(_))));
+            assert_eq!(has_failed, is_failure, "{command}: {status:?}");
+            assert_eq!(
+                manager.crash_report(&world.servers[0]).is_some(),
+                is_failure
+            );
+        }
+        let report = manager.crash_report(&world.servers[0]).unwrap();
+        assert_eq!(report.cause, CrashCause::Unknown { description: None });
+        assert!(report.text.contains("Encountered an unexpected exception"));
+        assert!(seconds_since_1970().abs_diff(report.closed) < 60);
+        assert!(report.may_have_lost_changes);
+        world.spawn(&manager, world.port);
+        assert_eq!(manager.crash_report(&world.servers[0]), None);
+        manager.close_children();
+        until(|| manager.needs_app().is_none());
     }
 
     #[test]
@@ -2536,9 +2700,9 @@ mod tests {
         };
         let mut known = Servers::default();
         let describe = |known: &mut Servers, status, process| {
-            known
-                .describe(server, checked(status, process), &HashMap::new())
-                .status
+            let found = checked(status, process);
+            let now = SystemTime::now();
+            known.describe(server, found, &HashMap::new(), now).status
         };
         let path = server.path.clone();
         for (status, process) in [
@@ -2555,7 +2719,14 @@ mod tests {
         }
 
         // An old failure does not come back after the server was open again
-        known.failures.insert(path, "lines".into());
+        let now = SystemTime::now();
+        let run = Run {
+            started: now,
+            noticed: now,
+            was_ready: true,
+        };
+        let lines = "lines".into();
+        known.failures.insert(path, Failure { lines, run });
         let hidden = Status::Unknown(Reason::HiddenJava);
         assert_eq!(
             describe(&mut known, hidden, None),
@@ -2584,7 +2755,10 @@ mod tests {
                 usage: None,
             };
             let consoles = HashMap::from([(25575, open)]);
-            known.describe(&world.servers[0], found, &consoles).control
+            let now = SystemTime::now();
+            known
+                .describe(&world.servers[0], found, &consoles, now)
+                .control
         };
         assert_eq!(control(1), Control::Rcon);
         assert_eq!(control(2), Control::None);

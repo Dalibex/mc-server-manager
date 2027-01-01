@@ -52,16 +52,27 @@ pub fn world_times(data: &Path) -> io::Result<Option<WorldTimes>> {
     let invalid = || io::Error::new(io::ErrorKind::InvalidData, "level.dat is not a world");
     let (ticks, last_played) = Tags(&bytes).times().ok_or_else(invalid)?;
     let seconds = |milliseconds: i64| u64::try_from(milliseconds / 1000).ok();
-    let last_line = fs::metadata(data.join("logs/latest.log"))
-        .and_then(|log| log.modified())
-        .ok()
-        .and_then(|time| time.duration_since(UNIX_EPOCH).ok())
-        .map(|time| time.as_secs());
     Ok(Some(WorldTimes {
         total: u64::try_from(ticks).unwrap_or_default() / TICKS_IN_A_SECOND,
         saved: last_played.and_then(seconds),
-        last_line,
+        last_line: written(&data.join("logs/latest.log")),
     }))
+}
+
+/// When the game last wrote the world of a server, in seconds since 1970. For a world that the app
+/// cannot read, it is the date of its file.
+pub fn last_save(data: &Path) -> Option<u64> {
+    let times = world_times(data).ok().flatten();
+    times.and_then(|times| times.saved).or_else(|| {
+        let world = properties::world_folder(data).ok()?;
+        written(&world.join("level.dat"))
+    })
+}
+
+/// The date of a file, in seconds since 1970.
+fn written(file: &Path) -> Option<u64> {
+    let time = fs::metadata(file).ok()?.modified().ok()?;
+    Some(time.duration_since(UNIX_EPOCH).ok()?.as_secs())
 }
 
 const END: u8 = 0;
@@ -227,9 +238,11 @@ mod tests {
     fn reads_how_long_a_world_has_run() {
         let data = tempfile::tempdir().unwrap();
         assert_eq!(world_times(data.path()).unwrap(), None);
+        assert_eq!(last_save(data.path()), None);
         write(data.path(), &level(20 * 3600));
         let times = world_times(data.path()).unwrap().unwrap();
         assert_eq!((times.total, times.saved), (3600, Some(1_798_000_000)));
+        assert_eq!(last_save(data.path()), Some(1_798_000_000));
         assert_eq!(times.last_line, None);
 
         fs::create_dir(data.path().join("logs")).unwrap();
@@ -253,6 +266,12 @@ mod tests {
         }
         fs::write(data.path().join("my world/level.dat"), "text").unwrap();
         assert!(world_times(data.path()).is_err());
+        let file = File::options()
+            .append(true)
+            .open(data.path().join("my world/level.dat"));
+        let time = UNIX_EPOCH + std::time::Duration::from_secs(1_798_000_009);
+        file.unwrap().set_modified(time).unwrap();
+        assert_eq!(last_save(data.path()), Some(1_798_000_009));
         write(data.path(), &level(-5));
         assert_eq!(world_times(data.path()).unwrap().unwrap().total, 0);
     }

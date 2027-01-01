@@ -22,6 +22,8 @@ use crate::process::hide_window;
 const LINES: usize = 2000;
 /// The game writes it only if nobody else has the port.
 const RCON_IS_OPEN: &str = "RCON running on";
+/// The game writes it when players can join.
+pub const LOADED: &str = "Done (";
 /// The end of a large log file is enough.
 const FILE_BYTES: u64 = 256 * 1024;
 
@@ -36,6 +38,8 @@ pub struct Log {
     first: u64,
     /// The server said that its remote console is open. That line can be gone after a while.
     pub has_opened_rcon: bool,
+    /// The server has loaded its world. That line can be gone too.
+    pub has_loaded: bool,
     /// The process has ended, so nobody writes here any more.
     pub is_closed: bool,
 }
@@ -63,6 +67,7 @@ impl Default for Log {
             lines: VecDeque::new(),
             first: 0,
             has_opened_rcon: false,
+            has_loaded: false,
             is_closed: false,
         }
     }
@@ -75,7 +80,9 @@ impl Log {
             self.first += 1;
         }
         let line = without_colors(line);
-        self.has_opened_rcon |= message(&line).is_some_and(|text| text.starts_with(RCON_IS_OPEN));
+        let says = |start| message(&line).is_some_and(|text| text.starts_with(start));
+        self.has_opened_rcon |= says(RCON_IS_OPEN);
+        self.has_loaded |= says(LOADED);
         self.lines.push_back(line);
     }
 
@@ -109,7 +116,7 @@ impl Log {
 }
 
 /// What the server says in a line, without the brackets before it.
-fn message(line: &str) -> Option<&str> {
+pub fn message(line: &str) -> Option<&str> {
     line.split_once("]: ").map(|(_, message)| message)
 }
 

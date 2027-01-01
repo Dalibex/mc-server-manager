@@ -32,6 +32,16 @@ pub fn open_folder(folder: &Path) -> io::Result<()> {
     start(file_manager(folder))
 }
 
+/// Opens the folder with the mods of a server. A link could lead to another computer, and Windows
+/// would say there who the user is.
+pub fn open_mods(data: &Path) -> io::Result<()> {
+    let folder = data.join("mods");
+    if fs::symlink_metadata(&folder)?.is_symlink() {
+        return Err(io::ErrorKind::Unsupported.into());
+    }
+    open_folder(&folder)
+}
+
 #[cfg(windows)]
 fn file_manager(folder: &Path) -> Command {
     use std::{ffi::OsString, os::windows::process::CommandExt};
@@ -77,6 +87,16 @@ mod tests {
         fs::write(&file, "").unwrap();
         assert!(open_folder(&file).is_err());
         assert!(open_folder(&root.path().join("missing")).is_err());
+        assert!(open_mods(root.path()).is_err());
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn does_not_open_a_link_to_the_mods() {
+        let root = tempfile::tempdir().unwrap();
+        std::os::unix::fs::symlink("/", root.path().join("mods")).unwrap();
+        let error = open_mods(root.path()).unwrap_err();
+        assert_eq!(error.kind(), io::ErrorKind::Unsupported);
     }
 
     #[cfg(windows)]
