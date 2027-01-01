@@ -18,6 +18,7 @@ use crate::{
     files,
     rcon::{self, Rcon},
     status::started,
+    version::numbers,
 };
 
 /// Some commands of large mods need time.
@@ -41,9 +42,12 @@ pub fn command_of(text: &str) -> io::Result<&str> {
 }
 
 /// The command that writes a text in the chat. `say` puts the names of the players in the place of
-/// a word such as `@a`, and `tellraw` leaves the text as it is.
-pub fn chat(text: &str) -> String {
-    if text.contains('@') {
+/// a word such as `@a`, and `tellraw` leaves the text as it is. Before 1.7.2, there is no `tellraw`.
+pub fn chat(text: &str, version: Option<&str>) -> String {
+    // A server with Docker can say `LATEST`
+    let version = version.map(numbers).unwrap_or_default();
+    let has_tellraw = version.is_empty() || version[..] >= [1, 7, 2][..];
+    if text.contains('@') && has_tellraw {
         let text = serde_json::json!({ "text": format!("[Server] {text}") });
         format!("tellraw @a {text}")
     } else {
@@ -368,9 +372,11 @@ mod tests {
 
     #[test]
     fn a_text_arrives_in_the_chat_as_the_user_wrote_it() {
-        assert_eq!(chat("Hola a todos"), "say Hola a todos");
+        assert_eq!(chat("Hola a todos", None), "say Hola a todos");
+        assert_eq!(chat("Hola @a", Some("1.6.4")), "say Hola @a");
+        assert_eq!(chat("Hola @a", Some("LATEST")), chat("Hola @a", None));
         assert_eq!(
-            chat(r#"Ask "Bob" or @a \ now"#),
+            chat(r#"Ask "Bob" or @a \ now"#, Some("1.7.10")),
             r#"tellraw @a {"text":"[Server] Ask \"Bob\" or @a \\ now"}"#
         );
     }

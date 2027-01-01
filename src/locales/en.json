@@ -1022,7 +1022,7 @@
     "before": "Were here before",
     "nobody": "Nobody is connected.",
     "off": "The server is not running.",
-    "hidden": "One more player, who hides the name in the server lists. | {count} more players, who hide their names in the server lists.",
+    "hidden": "One more player. The server does not say the name. | {count} more players. The server does not say their names.",
     "noneBefore": "The server does not remember anybody yet.",
     "noMatch": "No player has that name.",
     "forgets": "The server forgets a player who has not come for a month.",

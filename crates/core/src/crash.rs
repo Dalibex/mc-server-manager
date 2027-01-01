@@ -17,7 +17,7 @@ use zip::ZipArchive;
 
 use crate::{
     Loader, Server,
-    console::{LOADED, message, without_colors},
+    console::{LOADED, is_of_server, is_old, message, without_colors},
     files,
     redact::redact,
     world,
@@ -227,7 +227,13 @@ pub fn explain(server: &Server, run: &Run, console: &[String]) -> CrashReport {
 
 /// Whether a line of the console says that the game failed.
 pub fn is_crash(line: &str) -> bool {
-    header(line) == Some((Level::Error, CRASH))
+    let Some((Level::Error, text)) = header(line) else {
+        return false;
+    };
+    // Before 1.7, it also says the class of the error
+    let class = text.strip_prefix(CRASH).filter(|_| is_old(line));
+    text == CRASH
+        || class.is_some_and(|class| class.trim_start().chars().all(char::is_alphanumeric))
 }
 
 /// Whether the game wrote all its worlds at the end. A backup makes it write the same line before.
@@ -303,7 +309,7 @@ enum Level {
 /// The level of a line of the log and what it says. Without the brackets, it is a line below another
 /// one, or Java wrote it.
 fn header(line: &str) -> Option<(Level, &str)> {
-    let text = message(line).filter(|_| line.starts_with('['))?;
+    let text = message(line).filter(|_| is_of_server(line))?;
     let header = &line[..line.len() - text.len()];
     let level = header.split(['[', ']', '/', ' ']).find_map(|word| {
         Some(match word {
@@ -1888,6 +1894,8 @@ mod tests {
             "[18:20:33] [Server thread/ERROR]: Encountered an unexpected exception",
             "[31Dec2026 18:20:33.123] [Server thread/FATAL] [net.minecraft.server.MinecraftServer/]: Encountered an unexpected exception",
             "[18:20:33 ERROR]: Encountered an unexpected exception",
+            // What 1.4.7 and 1.6.4 wrote
+            "2027-01-01 11:00:22 [SEVERE] Encountered an unexpected exception RuntimeException",
         ] {
             assert!(is_crash(line), "{line}");
         }
@@ -1898,6 +1906,8 @@ mod tests {
             "org.bukkit.command.CommandException: Unhandled exception executing 'warp Encountered an unexpected exception' in plugin Foo v1",
             "[18:20:33] [Server thread/INFO]: Encountered an unexpected exception",
             "Encountered an unexpected exception",
+            "2027-01-01 11:00:22 [INFO] Encountered an unexpected exception RuntimeException",
+            "2027-01-01 11:00:22 [SEVERE] Encountered an unexpected exception (vehicle of Steve)",
         ] {
             assert!(!is_crash(line), "{line}");
         }

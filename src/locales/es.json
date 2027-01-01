@@ -1022,7 +1022,7 @@
     "before": "Han entrado antes",
     "nobody": "No hay nadie conectado.",
     "off": "El server no está encendido.",
-    "hidden": "Un jugador más, que oculta su nombre en las listas de servers. | {count} jugadores más, que ocultan su nombre en las listas de servers.",
+    "hidden": "Un jugador más. El server no dice su nombre. | {count} jugadores más. El server no dice sus nombres.",
     "noneBefore": "El server todavía no recuerda a nadie.",
     "noMatch": "Ningún jugador se llama así.",
     "forgets": "El server olvida a quien lleva un mes sin entrar.",

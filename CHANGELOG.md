@@ -34,6 +34,8 @@ This file lists the changes that a user of the app can notice. It follows [Keep 
 
 ### Fixed
 
+- Backups of a running server without Docker work with Minecraft 26.3 and newer. The app did not understand the answers of the game, and after some minutes it said that the backup had failed.
+- The console finds the answers to your commands in Minecraft 26.3 and newer.
 - A server that failed while it was running could look like one that you had stopped, also if you pressed the button to stop it after the failure.
 - In a folder with both `docker-compose.yml` and `docker-compose.yaml`, the app reads the one that Docker uses.
 - After a restore of an older backup, the total running time stayed at the one of before until you closed the app.
