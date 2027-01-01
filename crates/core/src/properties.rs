@@ -3,7 +3,7 @@ use std::{
     path::{Path, PathBuf},
 };
 
-use crate::files;
+use crate::{files, network::Listens};
 
 pub const FILE: &str = "server.properties";
 /// The ones that Java ignores at the start of a line and around the name of an option.
@@ -100,6 +100,17 @@ pub fn port(text: &str) -> u16 {
     get(text, "server-port")
         .and_then(|port| port.parse().ok())
         .unwrap_or(25565)
+}
+
+/// From where the server accepts players.
+pub fn listens(text: &str) -> Listens {
+    Listens::of(get(text, "server-ip").map(unescape).as_deref())
+}
+
+/// Whether the server does not answer to the server list. As the game does: only `true`, also in
+/// capital letters, is true.
+pub fn hides_status(text: &str) -> bool {
+    get(text, "enable-status").is_some_and(|value| !value.eq_ignore_ascii_case("true"))
 }
 
 /// Reads one value from a text of `read`, where each option has one line. The last one wins.

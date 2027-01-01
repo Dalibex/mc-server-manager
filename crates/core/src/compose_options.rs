@@ -53,15 +53,24 @@ const OPTIONS: [(&str, Kind); 13] = [
 
 const SKIP: &str = "SKIP_SERVER_PROPERTIES";
 const OVERRIDE: &str = "OVERRIDE_SERVER_PROPERTIES";
+const CUSTOM: &str = "CUSTOM_SERVER_PROPERTIES";
+
+/// With them, the image takes options from places that the app does not know.
+const LOADERS: [&str; 3] = [
+    "LOAD_ENV_FROM_FILE",
+    "LOAD_ENV_FROM_ARCHIVE",
+    "LOAD_ENV_FROM_GENERIC_PACK",
+];
 
 /// The options that can decide another one, whatever that one says.
 fn deciders(name: &str) -> &'static [&'static str] {
     match name {
         "MEMORY" => &["MAX_MEMORY", "INIT_MEMORY", "JVM_OPTS"],
-        "ENABLE_WHITELIST" => &[SKIP, OVERRIDE, "WHITELIST", "WHITELIST_FILE"],
+        "ENABLE_WHITELIST" => &[SKIP, OVERRIDE, CUSTOM, "WHITELIST", "WHITELIST_FILE"],
         "TYPE" | "VERSION" | "JVM_OPTS" | "USE_AIKAR_FLAGS" => &[],
-        // They end in `server.properties`, and with these ones the image does not write that file
-        _ => &[SKIP, OVERRIDE],
+        // They end in `server.properties`. With the first two, the image does not write that file,
+        // and it writes the custom ones after these.
+        _ => &[SKIP, OVERRIDE, CUSTOM],
     }
 }
 
@@ -73,13 +82,25 @@ fn decides(decider: &str, value: Option<&str>) -> bool {
         "WHITELIST" | "WHITELIST_FILE" => !value.is_empty(),
         SKIP => is_on(value),
         OVERRIDE => !value.is_empty() && !is_on(value),
-        // Also without a text, because then the image leaves the memory to Java
+        // The amounts of memory, also without a text, because then the image leaves it to Java. And the
+        // custom properties of another file, where the app does not look for their names.
         _ => true,
     }
 }
 
 fn sets_memory(java_option: &str) -> bool {
-    java_option.starts_with("-Xmx") || java_option.starts_with("-Xms")
+    let starts = ["-Xmx", "-Xms", "-XX:MaxHeapSize="];
+    starts.iter().any(|start| java_option.starts_with(start))
+}
+
+/// Whether the custom properties have the one that an option writes. Each one has a line.
+fn has_property(custom: &str, option: &str) -> bool {
+    let property = match option {
+        "ENABLE_WHITELIST" => "white-list".to_owned(),
+        _ => option.to_lowercase().replace('_', "-"),
+    };
+    let mut names = custom.lines().filter_map(|line| line.split_once('='));
+    names.any(|(name, _)| name.trim() == property)
 }
 
 /// The words that the image understands.
@@ -108,7 +129,7 @@ pub enum Obstacle {
     Elsewhere,
     /// Its text has a form where a change could reach more than this option.
     Shape,
-    /// This other option decides, whatever the value says.
+    /// This other option can decide, whatever the value says.
     Overruled(&'static str),
 }
 
@@ -235,9 +256,12 @@ impl OtherFiles {
         let files = &service["env_file"];
         let files = files.as_vec().map_or(slice::from_ref(files), Vec::as_slice);
         let mut others = Self {
-            // The other service or file can have options that decide the ones of this file
+            // The other service or file can have options that decide the ones of this file. The parser
+            // does not join the parts that a `<<` names.
             is_unknown: !service["extends"].is_badvalue()
+                || !service["<<"].is_badvalue()
                 || !file.documents[0]["include"].is_badvalue()
+                || LOADERS.iter().any(|name| file.has(name))
                 || files.len() > MOST_FILES,
             ..Self::default()
         };
@@ -290,7 +314,10 @@ impl OtherFiles {
             }
             for (word, rest) in words(line) {
                 has_java |= word == "JVM_OPTS";
-                has_memory |= word.starts_with("Xmx") || word.starts_with("Xms");
+                has_memory |= ["Xmx", "Xms", "MaxHeapSize"]
+                    .iter()
+                    .any(|start| word.starts_with(start));
+                self.is_unknown |= LOADERS.contains(&word);
                 if let Some(name) = watched(word) {
                     let value = value_in(rest);
                     self.options.insert((name, decides(name, value.as_deref())));
@@ -432,6 +459,7 @@ impl<'a> ComposeFile<'a> {
         let decider = deciders(name).iter().find(|decider| {
             let here = match self.find(decider) {
                 Found::Nothing | Found::Hidden => false,
+                Found::Value(custom) if **decider == CUSTOM => has_property(&custom, name),
                 Found::Value(value) => decides(decider, Some(&value)),
                 Found::Variable | Found::Unreadable => decides(decider, None),
             };
@@ -458,6 +486,10 @@ impl<'a> ComposeFile<'a> {
         }
     }
 
+    fn has(&self, name: &str) -> bool {
+        !matches!(self.find(name), Found::Nothing | Found::Hidden)
+    }
+
     fn find(&self, name: &str) -> Found {
         let server = self.root.as_ref().and_then(server_in);
         let Some(environment) = server.and_then(|(_, server)| server.get("environment")) else {
@@ -470,7 +502,7 @@ impl<'a> ComposeFile<'a> {
                 None => return Found::Nothing,
                 Some(value) if value.is_null() => return Found::Variable,
                 Some(value) => match &value.content {
-                    Content::Text(text, TScalarStyle::Plain) => as_compose_passes_it(text),
+                    Content::Text(text, TScalarStyle::Plain) => compose::as_compose_passes_it(text),
                     Content::Text(text, _) => text.clone(),
                     _ => return Found::Unreadable,
                 },
@@ -690,35 +722,6 @@ impl<'a> ComposeFile<'a> {
         let server = servers.find(|service| compose::is_server(service))?;
         let environment = server.as_mut_hash()?.remove(&key("environment"));
         Some((documents, environment.unwrap_or(Yaml::Null)))
-    }
-}
-
-/// Compose reads a plain value of a map as a number or a switch if it can, and writes it again: 1.20
-/// becomes 1.2.
-fn as_compose_passes_it(text: &str) -> String {
-    let plain = text.replace('_', "");
-    let (sign, digits) = match plain.strip_prefix(['+', '-']) {
-        Some(digits) if plain.starts_with('-') => ("-", digits),
-        Some(digits) => ("", digits),
-        None => ("", &*plain),
-    };
-    let radixes = [("0x", 16), ("0b", 2), ("0o", 8), ("0", 8)];
-    let mut whole = radixes.iter().filter_map(|(start, radix)| {
-        let digits = digits.strip_prefix(start)?;
-        i64::from_str_radix(digits, *radix).ok()
-    });
-    if let Some(number) = whole.next() {
-        return format!("{sign}{number}");
-    }
-    let is_number = digits.starts_with(|first: char| first.is_ascii_digit() || first == '.')
-        && digits.contains(|letter: char| letter.is_ascii_digit());
-    match plain.parse::<i64>() {
-        Ok(number) => number.to_string(),
-        Err(_) => match plain.parse::<f64>() {
-            Ok(number) if is_number => number.to_string(),
-            _ if matches!(Yaml::from_str(text), Yaml::Boolean(_)) => text.to_lowercase(),
-            _ => text.to_owned(),
-        },
     }
 }
 
@@ -1033,7 +1036,11 @@ mod tests {
         let text = text_of(folder, FILE);
         let count = fs::read_dir(folder.path()).unwrap().count();
         assert_eq!(option(folder, name).1, Some(obstacle), "{name} in {text}");
-        let value = if name == "MEMORY" { "4G" } else { "true" };
+        let value = match name {
+            "MEMORY" => "4G",
+            "MAX_PLAYERS" => "5",
+            _ => "true",
+        };
         let changes = [(name, value), ("ALLOW_FLIGHT", "true")];
         let error = write_all(folder.path(), &changes).unwrap_err();
         assert_eq!(error.to_string(), "code:notSafe", "{name} in {text}");
@@ -1347,7 +1354,7 @@ mod tests {
         let service = |start: &str, service: &str| {
             format!("{start}services:\n  mc:\n    image: itzg/minecraft-server\n{service}")
         };
-        let common = "x-common: &common\n  MEMORY: 4G\nx-server: &server\n  environment:\n    EULA: \"TRUE\"\n";
+        let common = "x-common: &common\n  MEMORY: 4G\n";
         for text in [
             service("", "    environment: { MEMORY: 4G }\n"),
             service("", "    environment: [MEMORY=4G]\n"),
@@ -1360,8 +1367,6 @@ mod tests {
                 common,
                 "    environment:\n      <<: *common\n      MEMORY: 6G\n",
             ),
-            // A new environment would hide the one of the other part
-            service(common, "    <<: *server\n"),
             "services: { mc: { image: itzg/minecraft-server } }".to_owned(),
             "services:\n  mc: { image: itzg/minecraft-server, environment: { MEMORY: 4G } }\n"
                 .to_owned(),
@@ -1431,6 +1436,34 @@ mod tests {
             // The app cannot see what is there
             ("JVM_OPTS: ${OPTIONS}", "MEMORY", Some("JVM_OPTS")),
             ("JVM_OPTS: -Da=-Xmx6G", "MEMORY", None),
+            ("JVM_OPTS: -XX:MaxHeapSize=6g", "MEMORY", Some("JVM_OPTS")),
+            // The image writes these ones after the known ones
+            (
+                "CUSTOM_SERVER_PROPERTIES: |\n        a=pvp\n        max-players=9",
+                "MAX_PLAYERS",
+                Some("CUSTOM_SERVER_PROPERTIES"),
+            ),
+            (
+                "CUSTOM_SERVER_PROPERTIES: |\n        a=pvp\n        max-players=9",
+                "PVP",
+                None,
+            ),
+            (
+                "CUSTOM_SERVER_PROPERTIES: white-list=true",
+                "ENABLE_WHITELIST",
+                Some("CUSTOM_SERVER_PROPERTIES"),
+            ),
+            (
+                "CUSTOM_SERVER_PROPERTIES: \"a=b\\nenable-command-block=true\"",
+                "ENABLE_COMMAND_BLOCK",
+                Some("CUSTOM_SERVER_PROPERTIES"),
+            ),
+            (
+                "CUSTOM_SERVER_PROPERTIES: ${CUSTOM}",
+                "MOTD",
+                Some("CUSTOM_SERVER_PROPERTIES"),
+            ),
+            ("CUSTOM_SERVER_PROPERTIES: memory=1", "MEMORY", None),
             ("WHITELIST: ana", "ENABLE_WHITELIST", Some("WHITELIST")),
             (
                 "WHITELIST: |\n        ana",
@@ -1480,6 +1513,20 @@ mod tests {
                 Some("JVM_OPTS"),
             ),
             ("mc.env", "JVM_OPTS=-Da=b", "MEMORY", None),
+            (
+                "mc.env",
+                "JVM_OPTS=-Da=b -XX:MaxHeapSize=6g",
+                "MEMORY",
+                Some("JVM_OPTS"),
+            ),
+            // The app does not look at what they are
+            (
+                "mc.env",
+                "CUSTOM_SERVER_PROPERTIES=a=b",
+                "PVP",
+                Some("CUSTOM_SERVER_PROPERTIES"),
+            ),
+            ("mc.env", "CUSTOM_SERVER_PROPERTIES=a=b", "JVM_OPTS", None),
             ("mc.env", "WHITELIST=", "ENABLE_WHITELIST", None),
             (
                 "mc.env",
@@ -1543,6 +1590,49 @@ mod tests {
                 String::new(),
             ),
             ("~", in_service("env_file: ~/mc.env"), "", String::new()),
+            (
+                "env_file of another part",
+                format!(
+                    "x-base: &base\n  env_file: mc.env\n{}",
+                    in_service("<<: *base")
+                ),
+                "mc.env",
+                "MAX_MEMORY=6G\n".into(),
+            ),
+            (
+                // A new environment would hide the one of the other part
+                "environment of another part",
+                format!(
+                    "x-base: &base\n  environment:\n    EULA: \"TRUE\"\n{}",
+                    "services:\n  mc:\n    <<: [*base]\n    image: itzg/minecraft-server\n"
+                ),
+                "",
+                String::new(),
+            ),
+            (
+                "LOAD_ENV_FROM_FILE",
+                with("      PVP: \"true\"\n      LOAD_ENV_FROM_FILE: /data/a.env\n"),
+                "",
+                String::new(),
+            ),
+            (
+                "LOAD_ENV_FROM_ARCHIVE",
+                with("      - PVP=true\n      - LOAD_ENV_FROM_ARCHIVE=${ARCHIVE}\n"),
+                "",
+                String::new(),
+            ),
+            (
+                "LOAD_ENV_FROM_GENERIC_PACK in another file",
+                in_service("env_file: mc.env"),
+                "mc.env",
+                "LOAD_ENV_FROM_GENERIC_PACK=true\n".into(),
+            ),
+            (
+                "LOAD_ENV_FROM_FILE in an override",
+                plain.clone(),
+                "compose.override.yaml",
+                format!("{service}environment:\n      LOAD_ENV_FROM_FILE: /data/a.env\n"),
+            ),
             (
                 "COMPOSE_FILE",
                 plain.clone(),

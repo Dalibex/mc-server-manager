@@ -41,7 +41,7 @@ const players = computed(() => {
 
 function factOf({ value, obstacle }: ComposeOption, usual: string) {
   if (value !== null) return value;
-  return obstacle ? t("unknown") : `${usual} · ${t("docker.default")}`;
+  return obstacle ? t("unknown") : `${usual} · ${t("docker.origin.image")}`;
 }
 const facts = computed(() =>
   all.value

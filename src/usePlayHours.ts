@@ -10,9 +10,23 @@ const TIMES_PAUSE = 5 * 60_000;
 /** Each look at the times opens a file for each player of the world. */
 const SHORTEST_TIMES_PAUSE = 30_000;
 
+/** Who is connected. Some players hide their names, and the game gives 12 at most, any of them. */
+export interface Connected {
+  names: readonly string[];
+  count: number;
+}
+
+const hasAllNames = ({ names, count }: Connected) => names.length === count;
+
+/** Whether somebody has left between two looks at a server. */
+export const hasLeft = (before: Connected, now: Connected) =>
+  hasAllNames(before) && hasAllNames(now)
+    ? before.names.some((name) => !now.names.includes(name))
+    : now.count < before.count;
+
 /** When people play on a server, and how long each one has played. Both are null until the app knows
- * them. `online` has the names of the players, or null while nobody knows them. */
-export function usePlayHours(server: () => Server, online: () => readonly string[] | null) {
+ * them. `online` is null while nobody knows who is connected. */
+export function usePlayHours(server: () => Server, online: () => Connected | null) {
   const hours = shallowRef<readonly PlayHour[] | null>(null);
   const times = shallowRef<readonly PlayerTime[] | null>(null);
   const timesError = shallowRef<unknown>(null);
@@ -45,15 +59,15 @@ export function usePlayHours(server: () => Server, online: () => readonly string
     isVisible: isWindowVisible,
   });
 
-  let before: readonly string[] = [];
+  let before: Connected = { names: [], count: 0 };
   let waiting: ReturnType<typeof setTimeout> | undefined;
   watch(
     online,
-    (names) => {
-      if (!names) return;
-      const hasLeft = before.some((name) => !names.includes(name));
-      before = names;
-      if (!hasLeft) return;
+    (now) => {
+      if (!now) return;
+      const isNews = hasLeft(before, now);
+      before = now;
+      if (!isNews) return;
       clearTimeout(waiting);
       const pause = Math.max(0, lastRead + SHORTEST_TIMES_PAUSE - Date.now());
       waiting = setTimeout(timesPolling.now, pause);

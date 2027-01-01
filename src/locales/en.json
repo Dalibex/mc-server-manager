@@ -530,6 +530,8 @@
   "startingAgain": "It starts again in a few seconds.",
   "playersInside": "{n} player is inside | {n} players are inside",
   "playersInsideText": "They will be disconnected. | They will be disconnected.",
+  "playersNamed": "Inside: {names}. Everybody there will be disconnected.",
+  "playersUnknown": "The app does not know whether somebody is inside. If so, they will be disconnected.",
   "times": {
     "closed": "Closed on {date}",
     "total": "Total running time",
@@ -843,6 +845,93 @@
     "retry": "Try again",
     "error": "The download failed"
   },
+  "invite": {
+    "action": "Invite friends",
+    "title": "Invite to {name}",
+    "back": "Back to the server",
+    "text": "Your friends write one of these addresses in Minecraft, in Multiplayer and then in Add Server. They need the same version of the game as the server.",
+    "mods": "This server uses {loader}, so your friends usually need the same mods.",
+    "loading": "Looking for the addresses of this computer.",
+    "copy": "Copy",
+    "copied": "Copied",
+    "copyFailed": "It could not be copied. Select the address and copy it yourself.",
+    "error": "The addresses of this computer could not be read",
+    "unknownPort": "The app does not know the port of this server. If it is not 25565, your friends must write it at the end of the address, after a colon.",
+    "vpn": "It looks like a VPN is on. Turn it off before you check: until then, the public address is the one of the VPN and not the one of your home.",
+    "reach": {
+      "onlyHere": "This server only accepts players on this computer, so nobody can join from another one.",
+      "home": "This server only accepts players at {only}, the address of this computer in one of its networks. That is why the others are not here.",
+      "hamachi": "This server only accepts players at {only}, the address of this computer in Hamachi. That is why the others are not here.",
+      "outside": "This server only accepts players at {only}, the public address of this computer. That is why the others are not here.",
+      "other": "This server only accepts players at {only}, and the app does not know who can reach that address. That is why there is none here.",
+      "unknown": "The app cannot read at which address this server accepts players, so some of these may not work.",
+      "fixNative": "To accept them at every address of this computer, stop it, leave the option \"{option}\" empty in the Settings tab and start it again.",
+      "fixDocker": "To accept them at every address of this computer, stop it, remove the one before the port in its Compose file and start it again."
+    },
+    "home": {
+      "title": "In your home",
+      "text": "For the people in the same network as this computer, with a cable or wifi.",
+      "several": "This computer is in several networks at once. Give the address of the network where your friends are.",
+      "none": "The app cannot find a network with a router on this computer. Check that it is connected with a cable or wifi.",
+      "change": "It can change. To keep it always the same, reserve the address of this computer in the router. It is usually in \"DHCP\"."
+    },
+    "outside": {
+      "title": "From outside",
+      "check": "Check",
+      "again": "Check again",
+      "loading": "Looking at the state of the server.",
+      "closed": "Start the server first. Then the app can check whether it answers from outside your home.",
+      "stopping": "The server is stopping. To check it, start it again when it ends.",
+      "unknown": "The app does not know whether the server is on, so it cannot check whether it answers from outside.",
+      "noPort": "The app cannot check it, because it does not know the port of this server.",
+      "ask": "To check it, the app asks two services on the internet: Cloudflare tells it your public address, and mcstatus.io looks whether the server answers there. Both receive that address, and mcstatus.io also receives the port.",
+      "checking": "Checking. It can take some seconds.",
+      "answers": "The server answers from outside. This is the address for your friends.",
+      "another": "A server answers at that address, but it does not look like this one: its version, its message or its maximum of players is different. The router may send the port to another computer.",
+      "unsure": "A server answers at that address, but the app could not confirm that it is this one. Check again.",
+      "silent": "The server does not answer from outside. Use Hamachi or open the port in the router. If the port is already open, the firewall of this computer may block it.",
+      "silentIpv6": "The server does not answer from outside. Use Hamachi. The firewall of this computer may also block it.",
+      "silentNote": "If you have just changed something, wait a minute: mcstatus.io repeats its last answer during that time.",
+      "hidden": "This server hides itself from the server list of the game, so nobody can check whether it answers. To check it, turn on its option \"{option}\" and restart it.",
+      "unchecked": "The app could not reach the service that checks it, so it does not know whether the server answers from outside. Try again in a while.",
+      "noInternet": "The app could not connect, so it does not know whether the server answers from outside. Check your internet connection and try again.",
+      "ipv6": "It is an IPv6 address. It only works for the friends who have IPv6 too, and it can change often. Hamachi is a better choice.",
+      "change": "This address can change. If your friends cannot join any more, check it here again."
+    },
+    "hamachi": {
+      "title": "Without touching the router, with Hamachi",
+      "text": "Hamachi is a program that joins several computers as if they were in the same home. It is free for up to 5 computers, with yours.",
+      "open": "Open the Hamachi website",
+      "install": "You and your friends install Hamachi.",
+      "network": "Create a network in Hamachi, and give its name and password to your friends.",
+      "address": "Give them the address that Hamachi shows for this computer.",
+      "addressAndPort": "Give them the address that Hamachi shows for this computer, with :{port} at the end.",
+      "yours": "Give them the address of this computer in Hamachi, which is below."
+    },
+    "router": {
+      "title": "Or opening the port in the router",
+      "text": "This way, your friends do not have to install anything.",
+      "ipv6": "Your internet connection uses IPv6, and the steps to open the port in the router are for IPv4. Use Hamachi.",
+      "enter": "Enter your router: write {router} in the browser. The password is usually on a sticker on the router.",
+      "enterUsual": "Enter your router from the browser. It is usually at 192.168.1.1, and the password is usually on a sticker on the router.",
+      "find": "Look for \"Port forwarding\" or \"Virtual servers\".",
+      "add": "Add the port {port}, TCP, to {computer}, which is this computer.",
+      "addPort": "Add the port {port}, TCP, to the address of this computer in your network.",
+      "addComputer": "Add the port of the server, TCP, to {computer}, which is this computer.",
+      "addUnknown": "Add the port of the server, TCP, to the address of this computer in your network.",
+      "check": "Come back here and check again whether the server answers from outside.",
+      "sharedAddress": "With some internet companies this never works, because several homes share the same address (CG-NAT). In that case, use Hamachi."
+    },
+    "access": {
+      "title": "Who can join",
+      "open": "Go to Access",
+      "loading": "Reading the options of the server.",
+      "on": "The whitelist is on: only the players of the list can join.",
+      "off": "The whitelist is off: anyone with the address can join.",
+      "unknown": "The app cannot read the options of this server, so it does not know whether the whitelist is on or whether the server checks Minecraft accounts.",
+      "falseNames": "This server does not check Minecraft accounts, so anyone can join with the name of another player, also one of the whitelist."
+    }
+  },
   "errors": {
     "settingsNotRead": "The settings of the app could not be read. Close it and open it again.",
     "busy": "The server is busy. Wait a moment.",
@@ -1095,22 +1184,25 @@
     "title": "Docker options",
     "text": "They are in the Compose file of the server. The app changes only those values, and first saves a copy of the file.",
     "onlyShown": "The app does not change the type or the version, because that can damage the world.",
-    "default": "Default",
     "blocked": {
       "shape": "The app cannot change this file without risk, because of the way it is written. Open it and change it yourself.",
-      "elsewhere": "This server also takes options from other files, and the app does not know which ones count. Open them and change them yourself."
+      "elsewhere": "This server also takes options from other files or from another part of this one, and the app does not know which ones count. Open them and change them yourself."
     },
     "obstacle": {
       "variable": "The file takes it from a variable, so the app does not change it. Open it and change it yourself.",
       "elsewhere": "It can also be in another file of the server, so the app does not change it.",
       "shape": "The file writes it in a way that the app cannot change without risk. Open it and change it yourself.",
-      "overruled": "Another option of the server decides it: {name}. A change here would do nothing."
+      "overruled": "Another option of the server can decide it: {name}. The app does not change it."
     },
     "open": "Open the Compose file",
     "openTitle": "Open the Compose file in the text editor?",
     "openPassword": "There you can see the whole file, also the passwords that it has. Be careful if you are sharing your screen.",
     "openRunning": "The server is on. Your changes apply the next time that you start it from the app.",
     "applies": "A change applies when you start the server from this app. If Docker opens the container by itself, such as when the computer starts, it goes on with the old options.",
-    "notInFile": "Not in the file"
+    "origin": {
+      "server": "Not in the file",
+      "image": "Default",
+      "newServer": "Default of a new server"
+    }
   }
 }

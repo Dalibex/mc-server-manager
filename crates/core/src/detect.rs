@@ -5,7 +5,7 @@ use std::{
 
 use serde::{Deserialize, Serialize};
 
-use crate::{compose, files, properties, version::numbers};
+use crate::{compose, files, network::Listens, properties, version::numbers};
 
 pub const FORGE: &str = "libraries/net/minecraftforge/forge";
 pub const NEOFORGE: &str = "libraries/net/neoforged/neoforge";
@@ -45,6 +45,9 @@ pub struct Server {
     pub minecraft_version: Option<String>,
     /// The port on this computer. A Compose file can leave it out or hide it in a variable.
     pub port: Option<u16>,
+    /// From where it accepts players, as its files say.
+    #[serde(skip)]
+    pub listens: Listens,
     pub container: Option<String>,
     /// The name of the server in its Compose file.
     pub service: Option<String>,
@@ -104,6 +107,7 @@ fn detect_docker(path: &Path, file: &Path) -> Option<Server> {
         },
         minecraft_version: service.version,
         port: service.port,
+        listens: service.listens,
         container: service.container,
         service: service.service,
         // An absolute path replaces the folder of the server
@@ -125,6 +129,9 @@ fn detect_native(path: &Path) -> Option<Server> {
         loader,
         minecraft_version,
         port: text.as_deref().ok().map(properties::port),
+        listens: text
+            .as_deref()
+            .map_or(Listens::Unknown, properties::listens),
         container: None,
         service: None,
         data: Some(path.to_owned()),

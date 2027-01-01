@@ -5,8 +5,9 @@ export interface ComposeField extends Omit<Field, "group"> {
   /** What the server uses now. */
   value: string;
   /** Where the value comes from. An option that is not in the file has the value that the server
-   * already uses, or the one that the image gives to a new server. */
-  origin: "file" | "server" | "image";
+   * already uses, or the one of the image. If the app cannot read the server, that one is only sure
+   * for a new server. */
+  origin: "file" | "server" | "image" | "newServer";
   obstacle: ComposeOption["obstacle"];
 }
 
@@ -48,11 +49,11 @@ function usualMessage({ value, obstacle }: ComposeOption) {
   return `A ${kind.charAt(0).toUpperCase()}${kind.slice(1)} Minecraft Server powered by Docker`;
 }
 
-/** `used` has the options in the `server.properties` of the server. The image writes there only the
- * ones that the Compose file has, so the other ones keep their value. */
+/** `used` has the options in the `server.properties` of the server, if the app can read it. The image
+ * writes there only the ones that the Compose file has, so the other ones keep their value. */
 export function composeFields(
   all: ComposeOptions,
-  used: GameOptions,
+  used: GameOptions | null,
   group: ComposeGroup,
 ): ComposeField[] {
   return Object.entries<Known>(KNOWN[group]).flatMap(([key, known]): ComposeField[] => {
@@ -60,10 +61,12 @@ export function composeFields(
     if (!option) return [];
     const { obstacle } = option;
     const usual = key === "MOTD" ? usualMessage(all.kind) : known.usual;
-    const inServer = "property" in known ? used[known.property] : undefined;
+    const inServer = "property" in known ? used?.[known.property] : undefined;
     const isInFile = option.value !== null || obstacle !== null;
     const value = isInFile ? (option.value ?? "") : (inServer ?? usual);
-    const origin = isInFile ? "file" : inServer === undefined ? "image" : "server";
+    const fromImage = "property" in known && !used ? "newServer" : "image";
+    const outside = inServer === undefined ? fromImage : "server";
+    const origin = isInFile ? "file" : outside;
     const [field] = "property" in known ? fieldsOf({ [known.property]: value || usual }) : [known];
     return [{ key, control: field.control, texts: field.texts, value, origin, obstacle }];
   });

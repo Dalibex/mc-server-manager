@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import { effectScope, shallowRef } from "vue";
 import * as api from "./api";
-import { usePlayHours } from "./usePlayHours";
+import { hasLeft, usePlayHours, type Connected } from "./usePlayHours";
 
 vi.mock("@tauri-apps/api/core", () => ({ invoke: vi.fn() }));
 vi.mock("./windowVisible", () => ({ isWindowVisible: async () => true }));
@@ -20,13 +20,13 @@ afterEach(() => {
 
 async function open(data: string | null) {
   const server = { path: "one", data } as api.Server;
-  const online = shallowRef<readonly string[] | null>([]);
+  const online = shallowRef<Connected | null>(null);
   const scope = effectScope();
   const found = scope.run(() => usePlayHours(() => server, () => online.value))!;
   await vi.advanceTimersByTimeAsync(0);
   /** The names of the next look at the server. */
   const change = async (names: readonly string[] | null) => {
-    online.value = names;
+    online.value = names && { names, count: names.length };
     await vi.advanceTimersByTimeAsync(0);
   };
   return { ...found, change, close: () => scope.stop() };
@@ -80,6 +80,20 @@ test("only reads the players again when one leaves", async () => {
   close();
   await vi.advanceTimersByTimeAsync(60_000);
   expect(api.playerTimes).toHaveBeenCalledTimes(4);
+});
+
+test("without all the names, somebody has left when there are fewer players", () => {
+  const twelve = (first: number) => Array.from({ length: 12 }, (_, index) => `P${first + index}`);
+  // The game gives twelve names of the twenty, and other ones each time
+  expect(hasLeft({ names: twelve(0), count: 20 }, { names: twelve(5), count: 20 })).toBe(false);
+  expect(hasLeft({ names: twelve(0), count: 20 }, { names: twelve(5), count: 21 })).toBe(false);
+  expect(hasLeft({ names: twelve(0), count: 20 }, { names: twelve(0), count: 19 })).toBe(true);
+  // One of the two hides the name
+  expect(hasLeft({ names: ["Ana"], count: 2 }, { names: ["Ana"], count: 1 })).toBe(true);
+  expect(hasLeft({ names: ["Ana"], count: 2 }, { names: ["Ana", "Leo"], count: 2 })).toBe(false);
+  // With all of them, one leaves and another one comes
+  expect(hasLeft({ names: ["Ana"], count: 1 }, { names: ["Leo"], count: 1 })).toBe(true);
+  expect(hasLeft({ names: ["Ana"], count: 1 }, { names: [], count: 0 })).toBe(true);
 });
 
 test("an error keeps what the page had, and goes away with the next answer", async () => {

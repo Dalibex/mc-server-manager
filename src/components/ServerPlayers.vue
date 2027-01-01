@@ -55,8 +55,8 @@ const { hours, times, timesError } = usePlayHours(
   () => server,
   () => {
     // It has written the times of all of them
-    if (state?.state === "stopped") return [];
-    return onlineCount === null ? null : onlineNames();
+    if (state?.state === "stopped") return { names: [], count: 0 };
+    return onlineCount === null ? null : { names: onlineNames(), count: onlineCount };
   },
 );
 

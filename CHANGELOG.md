@@ -23,10 +23,12 @@ This file lists the changes that a user of the app can notice. It follows [Keep 
 - The players who are inside are in the summary with their faces, and with how long each one has been playing.
 - Tasks for each server: a restart, a message in the chat or a command, at the hour and on the days that you choose. A restart can warn the players and wait until nobody plays. The app has to be open, or in the hidden icons.
 - Option to start a server again when it closes by itself, without Docker.
+- Button that opens a page to invite friends to a server. It has the address for the people in your home and the one for the people outside, and checks from the internet whether the server answers, only when you ask for it. It explains how to do it with Hamachi or with the router, and says whether the whitelist is on.
 
 ### Changed
 
 - The app opens on the home page, and no longer on the first server.
+- The question before a stop or a restart says so when the app does not know whether somebody is inside.
 
 ### Fixed
 

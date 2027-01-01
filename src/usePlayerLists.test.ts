@@ -227,6 +227,11 @@ test("asks a running server to read its whitelist again", async () => {
   expect(isReloaded.value).toBe(false);
 });
 
+test("reads the whitelist as the game does", async () => {
+  vi.mocked(api.gameOptions).mockResolvedValue({ "white-list": "TRUE" });
+  expect((await open("folder")).isWhitelistOn.value).toBe(true);
+});
+
 test("what the page reads by itself does not hide what the user did", async () => {
   const send = vi.spyOn(api, "sendCommand").mockRejectedValueOnce("code:denied");
   const { send: kick, error, isBusy, changeState } = await open("folder");

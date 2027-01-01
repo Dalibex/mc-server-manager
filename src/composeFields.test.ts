@@ -33,7 +33,7 @@ function file(options: Record<string, ComposeOption>, kind = MISSING): ComposeOp
   return { stamp: "1", kind, version: MISSING, options: all };
 }
 const found = (value: string): ComposeOption => ({ value, obstacle: null });
-const basicOf = (options: ComposeOptions, name: string, used: GameOptions = {}) =>
+const basicOf = (options: ComposeOptions, name: string, used: GameOptions | null = {}) =>
   composeFields(options, used, "basic").find(({ key }) => key === name)!;
 
 test("shows every option in its order, with the value of the image if the file has none", () => {
@@ -55,6 +55,9 @@ test("shows what the server uses for an option that is not in the file", () => {
   expect(basicOf(all, "ONLINE_MODE", used).value).toBe("");
   // This version of the game does not have it
   expect(basicOf(all, "VIEW_DISTANCE", used)).toMatchObject({ value: "10", origin: "image" });
+  // Without the file of the server, only a new one has that value for sure
+  expect(basicOf(all, "MAX_PLAYERS", null)).toMatchObject({ value: "20", origin: "newServer" });
+  expect(basicOf(all, "MEMORY", null)).toMatchObject({ value: "1G", origin: "image" });
   // An old server has the number of the difficulty
   const old = basicOf(all, "DIFFICULTY", { difficulty: "3" });
   expect(old).toMatchObject({ value: "3", control: { kind: "choice", isOld: true } });

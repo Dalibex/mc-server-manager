@@ -119,6 +119,9 @@ function controlOf(
   return { kind: "choice", choices: values, isOld: /^\d$/.test(value) };
 }
 
+/** Reads a switch as the game does: only that word, also in capital letters, is true. */
+export const isTrue = (value: string) => value.toLowerCase() === "true";
+
 /** The fields for the options that the file has. Each version of the game has its own ones. */
 export function fieldsOf(options: GameOptions): Field[] {
   const explained = GROUPS.flatMap((group) =>

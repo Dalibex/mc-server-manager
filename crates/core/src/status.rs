@@ -1,7 +1,7 @@
 use std::{
     collections::{HashMap, HashSet},
     fs,
-    net::{IpAddr, Ipv4Addr, SocketAddr},
+    net::SocketAddr,
     path::{Path, PathBuf},
     thread,
     time::{Duration, Instant},
@@ -13,6 +13,7 @@ use sysinfo::{Pid, ProcessRefreshKind, ProcessStatus, ProcessesToUpdate, System,
 use crate::{
     Runtime, Server,
     docker::{self, Container, Docker},
+    network::Listens,
     ping::{self, Players},
     properties,
 };
@@ -58,6 +59,10 @@ pub struct Checked {
     /// Its number tells one start from the next.
     pub process: Option<u32>,
     pub port: Option<u16>,
+    /// From where it accepts players since it started. Nothing without a process.
+    pub listens: Option<Listens>,
+    /// It does not answer to the server list, because of an option of the game.
+    pub hides_status: bool,
     /// The container, open or not.
     pub container: Option<Container>,
     pub players: Option<Players>,
@@ -101,6 +106,8 @@ struct Seen {
 #[derive(Debug, Clone, Copy)]
 struct Door {
     address: SocketAddr,
+    /// From where the other computers can reach it.
+    listens: Listens,
     /// With `enable-status=false`, the open port is the only sign.
     hides_status: bool,
 }
@@ -171,10 +178,7 @@ impl Monitor {
                     players,
                     usage,
                     ..
-                } => {
-                    let port = door.map(|door| door.address.port());
-                    (Some(*id), port, players.clone(), *usage)
-                }
+                } => (Some(*id), *door, players.clone(), *usage),
                 Found::Settled(_) => (None, None, None, None),
             })
             .collect();
@@ -184,12 +188,14 @@ impl Monitor {
             .zip(processes)
             .zip(servers)
             .map(
-                |((status, (process, port, players, usage)), server)| Checked {
+                |((status, (process, door, players, usage)), server)| Checked {
                     // The answer of a shared port can belong to another server
                     players: players.filter(|_| status == Status::Running),
                     status,
                     process,
-                    port,
+                    port: door.map(|door| door.address.port()),
+                    listens: door.map(|door| door.listens),
+                    hides_status: door.is_some_and(|door| door.hides_status),
                     container: container(server),
                     usage,
                 },
@@ -466,7 +472,8 @@ fn find_container(server: &Server, containers: &[docker::Container]) -> Found {
     match container.state.as_str() {
         "running" => {
             let door = server.port.map(|port| Door {
-                address: (Ipv4Addr::LOCALHOST, port).into(),
+                address: (server.listens.from_here(), port).into(),
+                listens: server.listens,
                 hides_status: false,
             });
             let (answer, players) = door.map_or((Ready::No, None), Door::ask);
@@ -497,15 +504,12 @@ impl Door {
     /// Reads where a server without Docker listens.
     fn of(server: &Server, port: Option<u16>) -> Self {
         let text = properties::read(&server.path);
-        let ip = properties::get(&text, "server-ip")
-            .and_then(|ip| ip.parse().ok())
-            .filter(|ip: &IpAddr| !ip.is_unspecified())
-            .unwrap_or(IpAddr::V4(Ipv4Addr::LOCALHOST));
+        let listens = properties::listens(&text);
+        let port = port.unwrap_or_else(|| properties::port(&text));
         Self {
-            address: SocketAddr::new(ip, port.unwrap_or_else(|| properties::port(&text))),
-            // As the game does: only `true`, also in capital letters, is true
-            hides_status: properties::get(&text, "enable-status")
-                .is_some_and(|value| !value.eq_ignore_ascii_case("true")),
+            address: (listens.from_here(), port).into(),
+            listens,
+            hides_status: properties::hides_status(&text),
         }
     }
 
@@ -658,7 +662,10 @@ pub(crate) mod tests {
 
     impl Answers {
         pub(crate) fn on(listener: &TcpListener) -> Self {
-            Self::with(listener, r#"{"players":{"online":1,"max":5}}"#)
+            Self::with(
+                listener,
+                r#"{"version":{"name":"1.21.4"},"players":{"online":1,"max":5},"description":"Friends"}"#,
+            )
         }
 
         pub(crate) fn with(listener: &TcpListener, text: &'static str) -> Self {
@@ -932,7 +939,8 @@ pub(crate) mod tests {
     #[test]
     fn a_healthy_container_does_not_answer_for_another_server() {
         let door = Some(Door {
-            address: (Ipv4Addr::LOCALHOST, 25565).into(),
+            address: ([127, 0, 0, 1], 25565).into(),
+            listens: Listens::Everywhere,
             hides_status: false,
         });
         let process = |ready| Found::Process {

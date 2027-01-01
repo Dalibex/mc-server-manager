@@ -1,4 +1,4 @@
-//! Opens the files and the folder of a server in the programs of the system.
+//! Opens the files and the folder of a server, and some links, in the programs of the system.
 
 use std::{
     env, fs, io,
@@ -7,7 +7,24 @@ use std::{
     thread,
 };
 
+use serde::Deserialize;
+
 use crate::{detect, properties};
+
+/// The pages that the app can open. The interface chooses one of them, and never sends an address.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum Link {
+    Hamachi,
+}
+
+impl Link {
+    fn address(self) -> &'static str {
+        match self {
+            Self::Hamachi => "https://vpn.net",
+        }
+    }
+}
 
 /// Opens `server.properties` in the text editor. It shows the passwords too, so the app warns the
 /// user before.
@@ -48,6 +65,22 @@ pub fn open_mods(data: &Path) -> io::Result<()> {
         return Err(io::ErrorKind::Unsupported.into());
     }
     open_folder(&folder)
+}
+
+/// Opens a page in the browser of the user.
+pub fn open_link(link: Link) -> io::Result<()> {
+    start(browser(link))
+}
+
+fn browser(link: Link) -> Command {
+    // Both programs give a link to the browser that the user has chosen
+    let mut command = if cfg!(windows) {
+        Command::new(windows_folder().join("explorer.exe"))
+    } else {
+        Command::new("xdg-open")
+    };
+    command.arg(link.address());
+    command
 }
 
 #[cfg(windows)]
@@ -106,6 +139,15 @@ mod tests {
         let error = open_mods(root.path()).unwrap_err();
         assert_eq!(error.kind(), io::ErrorKind::Unsupported);
         assert!(open_compose_file(root.path()).is_err());
+    }
+
+    #[test]
+    fn opens_only_the_links_of_the_app() {
+        let link: Link = serde_json::from_str(r#""hamachi""#).unwrap();
+        let command = browser(link);
+        let arguments: Vec<_> = command.get_args().collect();
+        assert_eq!(arguments, ["https://vpn.net"]);
+        assert!(serde_json::from_str::<Link>(r#""https://example.com""#).is_err());
     }
 
     #[cfg(windows)]

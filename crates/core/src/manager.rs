@@ -22,10 +22,12 @@ use crate::{
     docker::{self, Container, Docker, DockerUsage},
     files,
     history::{History, UsageHistory, UsagePoint},
+    invite::{self, Invitation, Outside},
     java,
     java_download::{self, Release},
     json_file,
     launch::{self, LaunchOptions},
+    network::Listens,
     new_server::{self, Arrived, CreateError, NewServer},
     options::{self, PlayerLists},
     ping::Players,
@@ -85,10 +87,10 @@ pub struct Manager {
     /// Where the history stays while the app is closed. Only one writes it at a time.
     usage_file: OnceLock<PathBuf>,
     saving_usage: Mutex<()>,
-    /// The same three for the number of players.
+    /// The same three for the number of players. The last one says whether the app has read the file.
     play_hours: Mutex<PlayHours>,
     play_hours_file: OnceLock<PathBuf>,
-    saving_play_hours: Mutex<()>,
+    has_read_play_hours: Mutex<bool>,
     /// Take no other lock with it.
     task_log: Arc<TaskLog>,
 }
@@ -120,6 +122,8 @@ struct Servers {
     failed_alone_at: Option<Instant>,
     /// The open servers in the last check.
     open: HashMap<PathBuf, Open>,
+    /// Where the servers were in the last check.
+    places: HashMap<PathBuf, Place>,
     /// The containers in the last check, open or not.
     containers: HashMap<PathBuf, String>,
     /// The consoles of the servers of the app that have closed.
@@ -238,6 +242,16 @@ struct Open {
     control: Control,
     /// It has a remote console that no other open server shares.
     has_rcon: bool,
+}
+
+/// Where players find a server.
+#[derive(Debug, Clone, Copy, Default)]
+struct Place {
+    is_running: bool,
+    /// Nothing means that its files say it, and the same for the address.
+    port: Option<u16>,
+    listens: Option<Listens>,
+    hides_status: bool,
 }
 
 struct Stopping {
@@ -508,14 +522,17 @@ impl Manager {
             let Servers {
                 list,
                 open,
+                places,
                 children,
                 ..
             } = &mut *known;
             *list = servers.to_vec();
             // Nobody would notice that a server of another folder closes
-            open.retain(|path, _| {
+            let is_here = |path: &PathBuf| {
                 children.contains_key(path) || servers.iter().any(|server| server.path == *path)
-            });
+            };
+            open.retain(|path, _| is_here(path));
+            places.retain(|path, _| is_here(path));
         }
         self.check_with(&mut lock(&self.monitor), servers)
     }
@@ -573,20 +590,31 @@ impl Manager {
         lock(&self.history).view(&server.path, seconds_since_1970(), minutes)
     }
 
-    /// The same as `set_usage_file`, for the number of players. This file has weeks, so if the app
-    /// cannot read it now, it does not write over it either.
+    /// The same as `set_usage_file`, for the number of players.
     pub fn set_play_hours_file(&self, file: PathBuf) {
-        if let Ok(saved) = PlayHours::load(&file) {
-            *lock(&self.play_hours) = saved;
-            let _ = self.play_hours_file.set(file);
-        }
+        // After an error, each save tries again
+        let _ = self.read_play_hours(&file, &mut lock(&self.has_read_play_hours));
+        let _ = self.play_hours_file.set(file);
     }
 
+    /// Reads the file once. Another program can have it open when the app opens.
+    fn read_play_hours(&self, file: &Path, has_read: &mut bool) -> io::Result<()> {
+        if !*has_read {
+            let now = seconds_since_1970();
+            let saved = PlayHours::load(file, now)?;
+            lock(&self.play_hours).join(saved, now);
+            *has_read = true;
+        }
+        Ok(())
+    }
+
+    /// The file has weeks, so the app does not write over it before it has read it.
     pub fn save_play_hours(&self) -> io::Result<()> {
         let Some(file) = self.play_hours_file.get() else {
             return Ok(());
         };
-        let _saving = lock(&self.saving_play_hours);
+        let mut has_read = lock(&self.has_read_play_hours);
+        self.read_play_hours(file, &mut has_read)?;
         let bytes = lock(&self.play_hours).to_bytes()?;
         json_file::replace(file, bytes)
     }
@@ -1122,6 +1150,47 @@ impl Manager {
         let usage = self.docker.usage(&container).map_err(io::Error::other)?;
         self.record(&server.path, usage.memory_mb, usage.cpu_permille);
         Ok(usage)
+    }
+
+    /// The addresses of this computer for the people who want to join a server.
+    pub fn invitation(&self, server: &Server) -> Invitation {
+        let place = self.place(server);
+        let listens = place.listens.unwrap_or(server.listens);
+        Invitation::read(place.port.or(server.port), listens)
+    }
+
+    /// Asks services on the internet whether a running server answers from outside. They receive the
+    /// public address of this computer, so it is only for when the user wants it.
+    pub fn check_from_outside(&self, server: &Server) -> io::Result<Outside> {
+        let place = self.place(server);
+        if !place.is_running {
+            // It closed after the user pressed the button
+            return Err(io::ErrorKind::BrokenPipe.into());
+        }
+        let hides_status = match (server.runtime, &server.data) {
+            // Docker says nothing about it, but the image writes the file before the start
+            (Runtime::Docker, Some(data)) => properties::hides_status(&properties::read(data)),
+            _ => place.hides_status,
+        };
+        if hides_status {
+            return Ok(Outside::hidden());
+        }
+        let listens = place.listens.unwrap_or(server.listens);
+        let port = place.port.or(server.port);
+        match port.filter(|_| !listens.is_only_here()) {
+            Some(port) => {
+                let own = (listens.from_here(), port).into();
+                Ok(invite::check_from_outside(own))
+            }
+            None => Err(io::ErrorKind::Unsupported.into()),
+        }
+    }
+
+    /// From the last check, which the window asks for every two seconds. Another one here would count
+    /// as one more without an answer for a server that is slow.
+    fn place(&self, server: &Server) -> Place {
+        let known = lock(&self.servers);
+        known.places.get(&server.path).copied().unwrap_or_default()
     }
 
     /// The backups in the folder of a server, with the newest one first.
@@ -1901,6 +1970,13 @@ impl Servers {
             (Runtime::Docker, Status::Starting) => server.port,
             _ => self.children.get(path).map(|child| child.port),
         });
+        let place = Place {
+            is_running: status == Status::Running && !self.stopping.contains_key(path),
+            port,
+            listens: found.listens,
+            hides_status: found.hides_status,
+        };
+        self.places.insert(path.clone(), place);
         if let Some(stopping) = self.stopping.get(path) {
             let is_slow = stopping.since.elapsed() > SLOW_STOP;
             status = Status::Stopping(is_slow.then_some(Reason::SlowStop));
@@ -2481,7 +2557,7 @@ mod tests {
 
     use super::*;
     use crate::{
-        CrashCause,
+        CrashCause, OutsideResult, Reach,
         launch::{BackupSettings, LaunchChanges},
         scan,
         status::tests::{Answers, accept, fake_java, until},
@@ -2662,12 +2738,20 @@ mod tests {
     }
 
     #[test]
-    fn a_file_that_cannot_be_read_stays_as_it_is() {
+    fn a_file_that_cannot_be_read_waits_for_the_next_save() {
         let world = World::new();
+        let server = &world.servers[0];
         let folder = tempfile::tempdir().unwrap();
         let file = folder.path().join("play-hours.json");
-        let old = format!(r#"{{"old":[[{},1,7]]}}"#, seconds_since_1970() / 3600);
-        fs::write(&file, &old).unwrap();
+        let mut old = PlayHours::default();
+        old.add(&server.path, seconds_since_1970() - 3600, 7);
+        fs::write(&file, old.to_bytes().unwrap()).unwrap();
+        let totals = |manager: &Manager| {
+            let hours = manager.play_hours(server).into_iter();
+            hours.fold((0, 0), |(minutes, players), hour| {
+                (minutes + hour.minutes, players + hour.player_minutes)
+            })
+        };
         let manager = Manager::default();
         {
             // Another program has the file for a moment
@@ -2680,13 +2764,21 @@ mod tests {
             #[cfg(unix)]
             allow(&file, 0o000);
             manager.set_play_hours_file(file.clone());
+            manager.check(&world.servers);
+            let _ = manager.save_play_hours();
         }
         #[cfg(unix)]
         allow(&file, 0o600);
+        let next = Manager::default();
+        next.set_play_hours_file(file.clone());
+        assert!(totals(&next).1 == 7, "the old hours are still there");
 
-        manager.check(&world.servers);
         manager.save_play_hours().unwrap();
-        assert!(fs::read_to_string(&file).unwrap().contains(r#""old""#));
+        assert_eq!(totals(&manager), (2, 7));
+        manager.save_play_hours().unwrap();
+        let next = Manager::default();
+        next.set_play_hours_file(file);
+        assert_eq!(totals(&next), (2, 7));
     }
 
     #[cfg(unix)]
@@ -2906,6 +2998,91 @@ mod tests {
         ));
         manager.close_children();
         until(|| !manager.needs_app().is_some());
+    }
+
+    #[test]
+    fn an_invitation_has_the_place_where_the_server_is_now() {
+        let mut world = World::new();
+        let manager = Manager::default();
+        let server = &world.servers[0];
+        // Before any check, and after a change in the files that no check has seen
+        assert_eq!(manager.invitation(server).port, Some(world.port));
+        world.first(&manager);
+        world.servers[0].port = Some(25599);
+        let server = &world.servers[0];
+        assert_eq!(manager.invitation(server).port, Some(25599));
+        // Nobody asks the internet about a closed server
+        let error = manager.check_from_outside(server).unwrap_err();
+        assert_eq!(error.kind(), io::ErrorKind::BrokenPipe);
+
+        let text = format!("server-port={}\nserver-ip=127.0.0.1\n", world.port);
+        fs::write(server.path.join("server.properties"), text).unwrap();
+        world.spawn(&manager, world.port);
+        assert_eq!(world.first(&manager).status, Status::Starting);
+        let invitation = manager.invitation(server);
+        assert_eq!(invitation.port, Some(world.port));
+        assert_eq!(invitation.reach, Reach::OnlyHere);
+        let error = manager.check_from_outside(server).unwrap_err();
+        assert_eq!(error.kind(), io::ErrorKind::BrokenPipe, "it is starting");
+
+        let _answers = Answers::on(&world.listener);
+        until(|| world.first(&manager).status == Status::Running);
+        // Nobody can reach it, so there is nothing to ask
+        let error = manager.check_from_outside(server).unwrap_err();
+        assert_eq!(error.kind(), io::ErrorKind::Unsupported);
+    }
+
+    #[test]
+    fn an_invitation_does_not_check_a_slow_server_again() {
+        let world = World::new();
+        let manager = Manager::default();
+        world.spawn(&manager, world.port);
+        let answers = Answers::on(&world.listener);
+        until(|| world.first(&manager).status == Status::Running);
+        drop(answers);
+        for _ in 0..10 {
+            manager.invitation(&world.servers[0]);
+        }
+        assert_eq!(world.first(&manager).status, Status::Running);
+    }
+
+    #[test]
+    fn nobody_can_check_a_server_that_hides_from_the_list() {
+        let world = World::new();
+        let manager = Manager::default();
+        let server = &world.servers[0];
+        let text = format!("server-port={}\nenable-status=FALSE\n", world.port);
+        fs::write(server.path.join("server.properties"), text).unwrap();
+        world.spawn(&manager, world.port);
+        until(|| world.first(&manager).status == Status::Running);
+        // The result arrives without the internet
+        let outside = manager.check_from_outside(server).unwrap();
+        assert_eq!(outside.result, OutsideResult::Hidden);
+        assert_eq!(outside.address, None);
+    }
+
+    #[test]
+    fn a_container_on_this_computer_only_has_no_check() {
+        let (_root, mut servers, docker, manager) = docker_world();
+        servers[0].port = Some(25599);
+        servers[0].listens = Listens::of(Some("127.0.0.1"));
+        docker.answer("running\tUp 9 minutes (healthy)");
+        assert_eq!(manager.check(&servers).remove(0).status, Status::Running);
+        let invitation = manager.invitation(&servers[0]);
+        assert_eq!(
+            (invitation.port, invitation.reach),
+            (Some(25599), Reach::OnlyHere)
+        );
+        let error = manager.check_from_outside(&servers[0]).unwrap_err();
+        assert_eq!(error.kind(), io::ErrorKind::Unsupported);
+
+        // The image writes this file from the Compose file
+        servers[0].listens = Listens::Everywhere;
+        manager.check(&servers);
+        let data = servers[0].data.clone().unwrap();
+        fs::write(data.join("server.properties"), "enable-status=false").unwrap();
+        let outside = manager.check_from_outside(&servers[0]).unwrap();
+        assert_eq!(outside.result, OutsideResult::Hidden);
     }
 
     #[test]
@@ -3243,6 +3420,8 @@ mod tests {
             status,
             process,
             port: process.map(|_| world.port),
+            listens: None,
+            hides_status: false,
             container: None,
             players: None,
             usage: None,
@@ -3299,6 +3478,8 @@ mod tests {
                 status: Status::Running,
                 process: Some(7),
                 port: None,
+                listens: None,
+                hides_status: false,
                 container: None,
                 players: None,
                 usage: None,
