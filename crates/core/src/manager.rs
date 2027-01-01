@@ -5,7 +5,7 @@ use std::{
     process::{Child, ChildStdin, Command, Stdio},
     sync::{
         Arc, Mutex, MutexGuard, OnceLock, PoisonError, Weak,
-        atomic::{AtomicUsize, Ordering},
+        atomic::{AtomicBool, AtomicUsize, Ordering},
     },
     thread::{self, JoinHandle},
     time::{Duration, Instant, SystemTime, UNIX_EPOCH},
@@ -25,6 +25,7 @@ use crate::{
     java_download::{self, Release},
     json_file,
     launch::{self, LaunchOptions},
+    new_server::{self, Arrived, CreateError, NewServer},
     options::{self, PlayerLists},
     ping::Players,
     players::{self, KnownPlayer},
@@ -121,6 +122,8 @@ struct Servers {
     exit: Exit,
     /// The computer waits for the worlds, so nothing new can begin.
     is_shutting_down: bool,
+    /// While the app creates a server. A true value cancels it.
+    creation: Option<Arc<AtomicBool>>,
 }
 
 /// A server that closed by itself.
@@ -391,6 +394,52 @@ impl Manager {
         let result = java_download::install(release, folder, progress).map(drop);
         self.java_downloads.fetch_sub(1, Ordering::SeqCst);
         result
+    }
+
+    /// Creates a server in the folder of servers, and returns its path. It returns at the end, and
+    /// the app does not end before.
+    pub fn create_server(
+        &self,
+        root: &Path,
+        plan: &NewServer,
+        progress: &mut dyn FnMut(Arrived),
+    ) -> Result<PathBuf, CreateError> {
+        self.run_creation(|cancel| new_server::create(root, plan, cancel, progress))
+    }
+
+    /// One at a time, because all of them use the same temporary folder.
+    fn run_creation(
+        &self,
+        action: impl FnOnce(&AtomicBool) -> Result<PathBuf, CreateError>,
+    ) -> Result<PathBuf, CreateError> {
+        /// Tells that it has ended, also after a failure of the program.
+        struct Turn<'a>(&'a Manager);
+        impl Drop for Turn<'_> {
+            fn drop(&mut self) {
+                lock(&self.0.servers).creation = None;
+            }
+        }
+
+        let cancel = Arc::new(AtomicBool::new(false));
+        {
+            let mut known = lock(&self.servers);
+            if known.creation.is_some() {
+                return Err(CreateError::Busy);
+            }
+            known.can_start()?;
+            known.creation = Some(Arc::clone(&cancel));
+        }
+        let _turn = Turn(self);
+        action(&cancel)
+    }
+
+    /// Asks the creation to stop, and returns whether there is one. It ends some moments later.
+    pub fn cancel_creation(&self) -> bool {
+        lock(&self.servers).cancel_creation()
+    }
+
+    pub fn is_creating(&self) -> bool {
+        lock(&self.servers).creation.is_some()
     }
 
     /// Returns one state for each server, in the same order.
@@ -1259,10 +1308,10 @@ impl Manager {
         known.needs_app()
     }
 
-    /// Whether a backup, a restore or an order to Docker goes on.
+    /// Whether a backup, a restore, an order to Docker or the creation of a server goes on.
     pub fn has_work(&self) -> bool {
         let known = lock(&self.servers);
-        !known.work.is_empty() || !known.jobs.is_empty()
+        !known.work.is_empty() || !known.jobs.is_empty() || known.creation.is_some()
     }
 
     /// Whether something that the user asked for has failed after a moment, such as the one when the
@@ -1313,7 +1362,8 @@ impl Manager {
         lock(&self.servers).is_shutting_down = false;
     }
 
-    /// Goes on with a shutdown, and returns whether the computer still has to wait.
+    /// Goes on with a shutdown, and returns whether the computer still has to wait. A new server that
+    /// is on its way does not make it wait, unless `cancel_creation` has come before.
     pub fn is_ending(&self, shutdown: &mut Shutdown) -> bool {
         let mut known = lock(&self.servers);
         known.notice_ends();
@@ -1337,13 +1387,16 @@ impl Manager {
         !known.children.is_empty()
             || !known.work.is_empty()
             || known.is_waiting_for_a_stop()
+            || known.is_cancelling_creation()
             || !shutdown.save.is_empty()
             || !shutdown.saving.iter().all(JoinHandle::is_finished)
     }
 
-    /// Asks all the servers of the app to save and close, because the app closes too.
+    /// Asks all the servers of the app to save and close, because the app closes too. The one that
+    /// it creates is cancelled.
     pub fn close_children(&self) {
         let mut known = lock(&self.servers);
+        known.cancel_creation();
         // The app already ends, and nothing may begin again
         if known.exit != Exit::Now {
             known.exit = Exit::Waiting(Instant::now());
@@ -1503,9 +1556,25 @@ impl Servers {
         !self.is_shutting_down && !self.is_busy()
     }
 
-    /// The servers of the app, the works and the orders to Docker that have not ended.
+    /// The servers of the app, the works, the orders to Docker and a new server that have not ended.
     fn is_busy(&self) -> bool {
-        !self.children.is_empty() || !self.jobs.is_empty() || !self.work.is_empty()
+        !self.children.is_empty()
+            || !self.jobs.is_empty()
+            || !self.work.is_empty()
+            || self.creation.is_some()
+    }
+
+    fn is_cancelling_creation(&self) -> bool {
+        let mut creation = self.creation.iter();
+        creation.any(|cancel| cancel.load(Ordering::SeqCst))
+    }
+
+    fn cancel_creation(&self) -> bool {
+        let Some(cancel) = &self.creation else {
+            return false;
+        };
+        cancel.store(true, Ordering::SeqCst);
+        true
     }
 
     /// Whether a server that is not a child of the app still closes. Nobody may look at the servers
@@ -3504,6 +3573,78 @@ mod tests {
         assert!(!manager.close_for_update());
         manager.close_children();
         until(|| manager.closing() == Closing::Done);
+    }
+
+    #[test]
+    fn creates_one_server_at_a_time_and_the_app_waits_for_it() {
+        let manager = Manager::default();
+        let done = |_: &AtomicBool| Ok(PathBuf::from("done"));
+        manager
+            .run_creation(|cancel| {
+                assert!(manager.is_creating());
+                assert_eq!(manager.run_creation(done), Err(CreateError::Busy));
+                assert!(manager.has_work());
+                assert!(!manager.close_for_update());
+                let close = manager.close_if_empty(Instant::now(), || true);
+                assert_eq!(close, Closing::Waiting);
+
+                assert!(!cancel.load(Ordering::SeqCst));
+                manager.cancel_creation();
+                assert!(cancel.load(Ordering::SeqCst));
+                Ok(PathBuf::new())
+            })
+            .unwrap();
+        assert!(!manager.is_creating());
+        // The cancel was for the other one
+        let next = manager.run_creation(|cancel| {
+            assert!(!cancel.load(Ordering::SeqCst));
+            Err(CreateError::DiskFull)
+        });
+        assert_eq!(next, Err(CreateError::DiskFull));
+
+        // The user closes the app
+        let last = manager.run_creation(|cancel| {
+            manager.close_children();
+            assert_eq!(manager.closing(), Closing::Waiting);
+            assert!(cancel.load(Ordering::SeqCst));
+            Err(CreateError::Cancelled)
+        });
+        assert_eq!(last, Err(CreateError::Cancelled));
+        assert_eq!(manager.closing(), Closing::Done);
+        assert_eq!(
+            manager.run_creation(done),
+            Err(CreateError::Other("code:closing".into()))
+        );
+    }
+
+    #[test]
+    fn a_shutdown_waits_for_a_new_server_only_after_its_cancel() {
+        let manager = Manager::default();
+        let result = manager.run_creation(|cancel| {
+            // The user can still change their mind about the shutdown
+            let mut shutdown = manager.begin_shutdown();
+            assert!(!manager.is_ending(&mut shutdown));
+            assert!(!cancel.load(Ordering::SeqCst));
+            // Now it is certain
+            assert!(manager.cancel_creation());
+            assert!(cancel.load(Ordering::SeqCst));
+            assert!(manager.is_ending(&mut shutdown));
+            Err(CreateError::Cancelled)
+        });
+        assert_eq!(result, Err(CreateError::Cancelled));
+        assert!(!manager.is_ending(&mut manager.begin_shutdown()));
+        assert!(!manager.cancel_creation(), "there is nothing to cancel");
+    }
+
+    #[test]
+    fn a_new_server_does_not_begin_while_the_computer_shuts_down() {
+        let manager = Manager::default();
+        manager.begin_shutdown();
+        let result = manager.run_creation(|_| panic!("it has begun"));
+        assert_eq!(result, Err(CreateError::Other("code:shuttingDown".into())));
+        manager.cancel_shutdown();
+        assert!(!manager.is_creating());
+        assert!(manager.run_creation(|_| Ok(PathBuf::new())).is_ok());
     }
 
     #[test]

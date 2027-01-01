@@ -19,6 +19,7 @@ const kept = (hasProblem: boolean, isWorking: boolean) => ({
   hasDrafts: false,
   hasProblem,
   isWorking,
+  isRestarting: isWorking,
 });
 const settle = () => new Promise((resolve) => setTimeout(resolve));
 
@@ -29,6 +30,7 @@ function open() {
   effectScope().run(() =>
     useKeptPage({
       isWorking: () => isWorking.value,
+      isRestarting: () => isWorking.value,
       hasDrafts: () => false,
       hasProblem: () => problems.value.length > 0,
       problemCount: () => problemCount.value,

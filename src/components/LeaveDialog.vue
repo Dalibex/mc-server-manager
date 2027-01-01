@@ -19,6 +19,8 @@ const { hasServers, hasDrafts } = defineProps<{
   hasDrafts: boolean;
   /** A server closes to start again. */
   isRestarting: boolean;
+  /** The app creates a server. */
+  isCreating: boolean;
 }>();
 /** The app is about to close, so nothing else may start. */
 const emit = defineEmits<{ stop: [] }>();
@@ -105,6 +107,7 @@ onUnmounted(async () => {
     <template v-if="step === 'asking'">
       <p v-if="hasDrafts && question !== 'unsaved'" class="text-warn">{{ t("leave.drafts") }}</p>
       <p v-if="isRestarting" class="text-warn">{{ t("leave.restarting") }}</p>
+      <p v-if="isCreating" class="text-warn">{{ t("leave.creating") }}</p>
     </template>
     <p v-if="error" role="alert" class="text-warn">{{ error }}</p>
     <template #actions>

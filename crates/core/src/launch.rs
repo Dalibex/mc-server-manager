@@ -13,7 +13,9 @@ use crate::{
     detect::{FORGE, NEOFORGE, loader_version},
     files,
     java::{self, Java},
-    json_file, properties,
+    json_file,
+    port::free_port,
+    properties,
     version::numbers,
 };
 
@@ -293,8 +295,32 @@ fn default_memory(folder: &Path, total_mb: u32) -> Memory {
         names.iter().find_map(|name| from(name))
     };
     from(JVM_ARGS_FILE).or_else(scripts).unwrap_or(Memory {
-        mb: (total_mb / 2).min(4096),
+        mb: proposed_memory(total_mb),
         source: MemorySource::App,
+    })
+}
+
+/// The memory for a server that says nothing about it.
+fn proposed_memory(total_mb: u32) -> u32 {
+    (total_mb / 2).min(4096)
+}
+
+/// What the app proposes for a new server.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Proposal {
+    pub memory_mb: u32,
+    pub total_mb: u32,
+    pub port: Option<u16>,
+}
+
+/// `servers` are the ones of the list, which keep their ports.
+pub fn propose(servers: &[Server]) -> io::Result<Proposal> {
+    let (total_mb, _) = memory_of_computer()?;
+    Ok(Proposal {
+        memory_mb: proposed_memory(total_mb),
+        total_mb,
+        port: free_port(servers),
     })
 }
 

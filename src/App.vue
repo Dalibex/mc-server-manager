@@ -14,12 +14,15 @@ import * as api from "./api";
 import { useErrorText } from "./errors";
 import { downloadedBytes } from "./javaDownload";
 import { serversInOrder } from "./panelOrder";
+import { cancelNewServer, creation, creationFailure, failedCreations } from "./newServer";
 import { setPreferences, useLook } from "./preferences";
 import { orderFailure, savedOrder, setOrder } from "./savedOrder";
 import HomePage from "./components/HomePage.vue";
 import ServerDetails from "./components/ServerDetails.vue";
 import LeaveDialog from "./components/LeaveDialog.vue";
 import AppSettings from "./components/AppSettings.vue";
+import FolderChoice from "./components/FolderChoice.vue";
+import NewServer from "./components/NewServer.vue";
 import SidePanel from "./components/SidePanel.vue";
 import PanelButton from "./components/PanelButton.vue";
 import RefreshButton from "./components/RefreshButton.vue";
@@ -29,6 +32,7 @@ import { loadBanners } from "./serverBanners";
 import { loadIcons } from "./serverIcons";
 import { hasDrafts } from "./useGameOptions";
 import { useKeptPage } from "./useKeptPage";
+import { useNewServer } from "./useNewServer";
 import { useSelection } from "./useSelection";
 import { useStart } from "./useStart";
 import { useStates } from "./useStates";
@@ -49,26 +53,29 @@ const starting = useStart({ servers, states, refresh: refreshStates });
 const { blocked, busy, waiting, restarting, failures } = starting;
 watchEffect(() => (isWaiting.value = waiting.value.size > 0));
 // The window can close while the page has something that is not in the core
+const isRestarting = () => isWaiting.value || busy.value;
 useKeptPage({
-  isWorking: () => isWaiting.value || busy.value,
+  isWorking: () => isRestarting() || creation.value !== null,
+  isRestarting,
   hasDrafts: () => hasDrafts.value,
-  hasProblem: () => failures.value.size > 0 || blocked.value !== null,
-  problemCount: () => starting.problemCount.value,
+  hasProblem: () =>
+    failures.value.size > 0 || blocked.value !== null || creationFailure.value !== null,
+  problemCount: () => starting.problemCount.value + failedCreations.value,
 });
-const { selected, select, goHome } = useSelection(servers);
-const page = useTemplateRef("page");
-watch(
-  () => selected.value?.path,
-  async () => {
-    await nextTick();
-    if (!page.value) return;
-    page.value.scrollTop = 0;
-    // The button that opened this page has gone, and a screen reader has to notice the change
-    if (document.activeElement !== document.body) return;
-    page.value.querySelector("h2")?.focus({ preventScroll: true });
-  },
-);
+const { selected, page, select, openNew, goHome } = useSelection(servers);
+const main = useTemplateRef("main");
+async function showStart() {
+  await nextTick();
+  if (!main.value) return;
+  main.value.scrollTop = 0;
+  // The button that opened this page has gone, and a screen reader has to notice the change
+  if (document.activeElement !== document.body) return;
+  main.value.querySelector("h2")?.focus({ preventScroll: true });
+}
+watch([page, () => selected.value?.path], showStart);
 const loading = ref(true);
+/** Before that, nobody knows whether there is a folder. */
+const hasSettings = ref(false);
 const error = ref<string | null>(null);
 
 async function dismiss(server: api.Server) {
@@ -90,10 +97,22 @@ const cannotClose = computed(
     hasOwnServers.value ||
     isWaiting.value ||
     busy.value ||
+    creation.value !== null ||
     hasDrafts.value ||
     downloadedBytes.value !== null ||
     [...states.value.values()].some((state) => state.work),
 );
+
+/** Why the folder cannot change now, if it takes long. */
+const folderNote = computed(() => {
+  if (hasOwnServers.value) return t("stopToChangeFolder");
+  return creation.value ? t("newServer.waitToChangeFolder") : undefined;
+});
+const newServerText = computed(() => {
+  if (!creation.value) return t("newServer.open");
+  const { done, size } = creation.value.arrived ?? { done: 0, size: 1 };
+  return t("newServer.percent", { percent: Math.floor((done / size) * 100) });
+});
 
 /** The server that must close before the chosen one starts. */
 const waitingFor = computed(() => {
@@ -104,7 +123,8 @@ const waitingFor = computed(() => {
 const nameOf = (path: string) =>
   servers.value.find((server) => server.path === path)?.name ?? path;
 
-async function run(action: () => Promise<void>, failed: "error" | "settingsError" = "error") {
+type Failed = "error" | "settingsError" | "folders.error";
+async function run(action: () => Promise<void>, failed: Failed = "error") {
   loading.value = true;
   error.value = null;
   try {
@@ -127,24 +147,48 @@ async function refreshAndTell() {
 }
 
 /** Another program can have the file open for a moment. */
-let hasSettings = false;
+let areSettingsRead = false;
 async function readSettings() {
   const settings = await api.loadSettings();
   setPreferences(settings);
   setOrder(settings.panel);
-  hasSettings = true;
+  areSettingsRead = true;
   return settings;
 }
 
-const chooseFolder = () =>
-  run(async () => {
-    const chosen = await api.chooseFolder();
+async function changeFolder(ask: () => Promise<api.ChosenFolder | null>, failed?: Failed) {
+  let hasChanged = false;
+  await run(async () => {
+    const chosen = await ask();
     if (!chosen) return;
     // The servers go in their groups. Without them, the app says it when the user moves something.
-    if (!hasSettings) await readSettings().catch(() => undefined);
+    if (!areSettingsRead) await readSettings().catch(() => undefined);
     servers.value = chosen.servers;
     folder.value = chosen.folder;
-  });
+    hasChanged = true;
+  }, failed);
+  if (hasChanged) await showStart();
+}
+
+const chooseFolder = () => changeFolder(api.chooseFolder);
+const createFolder = (place: api.FolderOffer["place"]) =>
+  changeFolder(() => api.createServersFolder(place), "folders.error");
+
+const { create: createServer } = useNewServer({
+  servers,
+  refresh,
+  show: select,
+  showForm: openNew,
+  start: (server) => starting.start(server),
+  // If the folder cannot be read, that explains it
+  tellPlace: (path) => void (error.value ??= t("newServer.elsewhere", { path })),
+});
+
+/** The app closes, and nothing may start again. */
+function stopAll() {
+  starting.stopAllWaiting();
+  void cancelNewServer();
+}
 
 /** The user tried it from the hidden icon, and the app has a question about it. */
 async function startWanted() {
@@ -165,6 +209,7 @@ onMounted(async () => {
   await run(async () => {
     folder.value = (await readSettings()).serversFolder;
   }, "settingsError");
+  hasSettings.value = true;
   if (!folder.value) return;
   await refresh();
   await startWanted();
@@ -178,9 +223,28 @@ onMounted(async () => {
       :states="states"
       :failures="failures"
       :selected="selected"
+      :is-home="servers.length > 0 && page === 'home'"
       @select="select"
       @home="goHome"
     >
+      <template #create="{ isCollapsed }">
+        <PanelButton
+          v-if="folder"
+          class="btn"
+          :text="newServerText"
+          :is-collapsed="isCollapsed"
+          :aria-current="page === 'new' ? 'page' : undefined"
+          @click="openNew"
+        >
+          <path
+            d="M8 3v10M3 8h10"
+            fill="none"
+            class="stroke-brand"
+            stroke-width="2"
+            stroke-linecap="round"
+          />
+        </PanelButton>
+      </template>
       <template #default="{ isCollapsed }">
         <UpdateNotice
           v-if="update?.next"
@@ -199,9 +263,9 @@ onMounted(async () => {
           <PanelButton
             class="btn"
             :text="t('changeFolder')"
-            :note="hasOwnServers ? t('stopToChangeFolder') : undefined"
+            :note="folderNote"
             :is-collapsed="isCollapsed"
-            :disabled="loading || hasOwnServers || isWaiting || isChecking"
+            :disabled="loading || hasOwnServers || isWaiting || isChecking || creation !== null"
             @click="chooseFolder"
           >
             <path
@@ -212,22 +276,30 @@ onMounted(async () => {
               stroke-linejoin="round"
             />
           </PanelButton>
-          <p v-if="hasOwnServers && !isCollapsed" class="px-3 text-xs text-muted">
-            {{ t("stopToChangeFolder") }}
+          <p v-if="folderNote && !isCollapsed" class="px-3 text-xs text-muted">
+            {{ folderNote }}
           </p>
         </template>
         <AppSettings :is-collapsed="isCollapsed" :version="update?.current" />
       </template>
     </SidePanel>
 
-    <main ref="page" class="min-w-0 flex-1 overflow-y-auto p-6 [scrollbar-gutter:stable]">
+    <main ref="main" class="min-w-0 flex-1 overflow-y-auto p-6 [scrollbar-gutter:stable]">
       <p v-if="error" role="alert" class="mb-4 rounded-xl border border-warn p-4 text-warn">
         {{ error }}
       </p>
       <p v-if="orderFailure" role="alert" class="mb-4 rounded-xl border border-warn p-4 text-warn">
         {{ t("groups.notSaved") }}: {{ errorText(orderFailure) }}
       </p>
-      <p v-if="loading && !servers.length" class="text-muted">{{ t("loading") }}</p>
+      <NewServer
+        v-if="folder && page === 'new'"
+        :key="folder"
+        :folder="folder"
+        @create="createServer"
+      />
+      <p v-else-if="loading && !servers.length && (folder || !hasSettings)" class="text-muted">
+        {{ t("loading") }}
+      </p>
       <ServerDetails
         v-else-if="selected"
         :server="selected"
@@ -255,18 +327,26 @@ onMounted(async () => {
         :busy="busy"
         @open="select"
         @act="(action, server) => starting[action](server)"
+        @create="openNew"
+      />
+      <FolderChoice
+        v-else-if="!folder"
+        :busy="loading"
+        @choose="chooseFolder"
+        @create="createFolder"
       />
       <section
-        v-else-if="!error || !folder"
+        v-else-if="!error"
         class="mx-auto grid h-full max-w-md content-center justify-items-center gap-4 text-center"
       >
-        <h2 class="text-2xl font-semibold">
-          {{ folder ? t("emptyTitle") : t("welcomeTitle") }}
-        </h2>
-        <p class="text-muted">{{ folder ? t("emptyText") : t("welcomeText") }}</p>
-        <button type="button" class="btn btn-brand" @click="chooseFolder">
-          {{ t("chooseFolder") }}
-        </button>
+        <h2 class="text-2xl font-semibold" tabindex="-1">{{ t("emptyTitle") }}</h2>
+        <p class="text-muted">{{ t("emptyText") }}</p>
+        <div class="flex flex-wrap justify-center gap-2">
+          <button type="button" class="btn btn-brand" @click="openNew">
+            {{ t("newServer.open") }}
+          </button>
+          <button type="button" class="btn" @click="chooseFolder">{{ t("chooseFolder") }}</button>
+        </div>
       </section>
     </main>
 
@@ -285,7 +365,8 @@ onMounted(async () => {
       :has-servers="hasOwnServers"
       :has-drafts="hasDrafts"
       :is-restarting="isWaiting"
-      @stop="starting.stopAllWaiting"
+      :is-creating="creation !== null"
+      @stop="stopAll"
     />
   </div>
 </template>

@@ -40,3 +40,19 @@ test("goes to the start when the chosen server is not there any more", async () 
   // Without a surprise when it comes back
   expect(await load("alpha", "beta")).toBeUndefined();
 });
+
+test("the page of a new server stays while the list changes", async () => {
+  const { load, select, goHome, openNew, page } = open();
+  expect(page.value).toBe("home");
+  openNew();
+  await load("alpha");
+  expect(page.value).toBe("new");
+  select(list("alpha")[0]);
+  expect(page.value).toBe("server");
+  openNew();
+  goHome();
+  expect(page.value).toBe("home");
+  select(list("alpha")[0]);
+  await load();
+  expect(page.value).toBe("home");
+});

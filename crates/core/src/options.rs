@@ -164,7 +164,7 @@ pub fn player_lists(data: &Path) -> io::Result<PlayerLists> {
 }
 
 /// Old versions read the file as Latin-1 and new ones as UTF-8. Codes work in all of them.
-fn escape(value: &str) -> String {
+pub fn escape(value: &str) -> String {
     let mut text = String::new();
     // The game ignores the spaces before the value, and some messages use them to look centered
     if value.starts_with(' ') {

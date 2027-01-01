@@ -14,6 +14,8 @@ This file lists the changes that a user of the app can notice. It follows [Keep 
 - The whitelist of a server without Docker can change while the server is stopped: add and remove players, and turn it on or off.
 - Button that makes a running server read its whitelist again.
 - When a server closes by itself, its page says why if the app knows it, such as a mod that fails or not enough memory, and what you can do. It also says when the world was last saved, and copies a report to ask for help. The app takes out of it the IP addresses, passwords and user names that it recognizes.
+- Create a vanilla server from the app, in any release of Minecraft from 1.18.1. You choose its name, version, memory and port, and accept the EULA. The app downloads the game from Mojang and checks it.
+- If you have no folder for your servers yet, the app can create one.
 
 ### Changed
 

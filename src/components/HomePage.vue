@@ -22,7 +22,11 @@ const { servers, states, failures, waiting, restarting } = defineProps<{
   restarting: ReadonlySet<string>;
   busy: boolean;
 }>();
-const emit = defineEmits<{ open: [server: Server]; act: [action: Action, server: Server] }>();
+const emit = defineEmits<{
+  open: [server: Server];
+  act: [action: Action, server: Server];
+  create: [];
+}>();
 const { t } = useI18n();
 const reasonOf = useReasonText();
 
@@ -110,9 +114,14 @@ const changing = shallowRef<Server | null>(null);
 
 <template>
   <div class="appear flex flex-col gap-6">
-    <header>
-      <h2 class="text-2xl font-semibold" tabindex="-1">{{ t("home.heading") }}</h2>
-      <p class="min-h-6 text-muted">{{ summary }}</p>
+    <header class="flex flex-wrap items-center justify-between gap-x-6 gap-y-3">
+      <div>
+        <h2 class="text-2xl font-semibold" tabindex="-1">{{ t("home.heading") }}</h2>
+        <p class="min-h-6 text-muted">{{ summary }}</p>
+      </div>
+      <button type="button" class="btn btn-brand" @click="emit('create')">
+        {{ t("newServer.open") }}
+      </button>
     </header>
     <template v-if="isReady">
       <ul

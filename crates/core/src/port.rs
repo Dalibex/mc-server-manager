@@ -5,6 +5,49 @@ use std::{
     net::{IpAddr, Ipv4Addr, Ipv6Addr, SocketAddr},
 };
 
+use serde::Serialize;
+
+use crate::Server;
+
+/// The usual port of the game, and the last one that it accepts.
+const USUAL: u16 = 25565;
+const LAST: u16 = 65534;
+
+/// Who has a port, for a new server that wants it.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[serde(tag = "kind", content = "name", rename_all = "camelCase")]
+pub enum PortUser {
+    Nobody,
+    /// A server of the list, open or not.
+    Server(String),
+    Program,
+    /// Linux only gives the first ports to the administrator, so a server without Docker cannot have
+    /// them.
+    System,
+}
+
+pub fn port_user(port: u16, servers: &[Server]) -> PortUser {
+    if is_of_system(port) {
+        return PortUser::System;
+    }
+    match servers.iter().find(|server| server.port == Some(port)) {
+        Some(server) => PortUser::Server(server.name.clone()),
+        None if is_in_use(port) => PortUser::Program,
+        None => PortUser::Nobody,
+    }
+}
+
+/// On Windows, the same error means that another program wants the port only for itself.
+fn is_of_system(port: u16) -> bool {
+    let is_denied = |error: io::Error| error.kind() == io::ErrorKind::PermissionDenied;
+    cfg!(unix) && take((Ipv4Addr::LOCALHOST, port).into()).is_err_and(is_denied)
+}
+
+/// The first port that a new server can have for itself, from the usual one.
+pub fn free_port(servers: &[Server]) -> Option<u16> {
+    (USUAL..=LAST).find(|port| port_user(*port, servers) == PortUser::Nobody)
+}
+
 /// Whether a program of this computer has a port. It tries to take the port in each way that a
 /// server can use, because Windows lets two programs share a port with different addresses. To
 /// connect to a free port takes much longer.
@@ -195,6 +238,62 @@ mod tests {
         let start = Instant::now();
         let is_free = !is_in_use(port);
         was_in_use && is_free && start.elapsed() < Duration::from_millis(200)
+    }
+
+    #[test]
+    fn a_new_server_gets_a_port_that_nobody_has() {
+        let root = tempfile::tempdir().unwrap();
+        let create = |name: &str, port: u16| {
+            let folder = root.path().join(name);
+            std::fs::create_dir(&folder).unwrap();
+            let text = format!("server-port={port}\n");
+            std::fs::write(folder.join("server.properties"), text).unwrap();
+        };
+        // Another program of this computer can have any port, so the test takes the first free one
+        let first = free_port(&[]).unwrap();
+        create("Closed", first);
+        let servers = crate::scan(root.path()).unwrap();
+        assert_eq!(
+            port_user(first, &servers),
+            PortUser::Server("Closed".into())
+        );
+        let next = free_port(&servers).unwrap();
+        assert!(next > first);
+
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        let busy = listener.local_addr().unwrap().port();
+        assert_eq!(port_user(busy, &servers), PortUser::Program);
+    }
+
+    #[test]
+    fn linux_keeps_the_low_ports_for_itself() {
+        let expected = match TcpListener::bind("127.0.0.1:81") {
+            Err(error) if cfg!(unix) && error.kind() == io::ErrorKind::PermissionDenied => {
+                PortUser::System
+            }
+            // The administrator can use them, and so can everybody on Windows
+            Ok(_) => PortUser::Nobody,
+            Err(_) => PortUser::Program,
+        };
+        assert_eq!(port_user(81, &[]), expected);
+    }
+
+    /// `src/api.ts` repeats these shapes by hand.
+    #[test]
+    fn the_interface_can_read_who_has_a_port() {
+        let shape = |user: PortUser| serde_json::to_value(user).unwrap();
+        assert_eq!(
+            shape(PortUser::Nobody),
+            serde_json::json!({ "kind": "nobody" })
+        );
+        assert_eq!(
+            shape(PortUser::System),
+            serde_json::json!({ "kind": "system" })
+        );
+        assert_eq!(
+            shape(PortUser::Server("a".into())),
+            serde_json::json!({ "kind": "server", "name": "a" })
+        );
     }
 
     #[test]
