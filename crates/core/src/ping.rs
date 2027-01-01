@@ -22,23 +22,24 @@ pub struct Players {
 
 /// Asks for the status, as the server list of the game does. The error means that there is no
 /// answer. A server opens its port before it loads the world, but it only answers when players
-/// can join.
-pub fn ask(address: SocketAddr) -> io::Result<Players> {
+/// can join. Not every answer says how many there are.
+pub fn ask(address: SocketAddr) -> io::Result<Option<Players>> {
     let answer = read_status(address)?;
     if !answer.starts_with(b"{") {
         return Err(io::ErrorKind::InvalidData.into());
     }
     // Some servers send an answer that is not complete, and players can still join
     let answer: Value = serde_json::from_slice(&answer).unwrap_or_default();
-    let players = &answer["players"];
-    let number = |name: &str| {
-        let number = players[name].as_u64().unwrap_or_default();
-        u32::try_from(number).unwrap_or_default()
-    };
+    Ok(read_players(&answer["players"]))
+}
+
+/// Without the number of players, the rest says nothing. Zero would say that nobody plays.
+fn read_players(players: &Value) -> Option<Players> {
+    let number = |name: &str| u32::try_from(players[name].as_u64()?).ok();
     let names = players["sample"].as_array().into_iter().flatten();
-    Ok(Players {
-        online: number("online"),
-        max: number("max"),
+    Some(Players {
+        online: number("online")?,
+        max: number("max").unwrap_or_default(),
         names: names
             .filter_map(|player| player["name"].as_str().map(str::to_owned))
             .collect(),
@@ -161,11 +162,32 @@ mod tests {
         });
         assert_eq!(
             ask(address).unwrap(),
-            Players {
+            Some(Players {
                 online: 2,
                 max: 20,
                 names: vec!["Ana".into()]
-            }
+            })
         );
+    }
+
+    #[test]
+    fn an_answer_without_a_number_does_not_mean_nobody() {
+        for text in [
+            "{}",
+            r#"{"players":{"online":2,"#,
+            r#"{"players":{"max":20}}"#,
+            r#"{"players":{"max":20,"online":-1}}"#,
+            r#"{"players":{"max":20,"online":"2"}}"#,
+        ] {
+            let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+            let address = listener.local_addr().unwrap();
+            let length = text.len() as u8;
+            thread::spawn(move || {
+                let mut stream = accept(&listener, &mut [0; 18]);
+                stream.write_all(&[length + 2, 0, length]).unwrap();
+                stream.write_all(text.as_bytes()).unwrap();
+            });
+            assert_eq!(ask(address).unwrap(), None, "{text}");
+        }
     }
 }

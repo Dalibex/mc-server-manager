@@ -384,6 +384,34 @@ export interface KnownPlayer {
 export const knownPlayers = (server: Server) =>
   invoke<KnownPlayer[]>("known_players", { server: server.path });
 
+export interface PlayerTime {
+  /** The server forgets it one month after its last use. */
+  name: string | null;
+  uuid: string;
+  /** In seconds. */
+  played: number;
+  /** The same as in `KnownPlayer`. */
+  lastSeen: number | null;
+}
+
+/** How long each player has played in the world of a server, with the longest time first. */
+export const playerTimes = (server: Server) =>
+  invoke<PlayerTime[]>("player_times", { server: server.path });
+
+/** What the app knows about one hour. An hour that it did not measure is not in the list. */
+export interface PlayHour {
+  /** Its number since 1970, in UTC. */
+  hour: number;
+  /** How many of its minutes the app measured. */
+  minutes: number;
+  /** The players of those minutes, added up. */
+  playerMinutes: number;
+}
+
+/** How many players a server had in each hour of the last four weeks. */
+export const playHours = (server: Server) =>
+  invoke<PlayHour[]>("play_hours", { server: server.path });
+
 /** Asks the server who is connected, also the players who hide their name in the server list. It is
  * null if the app cannot ask without writing in the console of the server. */
 export const onlinePlayers = (server: Server) =>

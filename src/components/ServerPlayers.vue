@@ -7,8 +7,11 @@ import { changeSkins } from "../faces";
 import { listPlayers, matches, type ListedPlayer, type OnlinePlayer } from "../players";
 import { preferences } from "../preferences";
 import { isPlayerName, usePlayerLists } from "../usePlayerLists";
+import { usePlayHours } from "../usePlayHours";
 import AppDialog from "./AppDialog.vue";
 import PlayerRow from "./PlayerRow.vue";
+import PlayerTimes from "./PlayerTimes.vue";
+import PlayWeek from "./PlayWeek.vue";
 
 const { server, state, online, onlineCount } = defineProps<{
   server: Server;
@@ -44,8 +47,18 @@ async function load() {
 }
 onMounted(load);
 
-// The server remembers a player when they join, and writes the time when they leave
-watch(() => online.map(({ name }) => name).join(), load);
+const onlineNames = () => online.map(({ name }) => name);
+// The server remembers a player when they join, and writes the time when they leave. The game changes
+// the order of the names all the time.
+watch(() => onlineNames().sort().join(), load);
+const { hours, times, timesError } = usePlayHours(
+  () => server,
+  () => {
+    // It has written the times of all of them
+    if (state?.state === "stopped") return [];
+    return onlineCount === null ? null : onlineNames();
+  },
+);
 
 const players = computed(() => listPlayers(online, known.value));
 const found = computed(() => players.value.filter((player) => matches(player, search.value)));
@@ -265,6 +278,12 @@ async function switchSkins(event: Event) {
         <p v-if="skinsError" role="alert" class="text-sm text-warn">{{ skinsError }}</p>
       </div>
     </div>
+
+    <PlayWeek v-if="hours" :hours="hours" />
+    <PlayerTimes v-if="times" :times="times" :online="online" />
+    <p v-if="timesError" role="alert" class="break-words text-warn select-text">
+      {{ errorText(timesError) }}
+    </p>
 
     <AppDialog
       v-if="asked"

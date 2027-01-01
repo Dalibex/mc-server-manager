@@ -17,8 +17,9 @@ use background::Background;
 use mcsm_core::{
     Arrived, Backup, ComposeOptions, ConsoleLines, CrashReport, CreateError, DockerUsage,
     GameVersions, IconPlace, KnownPlayer, LaunchOptions, LaunchSettings, Manager, NeedsApp,
-    NewServer, Offer, Place, PlayerLists, PortUser, Proposal, Release, Server, ServerState, Skins,
-    StartProblem, StartRequest, UsageHistory, WorkError, WorldTimes, json_file,
+    NewServer, Offer, Place, PlayHour, PlayerLists, PlayerTime, PortUser, Proposal, Release,
+    Server, ServerState, Skins, StartProblem, StartRequest, UsageHistory, WorkError, WorldTimes,
+    json_file,
 };
 use serde::Serialize;
 use settings::{PanelOrder, Preferences, Settings, Theme};
@@ -455,6 +456,27 @@ fn known_players(
     manager.known_players(&server).map_err(explain)
 }
 
+/// How long each player has played in the world of a server.
+#[tauri::command(async)]
+fn player_times(
+    manager: State<'_, Manager>,
+    known: State<'_, Known>,
+    server: PathBuf,
+) -> Result<Vec<PlayerTime>, String> {
+    let server = known.get(&server)?;
+    manager.player_times(&server).map_err(explain)
+}
+
+/// How many players a server had in each hour of the last four weeks.
+#[tauri::command(async)]
+fn play_hours(
+    manager: State<'_, Manager>,
+    known: State<'_, Known>,
+    server: PathBuf,
+) -> Result<Vec<PlayHour>, String> {
+    Ok(manager.play_hours(&known.get(&server)?))
+}
+
 /// Returns the connected players, or nothing if the app cannot ask the server without writing in
 /// its console.
 #[tauri::command]
@@ -777,6 +799,8 @@ pub fn run() {
             add_to_whitelist,
             remove_from_whitelist,
             known_players,
+            player_times,
+            play_hours,
             online_players,
             player_skin,
             server_icon,
@@ -816,6 +840,8 @@ pub fn run() {
             app.state::<Manager>().set_java_folder(folder.join("java"));
             app.state::<Manager>()
                 .set_usage_file(folder.join("usage.json"));
+            app.state::<Manager>()
+                .set_play_hours_file(folder.join("play-hours.json"));
             app.manage(Skins::new(folder.join("skins")));
             background::watch_backups(app.handle().clone());
             background::watch_usage(app.handle().clone());
@@ -860,6 +886,7 @@ pub fn run() {
             }
             RunEvent::Exit => {
                 let _ = app.state::<Manager>().save_usage();
+                let _ = app.state::<Manager>().save_play_hours();
             }
             _ => {}
         });
@@ -869,7 +896,8 @@ pub fn run() {
 mod tests {
     use mcsm_core::{
         ComposeOption, ComposeOptions, Control, CrashCause, CrashReport, FailedMod, ModProblem,
-        ModProblemKind, Obstacle, Players, Reason, ServerState, StartProblem, Status, Usage,
+        ModProblemKind, Obstacle, PlayHour, PlayerTime, Players, Reason, ServerState, StartProblem,
+        Status, Usage,
     };
     use serde_json::json;
 
@@ -1068,6 +1096,29 @@ mod tests {
                     }
                 }
             })
+        );
+    }
+
+    #[test]
+    fn the_interface_can_read_who_plays_and_when() {
+        let hour = PlayHour {
+            hour: 500_000,
+            minutes: 60,
+            player_minutes: 90,
+        };
+        assert_eq!(
+            serde_json::to_value(hour).unwrap(),
+            json!({ "hour": 500_000, "minutes": 60, "playerMinutes": 90 })
+        );
+        let time = PlayerTime {
+            name: None,
+            uuid: "1".into(),
+            played: 61,
+            last_seen: Some(5),
+        };
+        assert_eq!(
+            serde_json::to_value(time).unwrap(),
+            json!({ "name": null, "uuid": "1", "played": 61, "lastSeen": 5 })
         );
     }
 }

@@ -14,7 +14,7 @@ use serde::Serialize;
 use crate::properties;
 
 /// The game runs this number of times in a second, unless it is too slow.
-const TICKS_IN_A_SECOND: u64 = 20;
+pub(crate) const TICKS_IN_A_SECOND: u64 = 20;
 /// The file of a modpack has some megabytes, and a damaged one could say anything.
 const LARGEST_LEVEL: u64 = 64 << 20;
 /// The game does not allow more either.

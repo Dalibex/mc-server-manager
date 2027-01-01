@@ -29,7 +29,8 @@ use crate::{
     new_server::{self, Arrived, CreateError, NewServer},
     options::{self, PlayerLists},
     ping::Players,
-    players::{self, KnownPlayer},
+    play_hours::{PlayHour, PlayHours},
+    players::{self, KnownPlayer, PlayerTime},
     port::is_in_use,
     process::hide_window,
     properties,
@@ -78,6 +79,10 @@ pub struct Manager {
     /// Where the history stays while the app is closed. Only one writes it at a time.
     usage_file: OnceLock<PathBuf>,
     saving_usage: Mutex<()>,
+    /// The same three for the number of players.
+    play_hours: Mutex<PlayHours>,
+    play_hours_file: OnceLock<PathBuf>,
+    saving_play_hours: Mutex<()>,
 }
 
 /// The other servers that were open when the computer began to shut down. The ones of the app stop.
@@ -270,6 +275,20 @@ pub struct ServerState {
     pub error: Option<String>,
     pub work: Option<WorkState>,
     pub result: Option<WorkResult>,
+}
+
+impl ServerState {
+    /// How many people play now, or nothing if the app does not know it.
+    fn count_players(&self) -> Option<u32> {
+        match self.status {
+            // Some servers hide it. One that stops has players until it closes.
+            Status::Running | Status::Stopping(_) => Some(self.players.as_ref()?.online),
+            Status::Stopped(_) if !is_docker_closed(&self.status) => Some(0),
+            // Without an answer yet, a server that another program opened can be full. On Linux, a
+            // container can go on without Docker.
+            Status::Starting | Status::Stopped(_) | Status::Unknown(_) => None,
+        }
+    }
 }
 
 /// How the app can stop a server.
@@ -478,6 +497,9 @@ impl Manager {
             if let Some(usage) = state.usage {
                 self.record(&server.path, Some(usage.memory_mb), usage.cpu_permille);
             }
+            if let Some(players) = state.count_players() {
+                lock(&self.play_hours).add(&server.path, seconds_since_1970(), players);
+            }
         }
         states
     }
@@ -510,6 +532,29 @@ impl Manager {
     /// What a server used in the last minutes.
     pub fn usage_history(&self, server: &Server, minutes: u64) -> UsageHistory {
         lock(&self.history).view(&server.path, seconds_since_1970(), minutes)
+    }
+
+    /// The same as `set_usage_file`, for the number of players. This file has weeks, so if the app
+    /// cannot read it now, it does not write over it either.
+    pub fn set_play_hours_file(&self, file: PathBuf) {
+        if let Ok(saved) = PlayHours::load(&file) {
+            *lock(&self.play_hours) = saved;
+            let _ = self.play_hours_file.set(file);
+        }
+    }
+
+    pub fn save_play_hours(&self) -> io::Result<()> {
+        let Some(file) = self.play_hours_file.get() else {
+            return Ok(());
+        };
+        let _saving = lock(&self.saving_play_hours);
+        let bytes = lock(&self.play_hours).to_bytes()?;
+        json_file::replace(file, bytes)
+    }
+
+    /// How many players a server had in each hour of the last four weeks.
+    pub fn play_hours(&self, server: &Server) -> Vec<PlayHour> {
+        lock(&self.play_hours).view(&server.path, seconds_since_1970())
     }
 
     /// Measures the open servers that nobody has measured for a moment, such as with the window
@@ -978,6 +1023,11 @@ impl Manager {
     /// The players that the server remembers, with the last one to leave first.
     pub fn known_players(&self, server: &Server) -> io::Result<Vec<KnownPlayer>> {
         players::known(server.data.as_ref().ok_or(io::ErrorKind::Unsupported)?)
+    }
+
+    /// How long each player has played in the world of the server, with the longest time first.
+    pub fn player_times(&self, server: &Server) -> io::Result<Vec<PlayerTime>> {
+        players::times(server.data.as_ref().ok_or(io::ErrorKind::Unsupported)?)
     }
 
     /// What the container of an open server uses.
@@ -2401,6 +2451,114 @@ mod tests {
         next.set_usage_file(file);
         let last = manager.usage_history(server, 60).memory;
         assert_eq!(next.usage_history(server, 60).memory, last);
+    }
+
+    #[test]
+    fn counts_the_players_of_each_hour() {
+        let world = World::new();
+        let folder = tempfile::tempdir().unwrap();
+        let file = folder.path().join("play-hours.json");
+        let manager = Manager::default();
+        manager.set_play_hours_file(file.clone());
+        let totals = |manager: &Manager, server| {
+            let hours = manager.play_hours(&world.servers[server]).into_iter();
+            hours.fold((0, 0), |(minutes, players), hour| {
+                (minutes + hour.minutes, players + hour.player_minutes)
+            })
+        };
+        assert_eq!(totals(&manager, 0), (0, 0));
+
+        // A server that is off has no players, and the app knows it
+        manager.check(&world.servers);
+        assert_eq!(totals(&manager, 0), (1, 0));
+
+        // This minute already counts
+        *lock(&manager.play_hours) = PlayHours::default();
+        world.spawn(&manager, world.port);
+        assert_eq!(world.first(&manager).status, Status::Starting);
+        assert_eq!(totals(&manager, 0), (0, 0));
+        // A look that knows nothing leaves the minute for the next ones
+        let _answers = Answers::on(&world.listener);
+        until(|| world.first(&manager).status == Status::Running);
+        assert_eq!(totals(&manager, 0), (1, 1));
+
+        manager.save_play_hours().unwrap();
+        let next = Manager::default();
+        next.set_play_hours_file(file);
+        assert_eq!(totals(&next, 0), (1, 1));
+    }
+
+    #[test]
+    fn a_file_that_cannot_be_read_stays_as_it_is() {
+        let world = World::new();
+        let folder = tempfile::tempdir().unwrap();
+        let file = folder.path().join("play-hours.json");
+        let old = format!(r#"{{"old":[[{},1,7]]}}"#, seconds_since_1970() / 3600);
+        fs::write(&file, &old).unwrap();
+        let manager = Manager::default();
+        {
+            // Another program has the file for a moment
+            #[cfg(windows)]
+            let _open = {
+                use std::os::windows::fs::OpenOptionsExt;
+                let mut options = fs::File::options();
+                options.read(true).share_mode(0).open(&file).unwrap()
+            };
+            #[cfg(unix)]
+            allow(&file, 0o000);
+            manager.set_play_hours_file(file.clone());
+        }
+        #[cfg(unix)]
+        allow(&file, 0o600);
+
+        manager.check(&world.servers);
+        manager.save_play_hours().unwrap();
+        assert!(fs::read_to_string(&file).unwrap().contains(r#""old""#));
+    }
+
+    #[cfg(unix)]
+    fn allow(file: &Path, mode: u32) {
+        use std::os::unix::fs::PermissionsExt;
+        fs::set_permissions(file, fs::Permissions::from_mode(mode)).unwrap();
+    }
+
+    #[test]
+    fn only_counts_the_players_that_the_app_knows() {
+        let state = |status, online: Option<u32>| ServerState {
+            status,
+            port: None,
+            control: Control::None,
+            players: online.map(|online| Players {
+                online,
+                ..Players::default()
+            }),
+            usage: None,
+            error: None,
+            work: None,
+            result: None,
+        };
+        for (status, online, expected) in [
+            (Status::Running, Some(3), Some(3)),
+            // The option `enable-status` is off, or one answer was slow
+            (Status::Running, None, None),
+            (Status::Unknown(Reason::NotResponding), None, None),
+            (Status::Unknown(Reason::HiddenJava), None, None),
+            // Another program can have opened it long before the app
+            (Status::Starting, None, None),
+            (Status::Stopping(None), Some(2), Some(2)),
+            (Status::Stopping(None), None, None),
+            (Status::Stopped(None), None, Some(0)),
+            (
+                Status::Stopped(Some(Reason::Closed("text".into()))),
+                None,
+                Some(0),
+            ),
+            // On Linux, a container can go on without it
+            (Status::Stopped(Some(Reason::DockerStopped)), None, None),
+        ] {
+            let state = state(status, online);
+            assert_eq!(state.count_players(), expected, "{state:?}");
+        }
     }
 
     #[test]
