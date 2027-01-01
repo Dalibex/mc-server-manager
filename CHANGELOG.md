@@ -4,6 +4,8 @@ This file lists the changes that a user of the app can notice. It follows [Keep 
 
 ## [Unreleased]
 
+## [0.3.0] - 2027-01-02
+
 ### Added
 
 - Home page with all your servers: who is playing, since when each one runs if it does not use Docker, when the others closed and their last backup. You can start, stop and restart them from there.
@@ -46,6 +48,8 @@ This file lists the changes that a user of the app can notice. It follows [Keep 
 - A server that failed while it was running could look like one that you had stopped, also if you pressed the button to stop it after the failure.
 - In a folder with both `docker-compose.yml` and `docker-compose.yaml`, the app reads the one that Docker uses.
 - After a restore of an older backup, the total running time stayed at the one of before until you closed the app.
+- A change in the settings of a server whose folder had another name created an empty folder with the old name.
+- After a change to an empty folder, the app went on with the automatic backups of the servers of the folder before.
 
 ## [0.2.0] - 2026-12-31
 
@@ -111,6 +115,7 @@ This file lists the changes that a user of the app can notice. It follows [Keep 
 - Dark theme, light theme, or the one of the system.
 - Interface in English and Spanish, which you can choose.
 
-[Unreleased]: https://github.com/Dalibex/mc-server-manager/compare/v0.2.0...HEAD
+[Unreleased]: https://github.com/Dalibex/mc-server-manager/compare/v0.3.0...HEAD
+[0.3.0]: https://github.com/Dalibex/mc-server-manager/compare/v0.2.0...v0.3.0
 [0.2.0]: https://github.com/Dalibex/mc-server-manager/compare/v0.1.0...v0.2.0
 [0.1.0]: https://github.com/Dalibex/mc-server-manager/releases/tag/v0.1.0

@@ -1937,7 +1937,7 @@ dependencies = [
 
 [[package]]
 name = "mc-server-manager"
-version = "0.2.0"
+version = "0.3.0"
 dependencies = [
  "mcsm-core",
  "serde",
@@ -1953,7 +1953,7 @@ dependencies = [
 
 [[package]]
 name = "mcsm-core"
-version = "0.2.0"
+version = "0.3.0"
 dependencies = [
  "flate2",
  "md-5",
