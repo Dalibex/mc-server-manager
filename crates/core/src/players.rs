@@ -9,7 +9,7 @@ use std::{
 use serde::Serialize;
 use serde_json::Value;
 
-use crate::{files, properties};
+use crate::{json_file, properties};
 
 const NAMES_FILE: &str = "usercache.json";
 /// Where the world keeps one file for each player, in new and old versions of the game.
@@ -25,17 +25,17 @@ pub struct KnownPlayer {
     pub last_seen: Option<u64>,
 }
 
+/// The cache of the names of a server, as it is in the file.
+pub fn remembered(data: &Path) -> io::Result<Vec<Value>> {
+    json_file::load_list(&data.join(NAMES_FILE))
+}
+
 /// The server forgets a name one month after its last use, so the list has no older players.
 pub fn known(data: &Path) -> io::Result<Vec<KnownPlayer>> {
-    let list: Value = match files::read(&data.join(NAMES_FILE), files::LARGEST) {
-        Err(error) if error.kind() == io::ErrorKind::NotFound => return Ok(Vec::new()),
-        bytes => serde_json::from_slice(&bytes?)?,
-    };
+    let list = remembered(data)?;
     let world = properties::world_folder(data).ok();
     let mut players: Vec<_> = list
-        .as_array()
-        .into_iter()
-        .flatten()
+        .iter()
         .filter_map(|player| {
             let uuid = player["uuid"].as_str().filter(|uuid| is_uuid(uuid));
             Some(KnownPlayer {

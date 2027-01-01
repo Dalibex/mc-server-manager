@@ -310,6 +310,33 @@ fn player_lists(
     manager.player_lists(&server).map_err(explain)
 }
 
+/// Only for a closed server without Docker. Mojang can need seconds to say who the player is.
+#[tauri::command]
+async fn add_to_whitelist(app: AppHandle, server: PathBuf, name: String) -> Result<(), String> {
+    in_background(move || {
+        let server = app.state::<Known>().get(&server)?;
+        let manager = app.state::<Manager>();
+        manager
+            .add_to_whitelist(&server, &name, &app.state::<Skins>())
+            .map_err(explain)
+    })
+    .await
+}
+
+/// Only for a closed server without Docker.
+#[tauri::command(async)]
+fn remove_from_whitelist(
+    manager: State<'_, Manager>,
+    known: State<'_, Known>,
+    server: PathBuf,
+    name: String,
+) -> Result<(), String> {
+    let server = known.get(&server)?;
+    manager
+        .remove_from_whitelist(&server, &name)
+        .map_err(explain)
+}
+
 #[tauri::command(async)]
 fn known_players(
     manager: State<'_, Manager>,
@@ -606,6 +633,8 @@ pub fn run() {
             game_options,
             change_game_options,
             player_lists,
+            add_to_whitelist,
+            remove_from_whitelist,
             known_players,
             online_players,
             player_skin,

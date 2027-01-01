@@ -1,6 +1,7 @@
 //! The skins of the players, from a copy on disk or from the official Mojang services.
 
 use std::{
+    error::Error,
     fs::{self, File},
     io::{self, Read, Write},
     path::{Path, PathBuf},
@@ -37,8 +38,23 @@ pub struct Skins {
     folder: PathBuf,
     hosts: Hosts,
     agent: Agent,
-    /// Set when Mojang says that there were too many requests.
-    paused_until: Mutex<Option<Instant>>,
+    pause: Mutex<Option<Pause>>,
+}
+
+/// No request goes out for a while, because Mojang said that there were too many or because the last
+/// one did not reach it.
+#[derive(Clone, Copy)]
+struct Pause {
+    until: Instant,
+    is_offline: bool,
+}
+
+/// An account of the game, as Mojang knows it.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) struct Account {
+    /// The 32 digits, without hyphens and in lowercase.
+    pub uuid: String,
+    pub name: String,
 }
 
 /// Where each service is, so that the tests can use a local one.
@@ -57,11 +73,7 @@ struct Player {
 
 impl Player {
     fn new(name: &str, uuid: Option<&str>) -> Option<Self> {
-        let is_name = (1..=16).contains(&name.len())
-            && name
-                .bytes()
-                .all(|byte| byte.is_ascii_alphanumeric() || byte == b'_');
-        if !is_name {
+        if !is_account_name(name) {
             return None;
         }
         let uuid = match uuid {
@@ -100,7 +112,7 @@ impl Skins {
                 textures: TEXTURES.to_owned(),
             },
             agent: agent(true),
-            paused_until: Mutex::new(None),
+            pause: Mutex::new(None),
         }
     }
 
@@ -127,7 +139,7 @@ impl Skins {
         let uuid = match &player.uuid {
             Some(uuid) => uuid.clone(),
             None => match self.look_up(&player.name)? {
-                Some(uuid) => uuid,
+                Some(account) => account.uuid,
                 None => return Ok(None),
             },
         };
@@ -150,32 +162,56 @@ impl Skins {
         Ok(Some(image))
     }
 
-    /// The UUID of the account with this name, if there is one.
-    fn look_up(&self, name: &str) -> io::Result<Option<String>> {
+    /// The account with this name. The user waits for it, so it also tries right after a request
+    /// that did not reach Mojang. The interface explains the errors.
+    pub(crate) fn account(&self, name: &str) -> io::Result<Account> {
+        if !is_account_name(name) {
+            return Err(io::ErrorKind::InvalidInput.into());
+        }
+        self.pause().take_if(|pause| pause.is_offline);
+        match self.look_up(name) {
+            Ok(Some(account)) => Ok(account),
+            Ok(None) => Err(io::Error::other("code:noAccount")),
+            Err(error) if error.kind() == io::ErrorKind::NetworkUnreachable => {
+                Err(io::Error::other("code:noInternet"))
+            }
+            Err(_) => Err(io::Error::other("code:mojangBusy")),
+        }
+    }
+
+    /// The account with this name, if there is one.
+    fn look_up(&self, name: &str) -> io::Result<Option<Account>> {
         #[derive(Deserialize)]
-        struct Account {
+        struct Found {
             id: String,
+            name: String,
         }
 
         let url = format!("{}/minecraft/profile/lookup/name/{name}", self.hosts.names);
         let Some(json) = self.request(&url, MAX_JSON)? else {
             return Ok(None);
         };
-        let account: Account = serde_json::from_slice(&json)?;
-        plain_uuid(&account.id)
-            .map(Some)
-            .ok_or_else(|| invalid("the UUID of the account is not one"))
+        let found: Found = serde_json::from_slice(&json)?;
+        let uuid =
+            plain_uuid(&found.id).ok_or_else(|| invalid("the UUID of the account is not one"))?;
+        let name = found.name;
+        Ok(Some(Account { uuid, name }))
     }
 
     /// One request to Mojang. Nothing if it has no such thing.
     fn request(&self, url: &str, limit: u64) -> io::Result<Option<Vec<u8>>> {
-        if self.paused().is_some_and(|until| Instant::now() < until) {
-            return Err(too_many_requests());
+        let pause = *self.pause();
+        if let Some(pause) = pause.filter(|pause| Instant::now() < pause.until) {
+            return Err(if pause.is_offline {
+                not_reached("the last request did not reach Mojang")
+            } else {
+                too_many_requests()
+            });
         }
         let mut response = self.agent.get(url).call().map_err(|error| {
             // Without a connection, each player of a long list would wait for its own limit
-            self.pause(OFFLINE_PAUSE);
-            error.into_io()
+            self.wait(OFFLINE_PAUSE, true);
+            not_reached(error)
         })?;
         match response.status().as_u16() {
             200 => response
@@ -187,7 +223,7 @@ impl Skins {
                 .map_err(ureq::Error::into_io),
             204 | 404 => Ok(None),
             429 => {
-                self.pause(PAUSE);
+                self.wait(PAUSE, false);
                 Err(too_many_requests())
             }
             status => Err(io::Error::other(format!("Mojang answered {status}"))),
@@ -195,15 +231,16 @@ impl Skins {
     }
 
     /// Several requests can fail at once, and the longest pause counts.
-    fn pause(&self, time: Duration) {
-        let mut paused = self.paused();
-        *paused = (*paused).max(Some(Instant::now() + time));
+    fn wait(&self, time: Duration, is_offline: bool) {
+        let until = Instant::now() + time;
+        let mut pause = self.pause();
+        if pause.is_none_or(|pause| pause.until < until) {
+            *pause = Some(Pause { until, is_offline });
+        }
     }
 
-    fn paused(&self) -> MutexGuard<'_, Option<Instant>> {
-        self.paused_until
-            .lock()
-            .unwrap_or_else(PoisonError::into_inner)
+    fn pause(&self) -> MutexGuard<'_, Option<Pause>> {
+        self.pause.lock().unwrap_or_else(PoisonError::into_inner)
     }
 
     /// Through a temporary file of its own, because two threads can ask for the same player.
@@ -259,8 +296,16 @@ fn read_copy(file: &Path) -> Option<Cached> {
     Some(Cached { skin, is_fresh })
 }
 
+/// Whether an account can have this name. It becomes part of a url.
+pub(crate) fn is_account_name(name: &str) -> bool {
+    (1..=16).contains(&name.len())
+        && name
+            .bytes()
+            .all(|byte| byte.is_ascii_alphanumeric() || byte == b'_')
+}
+
 /// The 32 digits of a UUID, without hyphens and in lowercase.
-fn plain_uuid(uuid: &str) -> Option<String> {
+pub(crate) fn plain_uuid(uuid: &str) -> Option<String> {
     let digits = uuid.replace('-', "").to_ascii_lowercase();
     (digits.len() == 32 && digits.bytes().all(|byte| byte.is_ascii_hexdigit())).then_some(digits)
 }
@@ -352,6 +397,10 @@ fn too_many_requests() -> io::Error {
         io::ErrorKind::ResourceBusy,
         "too many requests to Mojang, try again in two minutes",
     )
+}
+
+fn not_reached(reason: impl Into<Box<dyn Error + Send + Sync>>) -> io::Error {
+    io::Error::new(io::ErrorKind::NetworkUnreachable, reason)
 }
 
 fn invalid(message: &str) -> io::Error {
@@ -723,6 +772,57 @@ mod tests {
         assert_eq!(second.kind(), io::ErrorKind::ResourceBusy);
         assert_eq!(old, Some(png(64, 64)));
         assert_eq!(mojang.requests(), [profile_path()]);
+    }
+
+    #[test]
+    fn finds_an_account_with_its_own_spelling() {
+        let folder = tempfile::tempdir().unwrap();
+        let json = format!(r#"{{"id":"{ACCOUNT}","name":"Steve"}}"#);
+        let mojang = Mojang::new(vec![
+            answer(lookup_path("steve"), 200, json),
+            answer(lookup_path("Nobody"), 404, "{}"),
+        ]);
+        let skins = skins(folder.path(), &mojang.url);
+
+        let account = skins.account("steve").unwrap();
+        assert_eq!((&*account.uuid, &*account.name), (PLAIN, "Steve"));
+
+        let error = skins.account("Nobody").unwrap_err();
+        assert_eq!(error.to_string(), "code:noAccount");
+        // Another error of Mojang, and a text that is not a name
+        let error = skins.account("Alex").unwrap_err();
+        assert_eq!(error.to_string(), "code:mojangBusy");
+        let error = skins.account("../up").unwrap_err();
+        assert_eq!(error.kind(), io::ErrorKind::InvalidInput);
+        assert_eq!(mojang.requests().len(), 3);
+    }
+
+    #[test]
+    fn asks_for_an_account_again_right_after_a_failed_connection() {
+        let folder = tempfile::tempdir().unwrap();
+        let mut skins = skins(folder.path(), &no_network());
+        for _ in 0..2 {
+            let error = skins.account("Steve").unwrap_err();
+            assert_eq!(error.to_string(), "code:noInternet");
+        }
+        let mojang = Mojang::new(vec![lookup("Steve")]);
+        skins.hosts.names = mojang.url.clone();
+        // A long list of skins still waits
+        assert!(skins.get("Steve", None).is_err());
+        assert_eq!(mojang.requests(), Vec::<String>::new());
+        assert_eq!(skins.account("Steve").unwrap().uuid, PLAIN);
+    }
+
+    #[test]
+    fn an_account_respects_the_limit_of_mojang() {
+        let folder = tempfile::tempdir().unwrap();
+        let mojang = Mojang::new(vec![answer(lookup_path("Steve"), 429, "")]);
+        let skins = skins(folder.path(), &mojang.url);
+        for _ in 0..2 {
+            let error = skins.account("Steve").unwrap_err();
+            assert_eq!(error.to_string(), "code:mojangBusy");
+        }
+        assert_eq!(mojang.requests().len(), 1);
     }
 
     #[test]

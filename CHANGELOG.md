@@ -11,6 +11,8 @@ This file lists the changes that a user of the app can notice. It follows [Keep 
 - The app keeps itself up to date. It looks for a new version when it opens and once a day. It installs it when it opens if no server of the app is running, or when you press the button. You can turn this off in the settings.
 - The version of the app, in the title bar and in the settings.
 - Groups in the side panel, which open and close. Drag the servers and the groups to put them in your order, or move them with Alt and the arrow keys. The home page follows the same order. No folder moves on the disk.
+- The whitelist of a server without Docker can change while the server is stopped: add and remove players, and turn it on or off.
+- Button that makes a running server read its whitelist again.
 
 ### Changed
 

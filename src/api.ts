@@ -250,6 +250,14 @@ export interface PlayerLists {
 
 export const playerLists = (server: Server) => invoke<PlayerLists>("player_lists", { server: server.path });
 
+/** Only for a closed server without Docker. It can ask Mojang who the player is. */
+export const addToWhitelist = (server: Server, name: string) =>
+  invoke<void>("add_to_whitelist", { server: server.path, name });
+
+/** Only for a closed server without Docker. */
+export const removeFromWhitelist = (server: Server, name: string) =>
+  invoke<void>("remove_from_whitelist", { server: server.path, name });
+
 export interface KnownPlayer {
   name: string;
   uuid: string | null;

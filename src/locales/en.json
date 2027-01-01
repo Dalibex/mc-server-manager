@@ -545,11 +545,17 @@
   },
   "access": {
     "startFirst": "Start the server from the app, or with RCON, to change these lists.",
+    "startFirstList": "Start the server from the app, or with RCON, to change this list.",
     "whitelist": "Whitelist",
     "whitelistText": "The players who can join when it is on.",
     "whitelistOn": "Turn whitelist on",
     "whitelistOff": "Turn whitelist off",
     "whitelistIsOff": "It is off: anyone can join.",
+    "whitelistNotYet": "It is off. Start the server once to be able to turn it on.",
+    "asksMojang": "To find the account, Mojang receives the name of each player that you add.",
+    "sameCapitals": "Write the name with the same capital letters that the player uses. With a proxy (Velocity, BungeeCord), add the player while the server is running, because their identifier is another one.",
+    "reload": "Reload whitelist",
+    "reloaded": "Sent. The server reads its whitelist again.",
     "operators": "Operators",
     "operatorsText": "They can use all the commands of the game.",
     "banned": "Banned",
@@ -590,7 +596,12 @@
     "noPermission": "The system did not give its permission. You can also download the new version from GitHub and install it yourself.",
     "mustBeStopped": "The server must be stopped.",
     "unknownState": "It is not known whether the server is running.",
-    "otherWorld": "The server uses another world than the one in its files. Restart it to back it up."
+    "otherWorld": "The server uses another world than the one in its files. Restart it to back it up.",
+    "noAccount": "No Minecraft account has that name.",
+    "noInternet": "The app could not reach Mojang. Check your internet connection.",
+    "mojangBusy": "Mojang cannot answer now. Try again in a few minutes.",
+    "damagedWhitelist": "The file whitelist.json is damaged, and the app does not change it. Repair it, or delete it to start with an empty list.",
+    "folderInUse": "Another server uses this same folder now. Stop it first, or wait until its backup ends."
   },
   "stopToChangeFolder": "Stop the servers of the app to change the folder.",
   "javaOptions": {

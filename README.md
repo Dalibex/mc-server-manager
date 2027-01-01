@@ -35,7 +35,7 @@ MC Server Manager works with the servers that you already have. Choose the folde
 **Configure**
 
 - Players with their skins, and buttons to kick, ban or make operators.
-- Whitelist, operators and banned players.
+- Whitelist, operators and banned players. The whitelist also changes while the server is stopped, except with Docker.
 - Options of the game with an explanation, and an editor for the message of the server.
 - Memory and Java options, with a guide.
 
@@ -88,7 +88,6 @@ The app has no account, no ads and no telemetry. [SECURITY.md](SECURITY.md) list
 - [Create a server from the app](https://github.com/Dalibex/mc-server-manager/issues/24)
 - [Change the options of a server with Docker](https://github.com/Dalibex/mc-server-manager/issues/25)
 - [Group and order the servers](https://github.com/Dalibex/mc-server-manager/issues/26)
-- [Manage the whitelist while the server is stopped](https://github.com/Dalibex/mc-server-manager/issues/39)
 
 Mods and modpacks are out of scope, at least in the short term. [Modrinth](https://modrinth.com) and [CurseForge](https://www.curseforge.com/minecraft) already cover them.
 
