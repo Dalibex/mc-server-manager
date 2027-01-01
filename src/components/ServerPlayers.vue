@@ -4,6 +4,7 @@ import { useI18n } from "vue-i18n";
 import { knownPlayers, type KnownPlayer, type Server, type ServerState } from "../api";
 import { useErrorText } from "../errors";
 import { changeSkins } from "../faces";
+import { isBefore } from "../gameVersions";
 import { listPlayers, matches, type ListedPlayer, type OnlinePlayer } from "../players";
 import { preferences } from "../preferences";
 import { isPlayerName, usePlayerLists } from "../usePlayerLists";
@@ -277,7 +278,12 @@ async function switchSkins(event: Event) {
     </div>
 
     <PlayWeek v-if="hours" :hours="hours" />
-    <PlayerTimes v-if="times" :times="times" :online="online" />
+    <!-- Before 1.7, the game does not note them -->
+    <PlayerTimes
+      v-if="times && (times.length || !isBefore(server.minecraftVersion, 7))"
+      :times="times"
+      :online="online"
+    />
     <p v-if="timesError" role="alert" class="break-words text-warn select-text">
       {{ errorText(timesError) }}
     </p>

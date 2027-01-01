@@ -11,6 +11,12 @@ export const versions = readonly(found);
 export const versionsFailure = readonly(failure);
 export const isAskingVersions = readonly(isAsking);
 
+/** Whether a version is from before `1.<minor>`. An unknown one is not. */
+export function isBefore(version: string | null, minor: number): boolean {
+  const number = /^1\.(\d+)/.exec(version ?? "")?.[1];
+  return number !== undefined && Number(number) < minor;
+}
+
 export async function loadVersions() {
   if (isAsking.value) return;
   isAsking.value = true;

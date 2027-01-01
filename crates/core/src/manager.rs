@@ -45,6 +45,7 @@ use crate::{
     talk::{SLOW_COMMAND, Talk, WorkError, command_of},
     tasks::{self, Outcome, TaskLog},
     trash::Trash,
+    version::saves_late,
     visits::{Visit, Visits},
     whitelist::{self, Found},
 };
@@ -72,6 +73,8 @@ const MINUTES_FILE: &str = ".mcsm-minutes";
 const MARKER_FILE: &str = ".mcsm-saving-off";
 /// After an automatic backup that fails, the app tries again soon.
 const RETRY_MINUTES: u32 = 5;
+/// The same for a server that is closed.
+const LATE_RETRY: Duration = Duration::from_secs(5 * 60);
 /// The interface asks for the lines several times a second while it shows them.
 const UNUSED_LOG: Duration = Duration::from_secs(20);
 
@@ -152,8 +155,10 @@ struct Servers {
     exit: Exit,
     /// The computer waits for the worlds, so nothing new can begin.
     is_shutting_down: bool,
-    /// A server is on its way to the trash.
-    is_removing: bool,
+    /// The server that is on its way to the trash.
+    removing: Option<PathBuf>,
+    /// When the app tried the last automatic backup of each server that only has them closed.
+    late_tries: HashMap<PathBuf, Instant>,
     /// While the app creates a server. A true value cancels it.
     creation: Option<Arc<AtomicBool>>,
 }
@@ -352,6 +357,25 @@ pub struct ServerState {
 }
 
 impl ServerState {
+    /// The one of a server that goes to the trash, which is closed.
+    fn leaving() -> Self {
+        Self {
+            status: Status::Stopped(None),
+            port: None,
+            control: Control::None,
+            players: None,
+            usage: None,
+            delays: None,
+            visits: Vec::new(),
+            saving_is_off: false,
+            error: None,
+            work: None,
+            result: None,
+            will_start: false,
+            recovered: None,
+        }
+    }
+
     /// How many people play now, or nothing if the app does not know it.
     fn count_players(&self) -> Option<u32> {
         match self.status {
@@ -585,6 +609,22 @@ impl Manager {
     }
 
     fn check_with(&self, monitor: &mut Monitor, servers: &[Server]) -> Vec<ServerState> {
+        let removing = lock(&self.servers).removing.clone();
+        let place = servers
+            .iter()
+            .position(|server| Some(&server.path) == removing.as_ref());
+        let Some(place) = place else {
+            return self.check_all(monitor, servers);
+        };
+        // A file that the app reads in that folder can stop its way to the trash
+        let mut left = servers.to_vec();
+        left.remove(place);
+        let mut states = self.check_all(monitor, &left);
+        states.insert(place, ServerState::leaving());
+        states
+    }
+
+    fn check_all(&self, monitor: &mut Monitor, servers: &[Server]) -> Vec<ServerState> {
         let ports = {
             let mut known = lock(&self.servers);
             known.notice_ends();
@@ -738,7 +778,7 @@ impl Manager {
         let mut monitor = lock(&self.monitor);
         let states = self.check_with(&mut monitor, servers);
         // A backup or a restore also holds `monitor` when it begins
-        if lock(&self.servers).work.contains_key(&server.path) {
+        if lock(&self.servers).has_work_on(&server.path) {
             return Ok(Some(StartProblem::Busy));
         }
         let is_off = |status: &Status| matches!(status, Status::Stopped(_));
@@ -891,7 +931,7 @@ impl Manager {
                 return Ok(());
             }
             // The server writes in its world when it stops
-            if known.work.contains_key(&server.path) {
+            if known.has_work_on(&server.path) {
                 return Err(io::ErrorKind::ResourceBusy.into());
             }
             let open = known.open.get(&server.path).cloned();
@@ -1148,9 +1188,13 @@ impl Manager {
         let (servers, states) = self.look(&mut monitor, server);
         let is_off = |status: &Status| matches!(status, Status::Stopped(_));
         let is_closed = states.first().is_some_and(|state| is_off(&state.status));
-        let is_busy = lock(&self.servers).work.contains_key(&server.path);
+        let is_busy = lock(&self.servers).has_work_on(&server.path);
         if !is_closed || is_busy {
             return Err(io::ErrorKind::ResourceBusy.into());
+        }
+        // It went to the trash while this waited, and a change would bring back its folder
+        if !server.path.is_dir() {
+            return Err(io::ErrorKind::NotFound.into());
         }
         if same_world(server, &servers, &states, is_off).is_some() {
             return Err(io::Error::other("code:folderInUse"));
@@ -1224,12 +1268,13 @@ impl Manager {
     fn is_closed(&self, monitor: &mut Monitor, server: &Server) -> bool {
         let (_, states) = self.look(monitor, server);
         let status = states.first().map(|state| &state.status);
-        let is_busy = lock(&self.servers).work.contains_key(&server.path);
-        matches!(status, Some(Status::Stopped(_))) && !is_busy
+        let is_busy = lock(&self.servers).has_work_on(&server.path);
+        matches!(status, Some(Status::Stopped(_))) && !is_busy && server.path.is_dir()
     }
 
     pub fn player_lists(&self, server: &Server) -> io::Result<PlayerLists> {
-        options::player_lists(server.data.as_ref().ok_or(io::ErrorKind::Unsupported)?)
+        let data = server.data.as_ref().ok_or(io::ErrorKind::Unsupported)?;
+        options::player_lists(data, server.minecraft_version.as_deref())
     }
 
     /// The players that the server remembers, with the last one to leave first.
@@ -1383,24 +1428,37 @@ impl Manager {
                 self.repair_saving(server, &state.status);
             }
             let Some(every) = every else { continue };
+            let minutes = Minutes::of(server);
+            // While it runs, nobody can tell a good backup of it from a damaged one
+            let waits_for_the_end = saves_late(server.minecraft_version.as_deref());
+            let has_closed =
+                matches!(state.status, Status::Stopped(_)) && !is_docker_closed(&state.status);
             // Without players, the world does not change. Some servers hide them.
             let has_players = state.players.is_none_or(|players| players.online > 0);
-            if state.status != Status::Running || !has_players {
-                continue;
-            }
-            let minutes = Minutes::of(server);
-            let played = minutes.read().saturating_add(1);
-            let result = if played < every {
-                minutes.write(played).map_err(WorkError::from)
-            } else {
+            let result = if waits_for_the_end && has_closed {
+                // It usually begins when the server closes. This is for the other times, such as
+                // after a failure, or if the app was not open then.
+                if minutes.read() < every || !lock(&self.servers).can_try_late_backup(&server.path)
+                {
+                    continue;
+                }
                 self.back_up(server, true)
+            } else if state.status != Status::Running || !has_players {
+                continue;
+            } else {
+                let played = minutes.read().saturating_add(1);
+                if played < every || waits_for_the_end {
+                    minutes.write(played.min(every)).map_err(WorkError::from)
+                } else {
+                    self.back_up(server, true)
+                }
             };
             // Something else goes on, such as a backup of the user. It tries again in a minute.
             if result == Err(busy()) {
                 continue;
             }
             if let Err(error) = result {
-                let _ = minutes.write(every.saturating_sub(RETRY_MINUTES));
+                let _ = minutes.write(minutes_to_retry(server, every));
                 let mut known = lock(&self.servers);
                 if !known.is_shutting_down {
                     known.remember(&server.path, WorkKind::AutomaticBackup, Some(error));
@@ -1470,78 +1528,18 @@ impl Manager {
             Status::Stopped(_) if !world_is_locked(&data) => None,
             _ => return Err(busy()),
         };
-        let (kind, prefix) = if is_automatic {
-            (WorkKind::AutomaticBackup, AUTOMATIC)
-        } else {
-            (WorkKind::Backup, MANUAL)
+        // It went to the trash while this waited, and the backup would bring back its folder
+        if !server.path.is_dir() {
+            return Err(WorkError::from(io::Error::from(io::ErrorKind::NotFound)));
+        }
+        let work = BackupWork {
+            server: server.clone(),
+            data,
+            talk,
+            closed_docker: is_docker_closed(&status).then(|| self.docker.clone()),
+            is_automatic,
         };
-        let closed_docker = is_docker_closed(&status).then(|| self.docker.clone());
-        let folder = backups_folder(server);
-        let settings = launch::load_settings(&server.path)
-            .unwrap_or_default()
-            .backups;
-        let minutes = Minutes::of(server);
-        self.run_work(server, kind, move |shared| {
-            let progress = &mut Steps::new(BACKUP_STEPS).report_to(&shared);
-            remove_unfinished(&folder);
-            let world = properties::world_name(&data);
-            let name = backup_name(&folder, prefix);
-            let mut draft = None;
-            let mut saved = None;
-            let level = data.join(&world).join("level.dat");
-            let before = version_of(&level);
-            let result = match &talk {
-                Some(talk) => talk.while_saved(&folder.join(MARKER_FILE), || {
-                    // The user can have changed the name of the world for the next start, or the
-                    // answer can come from a copy of the server
-                    if !changes_soon(&level, before) {
-                        return Err(WorkError::CannotSave("code:otherWorld".into()));
-                    }
-                    saved = Some(Snapshot::of_regions(&data, &world)?);
-                    let copy = backup::draft(&data, &world, &folder, &name, progress);
-                    draft = Some(copy.map_err(|error| match error.kind() {
-                        // A part of the world did not stop changing
-                        io::ErrorKind::ResourceBusy => WorkError::WorldChanged,
-                        _ => error.into(),
-                    })?);
-                    Ok(())
-                }),
-                None => backup::recover(&data)
-                    .map_err(WorkError::from)
-                    .and_then(|_| {
-                        let docker = closed_docker.as_ref();
-                        let quiet =
-                            draft_of_closed(docker, &data, &world, &folder, &name, progress);
-                        draft = Some(quiet?);
-                        Ok(())
-                    }),
-            };
-            // After another error, the draft disappears: it looks like a good backup, but the server
-            // can have written its world in the middle. It can also have closed without an answer.
-            let is_good = match &result {
-                Ok(()) => true,
-                Err(WorkError::SavingIsOff(_)) => saved.is_some_and(|saved| {
-                    Snapshot::of_regions(&data, &world).is_ok_and(|now| now == saved)
-                }),
-                Err(_) => false,
-            };
-            let result = match draft.filter(|_| is_good).map(Draft::keep) {
-                Some(Err(error)) => result.and(Err(error.into())),
-                _ => result,
-            };
-            if is_automatic {
-                let every = settings.every_minutes.unwrap_or_default();
-                let retry = every.saturating_sub(RETRY_MINUTES);
-                let written = minutes.write(if result.is_ok() { 0 } else { retry });
-                // The reason of the backup matters more than the one of a small file
-                result?;
-                written?;
-                // Another program can have an old one open. The new one is good anyway.
-                let _ = backup::prune(&folder, AUTOMATIC, settings.keep as usize, &name);
-                return Ok(());
-            }
-            result
-        })
+        self.run_work(server, work.kind(), move |shared| work.run(&shared))
     }
 
     /// Replaces the world of a stopped server with the one of a backup, in another thread. It
@@ -1605,7 +1603,7 @@ impl Manager {
     }
 
     pub fn delete_backup(&self, server: &Server, file_name: &str) -> io::Result<()> {
-        if lock(&self.servers).work.contains_key(&server.path) {
+        if lock(&self.servers).has_work_on(&server.path) {
             return Err(io::ErrorKind::ResourceBusy.into());
         }
         fs::remove_file(self.find_backup(server, file_name)?)
@@ -1625,27 +1623,14 @@ impl Manager {
         action: impl FnOnce(SharedProgress) -> Result<(), WorkError> + Send + 'static,
     ) -> Result<(), WorkError> {
         let mut known = lock(&self.servers);
-        let is_busy = known.work.contains_key(&server.path)
+        let is_busy = known.has_work_on(&server.path)
             || known.jobs.contains_key(&server.path)
             || known.stopping.contains_key(&server.path)
             || known.is_saving(&server.path);
         if is_busy || known.exit != Exit::No || known.is_shutting_down {
             return Err(busy());
         }
-        // The user has not read yet what failed, and did not ask for this one
-        let is_unread = known.has_unread_failure(&server.path);
-        if kind != WorkKind::AutomaticBackup || !is_unread {
-            known.results.remove(&server.path);
-        }
-        let progress = SharedProgress::default();
-        let shared = Arc::clone(&progress);
-        let result = thread::spawn(move || action(shared));
-        let work = Work {
-            kind,
-            progress,
-            result,
-        };
-        known.work.insert(server.path.clone(), work);
+        known.begin_work(&server.path, kind, action);
         Ok(())
     }
 
@@ -1673,7 +1658,7 @@ impl Manager {
         !known.work.is_empty()
             || !known.jobs.is_empty()
             || known.creation.is_some()
-            || known.is_removing
+            || known.removing.is_some()
     }
 
     /// Whether something that the user asked for has failed after a moment, such as the one when the
@@ -1748,7 +1733,7 @@ impl Manager {
         });
         !known.children.is_empty()
             || !known.work.is_empty()
-            || known.is_removing
+            || known.removing.is_some()
             || known.is_waiting_for_a_stop()
             || !shutdown.save.is_empty()
             || !shutdown.saving.iter().all(JoinHandle::is_finished)
@@ -1844,8 +1829,78 @@ impl Servers {
 
     /// A save during a backup would change the world under the copy, and two at once would take the
     /// answer of each other. The save lasts until the caller drops the answer.
+    fn begin_work(
+        &mut self,
+        folder: &Path,
+        kind: WorkKind,
+        action: impl FnOnce(SharedProgress) -> Result<(), WorkError> + Send + 'static,
+    ) {
+        // The user has not read yet what failed, and did not ask for this one
+        if kind != WorkKind::AutomaticBackup || !self.has_unread_failure(folder) {
+            self.results.remove(folder);
+        }
+        let progress = SharedProgress::default();
+        let shared = Arc::clone(&progress);
+        let result = thread::spawn(move || action(shared));
+        let work = Work {
+            kind,
+            progress,
+            result,
+        };
+        self.work.insert(folder.to_owned(), work);
+    }
+
+    /// A server has just closed. If it is from before 1.5, its automatic backup waited for this. It
+    /// begins at once, because the server can open again in a moment, or the app can end.
+    fn back_up_at_the_end(&mut self, folder: &Path) {
+        let server = self.list.iter().find(|server| server.path == folder);
+        let server = server.filter(|server| saves_late(server.minecraft_version.as_deref()));
+        let Some((server, data)) = server.and_then(|one| Some((one.clone(), one.data.clone()?)))
+        else {
+            return;
+        };
+        // Windows does not wait so long
+        let cannot = self.is_shutting_down
+            || self.exit == Exit::Now
+            || self.has_work_on(folder)
+            || self.jobs.contains_key(folder)
+            || self.is_saving(folder);
+        let every = launch::load_settings(folder)
+            .unwrap_or_default()
+            .backups
+            .every_minutes;
+        let is_due = every.is_some_and(|every| Minutes::of(&server).read() >= every);
+        if cannot || !is_due || !self.can_try_late_backup(folder) {
+            return;
+        }
+        let work = BackupWork {
+            server,
+            data,
+            talk: None,
+            closed_docker: None,
+            is_automatic: true,
+        };
+        self.begin_work(folder, work.kind(), move |shared| work.run(&shared));
+    }
+
+    /// Whether the last try was some time ago. Nobody plays in a closed server, so the minutes say
+    /// nothing.
+    fn can_try_late_backup(&mut self, folder: &Path) -> bool {
+        let last = self.late_tries.get(folder);
+        if last.is_some_and(|last| last.elapsed() < LATE_RETRY) {
+            return false;
+        }
+        self.late_tries.insert(folder.to_owned(), Instant::now());
+        true
+    }
+
+    /// Whether a backup, a restore or the deletion of a server goes on.
+    fn has_work_on(&self, folder: &Path) -> bool {
+        self.work.contains_key(folder) || self.removing.as_deref() == Some(folder)
+    }
+
     fn begin_save(&mut self, folder: &Path) -> Option<Arc<()>> {
-        if self.work.contains_key(folder) || self.is_saving(folder) {
+        if self.has_work_on(folder) || self.is_saving(folder) {
             return None;
         }
         let turn = Arc::new(());
@@ -1882,7 +1937,8 @@ impl Servers {
                 }
             }
             console::lock(&child.log).is_closed = true;
-            self.old_logs.insert(path, child.log);
+            self.old_logs.insert(path.clone(), child.log);
+            self.back_up_at_the_end(&path);
         }
 
         self.docker_logs
@@ -1910,6 +1966,8 @@ impl Servers {
             if let Err(error) = result.unwrap_or_else(|_| Err("the app failed".into())) {
                 self.errors.insert(path, last_lines(error.lines()));
                 self.order_failed_at = Some(Instant::now());
+            } else if !job.is_start {
+                self.back_up_at_the_end(&path);
             }
         }
     }
@@ -1932,7 +1990,7 @@ impl Servers {
             || !self.jobs.is_empty()
             || !self.work.is_empty()
             || self.creation.is_some()
-            || self.is_removing
+            || self.removing.is_some()
             || self.on_time.will_start_any()
     }
 
@@ -2567,6 +2625,111 @@ fn remove_unfinished(backups: &Path) {
     }
 }
 
+/// How many minutes count after a backup that failed, so that the app tries it again soon. A server
+/// that is closed does not count more.
+fn minutes_to_retry(server: &Server, every: u32) -> u32 {
+    if saves_late(server.minecraft_version.as_deref()) {
+        every
+    } else {
+        every.saturating_sub(RETRY_MINUTES)
+    }
+}
+
+/// A backup that is about to begin.
+struct BackupWork {
+    server: Server,
+    data: PathBuf,
+    /// Nothing if the server is closed.
+    talk: Option<Talk>,
+    /// A container can open again with it.
+    closed_docker: Option<Docker>,
+    is_automatic: bool,
+}
+
+impl BackupWork {
+    fn kind(&self) -> WorkKind {
+        if self.is_automatic {
+            WorkKind::AutomaticBackup
+        } else {
+            WorkKind::Backup
+        }
+    }
+
+    fn run(self, shared: &SharedProgress) -> Result<(), WorkError> {
+        let Self {
+            server,
+            data,
+            talk,
+            closed_docker,
+            is_automatic,
+        } = self;
+        let prefix = if is_automatic { AUTOMATIC } else { MANUAL };
+        let folder = backups_folder(&server);
+        let settings = launch::load_settings(&server.path)
+            .unwrap_or_default()
+            .backups;
+        let minutes = Minutes::of(&server);
+        let progress = &mut Steps::new(BACKUP_STEPS).report_to(shared);
+        remove_unfinished(&folder);
+        let world = properties::world_name(&data);
+        let name = backup_name(&folder, prefix);
+        let mut draft = None;
+        let mut saved = None;
+        let level = data.join(&world).join("level.dat");
+        let before = version_of(&level);
+        let result = match &talk {
+            Some(talk) => talk.while_saved(&folder.join(MARKER_FILE), || {
+                // The user can have changed the name of the world for the next start, or the
+                // answer can come from a copy of the server
+                if !changes_soon(&level, before) {
+                    return Err(WorkError::CannotSave("code:otherWorld".into()));
+                }
+                saved = Some(Snapshot::of_regions(&data, &world)?);
+                let copy = backup::draft(&data, &world, &folder, &name, progress);
+                draft = Some(copy.map_err(|error| match error.kind() {
+                    // A part of the world did not stop changing
+                    io::ErrorKind::ResourceBusy => WorkError::WorldChanged,
+                    _ => error.into(),
+                })?);
+                Ok(())
+            }),
+            None => backup::recover(&data)
+                .map_err(WorkError::from)
+                .and_then(|_| {
+                    let docker = closed_docker.as_ref();
+                    let quiet = draft_of_closed(docker, &data, &world, &folder, &name, progress);
+                    draft = Some(quiet?);
+                    Ok(())
+                }),
+        };
+        // After another error, the draft disappears: it looks like a good backup, but the server
+        // can have written its world in the middle. It can also have closed without an answer.
+        let is_good = match &result {
+            Ok(()) => true,
+            Err(WorkError::SavingIsOff(_)) => saved.is_some_and(|saved| {
+                Snapshot::of_regions(&data, &world).is_ok_and(|now| now == saved)
+            }),
+            Err(_) => false,
+        };
+        let result = match draft.filter(|_| is_good).map(Draft::keep) {
+            Some(Err(error)) => result.and(Err(error.into())),
+            _ => result,
+        };
+        if is_automatic {
+            let every = settings.every_minutes.unwrap_or_default();
+            let retry = minutes_to_retry(&server, every);
+            let written = minutes.write(if result.is_ok() { 0 } else { retry });
+            // The reason of the backup matters more than the one of a small file
+            result?;
+            // Another program can have an old one open. The new one is good anyway.
+            let _ = backup::prune(&folder, AUTOMATIC, settings.keep as usize, &name);
+            written?;
+            return Ok(());
+        }
+        result
+    }
+}
+
 /// The minutes with players since the last automatic backup. They stay in a file, because a
 /// session can be shorter than the time between two backups.
 struct Minutes(PathBuf);
@@ -2582,6 +2745,11 @@ impl Minutes {
     }
 
     fn write(&self, minutes: u32) -> io::Result<()> {
+        // A server in the trash would come back as a folder with only this file
+        let server = self.0.parent().and_then(Path::parent);
+        if !server.is_some_and(Path::is_dir) {
+            return Err(io::ErrorKind::NotFound.into());
+        }
         files::replace(&self.0, minutes.to_string())
     }
 }
@@ -4132,6 +4300,81 @@ mod tests {
     }
 
     #[test]
+    fn the_automatic_backup_of_a_very_old_server_waits_until_it_closes() {
+        let world = World::new();
+        let server = Server {
+            minecraft_version: Some("1.4.7".into()),
+            ..world.servers[0].clone()
+        };
+        write_world(&server, "world");
+        let settings = LaunchChanges {
+            backups: Some(BackupSettings {
+                every_minutes: Some(30),
+                keep: 2,
+            }),
+            ..Default::default()
+        };
+        launch::save_settings(&server.path, &settings).unwrap();
+        let manager = Manager::default();
+        let minutes = Minutes::of(&server);
+        minutes.write(29).unwrap();
+        let status = || {
+            let state = manager.check(std::slice::from_ref(&server)).remove(0);
+            (state.status, state.result)
+        };
+        status();
+        manager.back_up_on_time();
+        assert!(!manager.has_work(), "it is not its time yet");
+
+        world.spawn(&manager, world.port);
+        let answers = Answers::of_1_4(&world.listener);
+        until(|| status().0 == Status::Running);
+        for _ in 0..3 {
+            manager.back_up_on_time();
+        }
+        assert_eq!((minutes.read(), manager.has_work()), (30, false));
+        assert_eq!(status().1, None, "nothing has failed");
+        drop(answers);
+        // The user closes the app, which waits for the server and for its backup
+        manager.close_children();
+        until(|| manager.closing() == Closing::Done);
+        assert_eq!(manager.backups(&server).unwrap().len(), 1);
+        assert_eq!(minutes.read(), 0);
+
+        // The app was not open when the server closed
+        minutes.write(30).unwrap();
+        let manager = Manager::default();
+        let end = |manager: &Manager| {
+            until(|| {
+                manager.needs_app();
+                !manager.has_work()
+            });
+        };
+        manager.check(std::slice::from_ref(&server));
+        manager.back_up_on_time();
+        end(&manager);
+        assert_eq!(manager.backups(&server).unwrap().len(), 2);
+        manager.back_up_on_time();
+        assert!(!manager.has_work(), "nobody has played since then");
+
+        // After a failure, it does not try again at once, nor forgets it
+        minutes.write(30).unwrap();
+        fs::remove_file(server.path.join("world/level.dat")).unwrap();
+        let manager = Manager::default();
+        manager.check(std::slice::from_ref(&server));
+        manager.back_up_on_time();
+        end(&manager);
+        assert!(
+            manager.check(std::slice::from_ref(&server))[0]
+                .result
+                .is_some()
+        );
+        assert_eq!(minutes.read(), 30);
+        manager.back_up_on_time();
+        assert!(!manager.has_work());
+    }
+
+    #[test]
     fn a_shutdown_waits_for_a_container_that_stops() {
         let (_root, servers, docker, manager) = docker_world();
         let hold = docker.0.path().join("hold.txt");
@@ -4381,20 +4624,26 @@ mod tests {
         let world = World::new();
         let server = &world.servers[0];
         write_world(server, "backup");
+        // A busy computer needs time to let the other program write while the app copies this
+        fs::write(server.path.join("world/large.dat"), vec![7; 32 << 20]).unwrap();
         let manager = Manager::default();
         manager.back_up(server, false).unwrap();
         until(|| world.first(&manager).result.is_some());
         let backups = manager.backups(server).unwrap();
         write_world(server, "current");
         let is_done = std::sync::atomic::AtomicBool::new(false);
+        let (began, has_begun) = std::sync::mpsc::channel();
         thread::scope(|scope| {
-            scope.spawn(|| {
+            let is_done = &is_done;
+            scope.spawn(move || {
                 let mut size = 0;
                 while !is_done.load(std::sync::atomic::Ordering::SeqCst) {
                     size += 1;
                     let _ = fs::write(server.path.join("world/session.lock"), vec![0; size]);
+                    let _ = began.send(());
                 }
             });
+            has_begun.recv().unwrap();
             manager.restore(server, &backups[0].file_name).unwrap();
             until(|| world.first(&manager).result.is_some());
             is_done.store(true, std::sync::atomic::Ordering::SeqCst);

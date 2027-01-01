@@ -378,6 +378,7 @@
     "copies": "copias",
     "needed": "{n} copia: unos {size}. | {n} copias: unos {size}.",
     "automaticText": "Solo cuenta el tiempo con gente jugando y la app abierta. Las automáticas más antiguas se borran.",
+    "automaticAtTheEnd": "Con esta versión de Minecraft, la copia se hace cuando el server se apaga.",
     "empty": "Todavía no hay copias de este server.",
     "total": "{n} copia, {size} | {n} copias, {size} en total",
     "restore": "Restaurar",

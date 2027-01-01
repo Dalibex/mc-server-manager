@@ -87,7 +87,10 @@ fn save_preferences(app: AppHandle, preferences: Preferences) -> Result<(), Stri
 
 #[tauri::command(async)]
 fn save_panel(app: AppHandle, panel: PanelOrder) -> Result<(), String> {
-    change_settings(&app, |settings| settings.panel = panel)
+    change_settings(&app, |settings| {
+        let other = std::mem::take(&mut settings.panel.other);
+        settings.panel = PanelOrder { other, ..panel };
+    })
 }
 
 /// The servers that the core has found. The interface can only name one of them, so that an error

@@ -378,6 +378,7 @@
     "copies": "backups",
     "needed": "{n} backup: about {size}. | {n} backups: about {size}.",
     "automaticText": "It only counts the time with people playing and the app open. The oldest automatic ones are deleted.",
+    "automaticAtTheEnd": "With this version of Minecraft, the backup begins when the server stops.",
     "empty": "This server has no backups yet.",
     "total": "{n} backup, {size} | {n} backups, {size} in total",
     "restore": "Restore",
