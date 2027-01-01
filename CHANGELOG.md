@@ -34,7 +34,8 @@ This file lists the changes that a user of the app can notice. It follows [Keep 
 - Shorter texts. The app explains errors, dangers and what leaves your computer, and little more. The question before a restore no longer says how much space the saved world takes.
 - The options of `server.properties` are together in one card, with the search on top.
 - The app has its own title bar, with its icon and its name, and the page has a round corner.
-- The main color of the app is amethyst. You can choose emerald, diamond, cherry or copper in the settings of the app. Green only means that something goes well. If you have Minecraft installed, the title bar shows the stone of your color.
+- The installer for Windows has the look of the app, and is also in Spanish. With the same version already installed, it offers to reinstall or repair it.
+- The main color of the app is amethyst. You can choose another one of ten materials in the settings of the app: emerald, diamond, lapis lazuli, redstone, gold, copper, iron, netherite or cherry. The icon has the colors of all of them. Green only means that something goes well. If you have Minecraft installed, the title bar shows the stone of your color.
 - The question before a stop or a restart says so when the app does not know whether somebody is inside.
 
 ### Fixed
