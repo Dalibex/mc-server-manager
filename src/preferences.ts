@@ -8,7 +8,7 @@ import {
   type Preferences,
   type TrayTexts,
 } from "./api";
-import { pickLocale } from "./i18n";
+import { isLanguage, pickLanguage } from "./languages";
 
 const DEFAULTS: Preferences = {
   showSkins: false,
@@ -33,7 +33,7 @@ function lastLook(): Partial<Preferences> {
   const [theme, language, accent, ...off] = text.split(" ");
   return {
     ...((theme === "dark" || theme === "light") && { theme }),
-    ...((language === "en" || language === "es") && { language }),
+    ...(isLanguage(language) && { language }),
     ...(isAccent(accent) && { accent }),
     ...(off.includes("still") && { animations: false }),
     ...(off.includes("flat") && { effects: false }),
@@ -52,7 +52,8 @@ export function setPreferences(settings: Preferences) {
     showSkins,
     theme,
     accent,
-    language,
+    // Another version of the app can have more
+    language: isLanguage(language) ? language : "system",
     stayInTray,
     findUpdates,
     animations,
@@ -91,7 +92,7 @@ export function useLook() {
   });
   watchEffect(() => {
     const { language } = current.value;
-    locale.value = language === "system" ? pickLocale(navigator.language) : language;
+    locale.value = language === "system" ? pickLanguage(navigator.language) : language;
     document.documentElement.lang = locale.value;
   });
   watchEffect(() => {

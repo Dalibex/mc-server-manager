@@ -5,7 +5,6 @@ import { emptyForm, planOf, versionOf, type NewServerForm } from "./newServerFor
 const versions: GameVersions = {
   releases: ["26.4.1", "26.4", "1.21.11", "1.12.2"],
   snapshots: ["26.5-snapshot-1"],
-  protected: ["1.12.2"],
 };
 const proposal: Proposal = { memoryMb: 4096, totalMb: 32000, port: 25566 };
 const form = (changes: Partial<NewServerForm> = {}) => ({ ...emptyForm(), ...changes });

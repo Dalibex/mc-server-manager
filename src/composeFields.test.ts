@@ -2,8 +2,7 @@ import { expect, test } from "vitest";
 import type { ComposeOption, ComposeOptions, GameOptions } from "./api";
 import { changeable, composeFields } from "./composeFields";
 import { isValid } from "./gameFields";
-import en from "./locales/en.json";
-import es from "./locales/es.json";
+import { LANGUAGES } from "./languages";
 
 const NAMES = {
   basic: [
@@ -109,10 +108,10 @@ test("notices an amount of memory that the core would refuse", () => {
   for (const text of ["", "100 MB", "50%", "lots"]) expect(isValid(memory, text), text).toBe(false);
 });
 
-test("explains every option in both languages", () => {
+test("explains every option in every language", () => {
   const all = file({});
   const fields = [...composeFields(all, {}, "basic"), ...composeFields(all, {}, "advanced")];
-  for (const { game } of [en, es]) {
+  for (const { texts: { game } } of Object.values(LANGUAGES)) {
     const texts: Record<string, unknown> = game.options;
     const names = fields.map((field) => field.texts ?? "");
     expect(names.filter((name) => !texts[name] || !texts[`${name}-text`])).toEqual([]);

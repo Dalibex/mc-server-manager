@@ -35,10 +35,18 @@ pnpm tauri dev
 
 GitHub runs the same checks on Windows and Linux. The maintainer tries each visible change in the app before the merge.
 
+## Add a language
+
+1. Copy `src/locales/en.json` with the code of the language as its name, such as `fr.json`, and translate its texts. Keep the values between braces, such as `{name}`.
+2. Add its line to `src/languages.ts`.
+3. For the Windows installer, copy `src-tauri/installer/English.nsh` with [the name that NSIS uses](https://github.com/tauri-apps/tauri/tree/dev/crates/tauri-bundler/src/bundle/windows/nsis/languages), such as `French.nsh`, and translate it. Add it to `languages` and `customLanguageFiles` in `src-tauri/tauri.conf.json`.
+
+`pnpm test` says which texts are missing.
+
 ## What to keep in mind
 
 - The logic goes in `crates/core`, with tests. `src-tauri` only connects it with the interface.
-- Every text of the interface is in `src/locales/en.json` and `src/locales/es.json`.
+- Every text of the interface is in every file of `src/locales`.
 - If a user can notice the change, add a line to `CHANGELOG.md`.
 - Never test with your only copy of a world.
 

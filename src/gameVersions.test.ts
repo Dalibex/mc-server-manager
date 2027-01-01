@@ -4,7 +4,7 @@ import { isAskingVersions, loadVersions, versions, versionsFailure } from "./gam
 
 vi.mock("@tauri-apps/api/core", () => ({ invoke: vi.fn() }));
 const ask = vi.spyOn(api, "gameVersions");
-const found = { releases: ["26.4.1"], snapshots: [], protected: [] };
+const found = { releases: ["26.4.1"], snapshots: [] };
 
 test("the failure stays while the app asks again, so that its button does too", async () => {
   ask.mockRejectedValueOnce({ code: "noAnswer", detail: "" });

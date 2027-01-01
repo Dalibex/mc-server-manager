@@ -87,14 +87,16 @@ pub enum Accent {
     Copper,
 }
 
-/// Only the interface uses it.
-#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub enum Language {
-    #[default]
-    System,
-    En,
-    Es,
+/// The code of a language, or `system`. Only the interface knows which ones there are, so a new one
+/// changes nothing here.
+#[derive(Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(transparent)]
+pub struct Language(String);
+
+impl Default for Language {
+    fn default() -> Self {
+        Self("system".into())
+    }
 }
 
 impl Default for Preferences {
@@ -176,7 +178,7 @@ mod tests {
                 show_skins: false,
                 theme: Theme::Light,
                 accent: Accent::Copper,
-                language: Language::En,
+                language: Language("en".into()),
                 stay_in_tray: false,
                 find_updates: false,
                 animations: false,

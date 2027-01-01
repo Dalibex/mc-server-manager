@@ -1,10 +1,5 @@
 import { createI18n } from "vue-i18n";
-import en from "./locales/en.json";
-import es from "./locales/es.json";
-
-export function pickLocale(language: string): "es" | "en" {
-  return language.toLowerCase().startsWith("es") ? "es" : "en";
-}
+import { LANGUAGES, pickLanguage, type Language } from "./languages";
 
 const dates = {
   long: { dateStyle: "medium", timeStyle: "short" },
@@ -17,11 +12,17 @@ const dates = {
 } as const;
 const numbers = { percent: { style: "percent", maximumFractionDigits: 1 } } as const;
 
+/** The same for every language. */
+function forEach<Value>(valueOf: (language: Language) => Value) {
+  const codes = Object.keys(LANGUAGES) as Language[];
+  return Object.fromEntries(codes.map((code) => [code, valueOf(code)])) as Record<Language, Value>;
+}
+
 export const i18n = createI18n({
   legacy: false,
-  locale: pickLocale(navigator.language),
+  locale: pickLanguage(navigator.language),
   fallbackLocale: "en",
-  messages: { en, es },
-  datetimeFormats: { en: dates, es: dates },
-  numberFormats: { en: numbers, es: numbers },
+  messages: forEach((language) => LANGUAGES[language].texts),
+  datetimeFormats: forEach(() => dates),
+  numberFormats: forEach(() => numbers),
 });

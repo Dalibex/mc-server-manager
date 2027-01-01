@@ -1,8 +1,7 @@
 import { expect, test } from "vitest";
 import type { CrashCause, ModProblem } from "./api";
 import { crashTextsOf } from "./crash";
-import en from "./locales/en.json";
-import es from "./locales/es.json";
+import { LANGUAGES } from "./languages";
 
 const create = { name: "Create", file: "create.jar" };
 const foo = { name: "Foo", file: null };
@@ -52,8 +51,8 @@ const causes: CrashCause[] = [
   { kind: "unknown", description: null },
 ];
 
-test("every cause has its texts in both languages, with all their values", () => {
-  for (const { crash } of [en, es]) {
+test("every cause has its texts in every language, with all their values", () => {
+  for (const { texts: { crash } } of Object.values(LANGUAGES)) {
     const { title, text, step } = crash;
     const groups: Record<string, Record<string, string>> = { title, text, step };
     for (const cause of causes) {
@@ -123,7 +122,7 @@ test("does not say to start a server that the app has already started", () => {
   expect([described.text, described.step]).toEqual(["described", "ifAgain"]);
   const memory: CrashCause = { kind: "outOfMemory" };
   expect(crashTextsOf(memory, true)).toEqual(crashTextsOf(memory));
-  for (const { crash } of [en, es]) expect(crash.step).toHaveProperty("ifAgain");
+  for (const { texts: { crash } } of Object.values(LANGUAGES)) expect(crash.step).toHaveProperty("ifAgain");
 });
 
 test("only talks about 64 bits when Java can be the reason", () => {
@@ -132,7 +131,7 @@ test("only talks about 64 bits when Java can be the reason", () => {
 });
 
 test("the texts have every kind of problem between two mods", () => {
-  for (const { crash } of [en, es]) {
+  for (const { texts: { crash } } of Object.values(LANGUAGES)) {
     expect(Object.keys(crash.problem).sort()).toEqual([
       "conflict",
       "missing",

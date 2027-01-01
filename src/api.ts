@@ -1,5 +1,6 @@
 import { Channel, invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
+import type { Language } from "./languages";
 
 export interface Server {
   name: string;
@@ -192,7 +193,7 @@ export interface Preferences {
   showSkins: boolean;
   theme: "system" | "dark" | "light";
   accent: Accent;
-  language: "system" | "en" | "es";
+  language: "system" | Language;
   /** The app goes on in the hidden icons after the window closes. */
   stayInTray: boolean;
   /** The app asks GitHub for its new versions. */
@@ -255,8 +256,6 @@ export interface GameVersions {
   releases: readonly string[];
   /** The test versions. */
   snapshots: readonly string[];
-  /** The ones with the Log4Shell hole, which the app closes when it starts the server. */
-  protected: readonly string[];
 }
 
 export type NameProblem =

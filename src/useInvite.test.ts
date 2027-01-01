@@ -3,6 +3,7 @@ import { effectScope, nextTick, shallowRef } from "vue";
 import * as api from "./api";
 import en from "./locales/en.json";
 import es from "./locales/es.json";
+import { LANGUAGES } from "./languages";
 import { addPortText, DANGER_TEXTS, OUTSIDE_TEXTS, REACH_TEXTS, useInvite } from "./useInvite";
 
 vi.mock("@tauri-apps/api/core", () => ({ invoke: vi.fn() }));
@@ -107,7 +108,7 @@ test("does not send the user to something that is not on the page", async () => 
     const { step, shown, check } = await open("running");
     await check();
     expect(step.value).toBe(expected);
-    for (const texts of [en, es]) {
+    for (const { texts } of Object.values(LANGUAGES)) {
       const text = String(textOf(texts, OUTSIDE_TEXTS[step.value]));
       if (!shown.value.includes("hamachi")) expect(text).not.toContain("Hamachi");
       if (!shown.value.includes("router")) expect(text).not.toContain("router");
@@ -323,8 +324,8 @@ test("the step of the router keeps what the app knows", () => {
 const textOf = (texts: object, key: string) =>
   key.split(".").reduce<unknown>((part, name) => Object(part)[name], texts);
 
-test("every state has its own text in both languages", () => {
-  for (const texts of [en, es]) {
+test("every state has its own text in every language", () => {
+  for (const { texts } of Object.values(LANGUAGES)) {
     for (const keys of [OUTSIDE_TEXTS, DANGER_TEXTS, REACH_TEXTS]) {
       const all = Object.values(keys).map((key) => textOf(texts, key));
       expect(all.every((text) => typeof text === "string" && text)).toBe(true);
