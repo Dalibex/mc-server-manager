@@ -58,6 +58,14 @@ The app is in English and Spanish, with a dark theme and a light one, and ten ma
 
 ## Screenshots
 
+![All the servers on the home page, with the people who play on each one.](docs/images/home.png)
+
+<details>
+<summary>Summary</summary>
+
+![One sentence says that a server is doing well. Below it are the players and the use of the computer.](docs/images/summary.png)
+
+</details>
 <details>
 <summary>Console</summary>
 
