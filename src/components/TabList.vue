@@ -16,6 +16,7 @@ function move(step: number) {
   selected.value = names[index];
   buttons.value?.[index]?.focus();
 }
+defineExpose({ focus: () => buttons.value?.[names.indexOf(selected.value)]?.focus() });
 </script>
 
 <template>

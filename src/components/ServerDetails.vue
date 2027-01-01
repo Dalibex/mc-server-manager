@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, onScopeDispose, shallowRef, useId, useTemplateRef } from "vue";
+import { computed, nextTick, onScopeDispose, shallowRef, useId, useTemplateRef } from "vue";
 import { useI18n } from "vue-i18n";
 import { looksClosed, type Server, type ServerState } from "../api";
 import { useErrorText } from "../errors";
@@ -18,6 +18,7 @@ import ServerBackups from "./ServerBackups.vue";
 import ServerBanner from "./ServerBanner.vue";
 import ServerConsole from "./ServerConsole.vue";
 import ServerControls from "./ServerControls.vue";
+import ServerCrash from "./ServerCrash.vue";
 import ServerFolder from "./ServerFolder.vue";
 import ServerIcon from "./ServerIcon.vue";
 import ServerPlayers from "./ServerPlayers.vue";
@@ -108,11 +109,20 @@ function forgetFailure() {
 const port = computed(() => state?.port ?? server.port);
 const isOff = computed(() => state?.state === "stopped");
 const reason = computed(() => (state && "reason" in state ? state.reason : null));
-const lastLines = computed(() =>
-  reason.value?.code === "closed" ? reason.value.detail : errorText(state?.error ?? ""),
-);
+/** The last lines of a server that closed by itself. */
+const crashLines = computed(() => (reason.value?.code === "closed" ? reason.value.detail : null));
+const isCrashOutOfSight = computed(() => crashLines.value !== null && tab.value !== "summary");
+const dockerLines = computed(() => errorText(state?.error ?? ""));
 const reasonOf = useReasonText();
 const reasonText = computed(() => reasonOf(state));
+
+const tabList = useTemplateRef("tabList");
+/** The button that goes to another tab disappears with its own one, so the focus goes there too. */
+async function goTo(name: (typeof TABS)[number]) {
+  tab.value = name;
+  await nextTick();
+  tabList.value?.focus();
+}
 </script>
 
 <template>
@@ -164,7 +174,8 @@ const reasonText = computed(() => reasonOf(state));
                   <ServerStatus role="status" class="font-medium text-text" :status="state" />
                   <template v-if="port"> · {{ t("port", { port }) }}</template>
                 </p>
-                <p v-if="times?.closed" class="text-sm text-muted">
+                <!-- `ServerCrash` says it too, also when the server wrote no log -->
+                <p v-if="times?.closed && crashLines === null" class="text-sm text-muted">
                   {{ t("times.closed", { date: d(times.closed, "long") }) }}
                 </p>
               </div>
@@ -202,13 +213,26 @@ const reasonText = computed(() => reasonOf(state));
           {{ t("work.dismiss") }}
         </button>
       </div>
+      <!-- A screen reader only notices a change inside a status that was already there. In the
+           summary, `ServerCrash` is on the screen. -->
+      <div :class="isCrashOutOfSight ? 'flex flex-wrap items-center gap-3 text-warn' : 'sr-only'">
+        <p role="status" class="min-w-0">{{ crashLines === null ? "" : t("crash.closed") }}</p>
+        <button
+          v-if="isCrashOutOfSight"
+          type="button"
+          class="btn text-sm text-text"
+          @click="goTo('summary')"
+        >
+          {{ t("crash.why") }}
+        </button>
+      </div>
       <p v-if="state?.error" role="alert" class="text-warn">{{ t("dockerError") }}</p>
       <p v-if="reasonText" class="break-words text-muted select-text">{{ reasonText }}</p>
       <pre
-        v-if="lastLines"
+        v-if="dockerLines"
         class="always-dark max-h-60 overflow-auto rounded-xl bg-panel p-4 text-xs whitespace-pre-wrap break-words select-text"
         tabindex="0"
-        >{{ lastLines }}</pre
+        >{{ dockerLines }}</pre
       >
     </header>
     <IconDialog
@@ -225,7 +249,14 @@ const reasonText = computed(() => reasonOf(state));
       @close="isChoosingBanner = false"
     />
     <ServerWork v-if="state" :key="`work-${server.path}`" :state="state" @dismiss="emit('dismiss')" />
-    <TabList :id="id" v-model="tab" :names="TABS" :texts="tabTexts" :label="t('tabs.label')" />
+    <TabList
+      :id="id"
+      ref="tabList"
+      v-model="tab"
+      :names="TABS"
+      :texts="tabTexts"
+      :label="t('tabs.label')"
+    />
     <div
       :id="`${id}-panel`"
       :key="tab"
@@ -279,6 +310,14 @@ const reasonText = computed(() => reasonOf(state));
         <p v-if="server.problem" class="rounded-xl border border-warn p-4 text-warn">
           {{ t("problem") }}: {{ server.problem }}
         </p>
+        <ServerCrash
+          v-if="crashLines !== null"
+          :key="`crash-${server.path}`"
+          :server="server"
+          :lines="crashLines"
+          :busy="busy"
+          @go="goTo"
+        />
         <ServerUsage
           :key="`usage-${server.path}`"
           v-model:range="range"

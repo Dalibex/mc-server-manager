@@ -8,7 +8,8 @@ export function useReasonText() {
   const errorText = useErrorText();
   return (state: ServerState | undefined) => {
     const reason = state && "reason" in state ? state.reason : null;
-    if (!reason) return null;
+    // `ServerCrash` explains a server that closed by itself
+    if (!reason || reason.code === "closed") return null;
     return reason.code === "other" ? errorText(reason.detail) : t(`reason.${reason.code}`);
   };
 }

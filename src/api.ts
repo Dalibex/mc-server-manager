@@ -327,6 +327,62 @@ export interface WorldTimes {
 export const worldTimes = (server: Server) =>
   invoke<WorldTimes | null>("world_times", { server: server.path });
 
+export interface ModProblem {
+  name: string;
+  /** What that mod needs, or cannot work with. */
+  other: string;
+  /** `platform` is for the version of the game or of its loader. */
+  kind: "missing" | "wrongVersion" | "platform" | "conflict";
+}
+
+/** The file is null if it is not in `mods`. */
+export interface FailedMod {
+  name: string;
+  file: string | null;
+}
+
+export type CrashCause =
+  | {
+      kind:
+        | "outOfMemory"
+        | "portInUse"
+        | "wrongAddress"
+        | "portDenied"
+        | "damagedWorld"
+        | "worldInUse";
+    }
+  /** A Java of 32 bits says the same when the computer has enough memory. */
+  | { kind: "noFreeMemory"; mayNeed64Bits: boolean }
+  /** Without `isSure` it is a guess. A `clientMod` used a part of the game that a server does not
+   * have, and the app may not know which mod it is. */
+  | { kind: "mods" | "clientMod"; mods: FailedMod[]; isSure: boolean }
+  | { kind: "duplicateMod"; name: string; files: string[] }
+  | { kind: "incompatibleMods"; problems: ModProblem[] }
+  | { kind: "oldJava" | "newJava"; needed: number | null }
+  | { kind: "slowTick"; seconds: number | null }
+  /** The description is the one of the server. */
+  | { kind: "unknown"; description: string | null };
+
+export interface CrashReport {
+  cause: CrashCause;
+  /** In seconds since 1970. */
+  closed: number;
+  /** How many seconds it was open. */
+  ran: number;
+  /** When the game last wrote the world, in seconds since 1970. */
+  saved: number | null;
+  mayHaveLostChanges: boolean;
+  /** For somebody who can help, without what is private. */
+  text: string;
+}
+
+/** Why a server closed by itself. It is null if it did not, or if it is open again. */
+export const crashReport = (server: Server) =>
+  invoke<CrashReport | null>("crash_report", { server: server.path });
+
+/** Opens the folder `mods` of the server in the file manager of the system. */
+export const openMods = (server: Server) => invoke<void>("open_mods", { server: server.path });
+
 /** Opens the folder of the server in the file manager of the system. */
 export const openFolder = (server: Server) =>
   invoke<void>("open_folder", { server: server.path });
