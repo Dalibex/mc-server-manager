@@ -13,3 +13,15 @@ export function parseMemory(text: string): number | null {
 
 /** Writes an amount as the user would type it, without rounding. */
 export const memoryText = (mb: number) => (mb % 1024 ? `${mb} MB` : `${mb / 1024} GB`);
+
+/** Java does not open the game with less. */
+export const LEAST_MEMORY = 512;
+const MOST_MEMORY = 1024 * 1024;
+
+/** Writes an amount as the image for Docker takes it, such as `4G` or `1536M`. It gives nothing for a
+ * text that the core would refuse. */
+export function dockerMemory(text: string): string | null {
+  const mb = parseMemory(text);
+  if (mb === null || mb < LEAST_MEMORY || mb > MOST_MEMORY) return null;
+  return mb % 1024 ? `${mb}M` : `${mb / 1024}G`;
+}

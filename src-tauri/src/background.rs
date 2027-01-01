@@ -683,8 +683,7 @@ pub fn show_window(app: AppHandle) {
         };
         servers.stay_open(|| background.is_active.store(false, Ordering::SeqCst));
         let window = WebviewWindowBuilder::from_config(&app, config).and_then(|w| w.build());
-        if let Ok(window) = window {
-            crate::show_version(&window);
+        if window.is_ok() {
             // The new window has the color of the dark theme
             if let Ok(settings) = crate::load_settings(app.clone()) {
                 crate::apply_theme(&app, settings.preferences.theme);

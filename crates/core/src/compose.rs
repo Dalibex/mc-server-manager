@@ -28,18 +28,13 @@ const LARGEST_IN_MEMORY: usize = 16 << 20;
 /// Finds the service that uses the `itzg/minecraft-server` image.
 /// `Ok(None)` means that the file is valid but has no Minecraft server.
 pub fn minecraft_service(text: &str) -> Result<Option<MinecraftService>, String> {
-    check_size(text)?;
-    let documents = YamlLoader::load_from_str(text).map_err(|error| error.to_string())?;
+    let documents = load(text)?;
     let Some(services) = documents.first().and_then(|doc| doc["services"].as_hash()) else {
         return Ok(None);
     };
     Ok(services
         .iter()
-        .find(|(_, service)| {
-            service["image"]
-                .as_str()
-                .is_some_and(|image| image.contains("itzg/minecraft-server"))
-        })
+        .find(|(_, service)| is_server(service))
         .map(|(name, service)| MinecraftService {
             service: name.as_str().map(str::to_owned),
             container: service["container_name"].as_str().map(str::to_owned),
@@ -48,6 +43,26 @@ pub fn minecraft_service(text: &str) -> Result<Option<MinecraftService>, String>
             port: host_port(service),
             data: data_folder(service),
         }))
+}
+
+/// The documents of a file, if they are not too large.
+pub fn load(text: &str) -> Result<Vec<Yaml>, String> {
+    check_size(text)?;
+    YamlLoader::load_from_str(text).map_err(|error| error.to_string())
+}
+
+pub fn is_server(service: &Yaml) -> bool {
+    service["image"].as_str().is_some_and(is_server_image)
+}
+
+pub fn is_server_image(image: &str) -> bool {
+    image.contains("itzg/minecraft-server")
+}
+
+/// Windows would connect to the computer that the path names.
+pub fn is_remote(path: &str) -> bool {
+    let mut start = path.chars().take(2);
+    path.len() > 1 && start.all(|letter| matches!(letter, '/' | '\\'))
 }
 
 /// The loader calls itself for each level, and copies the value of each alias. Without this check, a
@@ -135,11 +150,6 @@ fn scalar(value: &Yaml) -> Option<String> {
 /// Reads the folder of this computer that the container sees as `/data`. A volume of Docker has
 /// a name and not a path, and then the app cannot reach the world.
 fn data_folder(service: &Yaml) -> Option<String> {
-    // Windows would connect to the computer that the path names
-    let is_remote = |text: &str| {
-        let mut start = text.chars().take(2);
-        text.len() > 1 && start.all(|letter| matches!(letter, '/' | '\\'))
-    };
     let is_path = |text: &str| {
         let is_local = text.starts_with(['.', '/']) || text.get(1..2) == Some(":");
         is_local && !is_remote(text) && !text.contains('$')

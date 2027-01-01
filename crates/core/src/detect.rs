@@ -9,11 +9,12 @@ use crate::{compose, files, properties, version::numbers};
 
 pub const FORGE: &str = "libraries/net/minecraftforge/forge";
 pub const NEOFORGE: &str = "libraries/net/neoforged/neoforge";
+/// In the order in which Compose looks for them.
 const COMPOSE_FILES: [&str; 4] = [
     "compose.yaml",
     "compose.yml",
-    "docker-compose.yaml",
     "docker-compose.yml",
+    "docker-compose.yaml",
 ];
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -65,12 +66,16 @@ pub fn scan(root: &Path) -> io::Result<Vec<Server>> {
     Ok(servers)
 }
 
-fn detect(path: &Path) -> Option<Server> {
-    let compose_file = COMPOSE_FILES
+/// The file that Compose uses in the folder of a server.
+pub fn compose_file(server: &Path) -> Option<PathBuf> {
+    COMPOSE_FILES
         .iter()
-        .map(|name| path.join(name))
-        .find(|file| file.is_file());
-    match compose_file {
+        .map(|name| server.join(name))
+        .find(|file| file.is_file())
+}
+
+fn detect(path: &Path) -> Option<Server> {
+    match compose_file(path) {
         Some(file) => detect_docker(path, &file),
         None => detect_native(path),
     }
@@ -230,6 +235,23 @@ mod tests {
         assert_eq!(servers[1].port, Some(25570));
         assert_eq!(servers[0].port, None);
         assert_eq!(servers[0].service.as_deref(), Some("mc"));
+    }
+
+    #[test]
+    fn reads_the_file_that_compose_uses() {
+        let root = tempfile::tempdir().unwrap();
+        for (file, version) in [
+            ("docker-compose.yaml", "1"),
+            ("docker-compose.yml", "2"),
+            ("compose.yml", "3"),
+            ("compose.yaml", "4"),
+        ] {
+            let image = "services: { mc: { image: itzg/minecraft-server, environment: ";
+            let text = format!("{image}[VERSION={version}] }} }}");
+            write(root.path(), &format!("mc/{file}"), &text);
+            let servers = scan(root.path()).unwrap();
+            assert_eq!(servers[0].minecraft_version.as_deref(), Some(version));
+        }
     }
 
     #[test]

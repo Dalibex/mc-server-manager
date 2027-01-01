@@ -39,6 +39,7 @@ MC Server Manager works with the servers that you already have. Choose the folde
 - Whitelist, operators and banned players. The whitelist also changes while the server is stopped, except with Docker.
 - Options of the game with an explanation, and an editor for the message of the server.
 - Memory and Java options, with a guide.
+- The usual options of a server with Docker, in its Compose file, without losing your comments.
 
 The app is in English and Spanish, with a dark theme and a light one.
 
@@ -85,9 +86,6 @@ Download the installer from the [latest release](https://github.com/Dalibex/mc-s
 The app has no account, no ads and no telemetry. [SECURITY.md](SECURITY.md) lists what it reads and when it connects to the internet.
 
 ## Roadmap
-
-- [Change the options of a server with Docker](https://github.com/Dalibex/mc-server-manager/issues/25)
-- [Group and order the servers](https://github.com/Dalibex/mc-server-manager/issues/26)
 
 Mods and modpacks are out of scope, at least in the short term. [Modrinth](https://modrinth.com) and [CurseForge](https://www.curseforge.com/minecraft) already cover them.
 

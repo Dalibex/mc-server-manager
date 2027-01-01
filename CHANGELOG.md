@@ -9,13 +9,14 @@ This file lists the changes that a user of the app can notice. It follows [Keep 
 - Home page with all your servers: who is playing, since when each one runs if it does not use Docker, when the others closed and their last backup. You can start, stop and restart them from there.
 - Banner for each server, on that page and on its own one. Choose a landscape of your Minecraft, if the game is installed on the computer, a plain color, nothing at all, or your own image.
 - The app keeps itself up to date. It looks for a new version when it opens and once a day. It installs it when it opens if no server of the app is running, or when you press the button. You can turn this off in the settings.
-- The version of the app, in the title bar and in the settings.
+- The version of the app, in the settings.
 - Groups in the side panel, which open and close. Drag the servers and the groups to put them in your order, or move them with Alt and the arrow keys. The home page follows the same order. No folder moves on the disk.
 - The whitelist of a server without Docker can change while the server is stopped: add and remove players, and turn it on or off.
 - Button that makes a running server read its whitelist again.
 - When a server closes by itself, its page says why if the app knows it, such as a mod that fails or not enough memory, and what you can do. It also says when the world was last saved, and copies a report to ask for help. The app takes out of it the IP addresses, passwords and user names that it recognizes.
 - Create a vanilla server from the app, in any release of Minecraft from 1.18.1. You choose its name, version, memory and port, and accept the EULA. The app downloads the game from Mojang and checks it.
 - If you have no folder for your servers yet, the app can create one.
+- The usual options of a server with Docker, such as its memory, players and difficulty, in its settings. The app changes only those values in the Compose file, keeps your comments and saves a copy of the file first. It says which ones it cannot change, and why.
 
 ### Changed
 
@@ -24,6 +25,7 @@ This file lists the changes that a user of the app can notice. It follows [Keep 
 ### Fixed
 
 - A server that failed while it was running could look like one that you had stopped, also if you pressed the button to stop it after the failure.
+- In a folder with both `docker-compose.yml` and `docker-compose.yaml`, the app reads the one that Docker uses.
 - After a restore of an older backup, the total running time stayed at the one of before until you closed the app.
 
 ## [0.2.0] - 2026-12-31

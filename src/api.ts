@@ -330,6 +330,33 @@ export const gameOptions = (server: Server) => invoke<GameOptions>("game_options
 export const changeGameOptions = (server: Server, changes: GameOptions) =>
   invoke<void>("change_game_options", { server: server.path, changes });
 
+/** Why the app cannot change an option of a Compose file: a variable has its value, another file can
+ * have it, the file writes it in a way that the app does not change, or another option decides. */
+export type Obstacle =
+  | { code: "variable" | "elsewhere" | "shape" }
+  | { code: "overruled"; detail: string };
+
+/** An option of a Compose file. Without a value, the file does not have it, or the obstacle says where
+ * the value is. */
+export interface ComposeOption {
+  value: string | null;
+  obstacle: Obstacle | null;
+}
+
+export interface ComposeOptions {
+  /** Tells one text of the file from another. A change needs the last one. */
+  stamp: string;
+  kind: ComposeOption;
+  version: ComposeOption;
+  options: Readonly<Partial<Record<string, ComposeOption>>>;
+}
+
+export const composeOptions = (server: Server) =>
+  invoke<ComposeOptions>("compose_options", { server: server.path });
+
+export const changeComposeOptions = (server: Server, stamp: string, changes: GameOptions) =>
+  invoke<void>("change_compose_options", { server: server.path, stamp, changes });
+
 export interface PlayerLists {
   whitelist: string[];
   operators: string[];
@@ -401,6 +428,10 @@ export const gameView = (name: string) => invoke<ArrayBuffer>("game_view", { nam
 /** Opens `server.properties` in the text editor of the system. */
 export const openGameOptions = (server: Server) =>
   invoke<void>("open_game_options", { server: server.path });
+
+/** Opens the Compose file in the text editor of the system. */
+export const openComposeFile = (server: Server) =>
+  invoke<void>("open_compose_file", { server: server.path });
 
 /** In seconds. The last two are since 1970. */
 export interface WorldTimes {

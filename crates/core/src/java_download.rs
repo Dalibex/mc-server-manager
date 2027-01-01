@@ -37,7 +37,7 @@ pub struct Release {
     checksum: String,
 }
 
-fn parse(json: &[u8]) -> io::Result<Option<Release>> {
+pub fn parse(json: &[u8]) -> io::Result<Option<Release>> {
     #[derive(Deserialize)]
     struct Asset {
         binary: Binary,

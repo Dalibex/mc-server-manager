@@ -15,10 +15,10 @@ use std::{
 
 use background::Background;
 use mcsm_core::{
-    Arrived, Backup, ConsoleLines, CrashReport, CreateError, DockerUsage, GameVersions, IconPlace,
-    KnownPlayer, LaunchOptions, LaunchSettings, Manager, NeedsApp, NewServer, Offer, Place,
-    PlayerLists, PortUser, Proposal, Release, Server, ServerState, Skins, StartProblem,
-    StartRequest, UsageHistory, WorkError, WorldTimes, json_file,
+    Arrived, Backup, ComposeOptions, ConsoleLines, CrashReport, CreateError, DockerUsage,
+    GameVersions, IconPlace, KnownPlayer, LaunchOptions, LaunchSettings, Manager, NeedsApp,
+    NewServer, Offer, Place, PlayerLists, PortUser, Proposal, Release, Server, ServerState, Skins,
+    StartProblem, StartRequest, UsageHistory, WorkError, WorldTimes, json_file,
 };
 use serde::Serialize;
 use settings::{PanelOrder, Preferences, Settings, Theme};
@@ -82,14 +82,6 @@ fn paint_background(window: &WebviewWindow, theme: tauri::Theme) {
         _ => Color(22, 24, 28, 255),
     };
     let _ = window.set_background_color(Some(color));
-}
-
-/// The title bar has the name of the app and its version.
-fn show_version(window: &WebviewWindow) {
-    let app = window.app_handle();
-    if let Some(config) = app.config().app.windows.first() {
-        let _ = window.set_title(&format!("{} {}", config.title, app.package_info().version));
-    }
 }
 
 #[tauri::command(async)]
@@ -390,6 +382,32 @@ fn change_game_options(
         .map_err(explain)
 }
 
+/// The options of a server with Docker, in its Compose file.
+#[tauri::command(async)]
+fn compose_options(
+    manager: State<'_, Manager>,
+    known: State<'_, Known>,
+    server: PathBuf,
+) -> Result<ComposeOptions, String> {
+    let server = known.get(&server)?;
+    manager.compose_options(&server).map_err(explain)
+}
+
+/// The stamp comes from `compose_options`, and says which text of the file the user saw.
+#[tauri::command(async)]
+fn change_compose_options(
+    manager: State<'_, Manager>,
+    known: State<'_, Known>,
+    server: PathBuf,
+    stamp: String,
+    changes: BTreeMap<String, String>,
+) -> Result<(), String> {
+    let server = known.get(&server)?;
+    manager
+        .change_compose_options(&server, &stamp, &changes)
+        .map_err(explain)
+}
+
 #[tauri::command(async)]
 fn player_lists(
     manager: State<'_, Manager>,
@@ -566,6 +584,12 @@ fn open_game_options(known: State<'_, Known>, server: PathBuf) -> Result<(), Str
     let server = known.get(&server)?;
     let data = server.data.ok_or("code:unsupported")?;
     mcsm_core::open_file(&data).map_err(explain)
+}
+
+/// Opens the Compose file of the server in the text editor of the system.
+#[tauri::command(async)]
+fn open_compose_file(known: State<'_, Known>, server: PathBuf) -> Result<(), String> {
+    mcsm_core::open_compose_file(&known.get(&server)?.path).map_err(explain)
 }
 
 /// How long the world of a server has run, and when it closed.
@@ -747,6 +771,8 @@ pub fn run() {
             send_command,
             game_options,
             change_game_options,
+            compose_options,
+            change_compose_options,
             player_lists,
             add_to_whitelist,
             remove_from_whitelist,
@@ -763,6 +789,7 @@ pub fn run() {
             game_views,
             game_view,
             open_game_options,
+            open_compose_file,
             open_folder,
             world_times,
             crash_report,
@@ -794,9 +821,6 @@ pub fn run() {
             background::watch_usage(app.handle().clone());
             background::watch_tray(app.handle().clone());
             updates::watch(app.handle().clone());
-            for window in app.webview_windows().values() {
-                show_version(window);
-            }
             #[cfg(windows)]
             shutdown::watch(app.handle().clone());
             if let Ok(settings) = load_settings(app.handle().clone()) {
@@ -844,8 +868,8 @@ pub fn run() {
 #[cfg(test)]
 mod tests {
     use mcsm_core::{
-        Control, CrashCause, CrashReport, FailedMod, ModProblem, ModProblemKind, Players, Reason,
-        ServerState, StartProblem, Status, Usage,
+        ComposeOption, ComposeOptions, Control, CrashCause, CrashReport, FailedMod, ModProblem,
+        ModProblemKind, Obstacle, Players, Reason, ServerState, StartProblem, Status, Usage,
     };
     use serde_json::json;
 
@@ -910,6 +934,7 @@ mod tests {
             json!({ "kind": "lowMemory", "neededMb": 2, "freeMb": 1 })
         );
     }
+
     #[test]
     fn the_interface_can_read_why_a_server_closed() {
         let name = String::from("Create");
@@ -1004,6 +1029,44 @@ mod tests {
                 "saved": null,
                 "mayHaveLostChanges": true,
                 "text": "text"
+            })
+        );
+    }
+
+    #[test]
+    fn the_interface_can_read_the_options_of_a_compose_file() {
+        let option = |value: Option<&str>, obstacle| ComposeOption {
+            value: value.map(str::to_owned),
+            obstacle,
+        };
+        let options = ComposeOptions {
+            stamp: "a1".into(),
+            kind: option(Some("PAPER"), None),
+            version: option(None, Some(Obstacle::Variable)),
+            options: [
+                ("MOTD", option(Some("Hi"), Some(Obstacle::Shape))),
+                ("PVP", option(None, Some(Obstacle::Elsewhere))),
+                (
+                    "MEMORY",
+                    option(Some("4G"), Some(Obstacle::Overruled("MAX_MEMORY"))),
+                ),
+            ]
+            .into(),
+        };
+        assert_eq!(
+            serde_json::to_value(options).unwrap(),
+            json!({
+                "stamp": "a1",
+                "kind": { "value": "PAPER", "obstacle": null },
+                "version": { "value": null, "obstacle": { "code": "variable" } },
+                "options": {
+                    "MOTD": { "value": "Hi", "obstacle": { "code": "shape" } },
+                    "PVP": { "value": null, "obstacle": { "code": "elsewhere" } },
+                    "MEMORY": {
+                        "value": "4G",
+                        "obstacle": { "code": "overruled", "detail": "MAX_MEMORY" }
+                    }
+                }
             })
         );
     }

@@ -450,7 +450,7 @@
   },
   "game": {
     "title": "Game options",
-    "docker": "With Docker, change these options in the Compose file of the server.",
+    "docker": "With Docker, the image writes these options from the Compose file. Change the usual ones above, and the rest in that file.",
     "stopFirst": "Stop the server to change them.",
     "error": "The options could not be read or saved",
     "empty": "The server creates its options the first time that it starts.",
@@ -588,7 +588,13 @@
       "require-resource-pack": "Require the pack",
       "require-resource-pack-text": "Who does not accept it cannot join.",
       "resource-pack-prompt": "Message with the pack",
-      "resource-pack-prompt-text": "What the player reads when the game offers it."
+      "resource-pack-prompt-text": "What the player reads when the game offers it.",
+      "memory": "Memory",
+      "memory-text": "What Java can use. Write an amount, such as 2048 MB or 8 GB.",
+      "jvm-opts": "More options for Java",
+      "jvm-opts-text": "With spaces between them. With a wrong one, the server does not start. They show in full, also a password if they have one.",
+      "aikar-flags": "Aikar flags",
+      "aikar-flags-text": "A set of options for Java that reduces the stutters with many players."
     },
     "pending": "1 change is not saved. | {count} changes are not saved.",
     "stopToSave": "Stop the server to save.",
@@ -689,7 +695,11 @@
     "noInternet": "The app could not reach Mojang. Check your internet connection.",
     "mojangBusy": "Mojang cannot answer now. Try again in a few minutes.",
     "damagedWhitelist": "The file whitelist.json is damaged, and the app does not change it. Repair it, or delete it to start with an empty list.",
-    "folderInUse": "Another server uses this same folder now. Stop it first, or wait until its backup ends."
+    "folderInUse": "Another server uses this same folder now. Stop it first, or wait until its backup ends.",
+    "brokenFile": "The Compose file has an error.",
+    "twoServers": "The Compose file has more than one Minecraft server, and the app does not know which one to change. Open it and change it yourself.",
+    "fileChanged": "The file has changed outside the app. Look at the new values and save again.",
+    "notSafe": "The app cannot make this change in the file without risk. Open it and change it yourself."
   },
   "stopToChangeFolder": "Stop the servers of the app to change the folder.",
   "javaOptions": {
@@ -910,5 +920,27 @@
     "minecraft": "Inside the folder of Minecraft",
     "recommended": "Recommended",
     "error": "The folder could not be created"
+  },
+  "docker": {
+    "title": "Docker options",
+    "text": "They are in the Compose file of the server. The app changes only those values, and first saves a copy of the file.",
+    "onlyShown": "The app does not change the type or the version, because that can damage the world.",
+    "default": "Default",
+    "blocked": {
+      "shape": "The app cannot change this file without risk, because of the way it is written. Open it and change it yourself.",
+      "elsewhere": "This server also takes options from other files, and the app does not know which ones count. Open them and change them yourself."
+    },
+    "obstacle": {
+      "variable": "The file takes it from a variable, so the app does not change it. Open it and change it yourself.",
+      "elsewhere": "It can also be in another file of the server, so the app does not change it.",
+      "shape": "The file writes it in a way that the app cannot change without risk. Open it and change it yourself.",
+      "overruled": "Another option of the server decides it: {name}. A change here would do nothing."
+    },
+    "open": "Open the Compose file",
+    "openTitle": "Open the Compose file in the text editor?",
+    "openPassword": "There you can see the whole file, also the passwords that it has. Be careful if you are sharing your screen.",
+    "openRunning": "The server is on. Your changes apply the next time that you start it from the app.",
+    "applies": "A change applies when you start the server from this app. If Docker opens the container by itself, such as when the computer starts, it goes on with the old options.",
+    "notInFile": "Not in the file"
   }
 }

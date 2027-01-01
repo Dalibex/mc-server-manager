@@ -9,6 +9,7 @@ import { useReasonText } from "../useReasonText";
 import { useWorldTimes } from "../useWorldTimes";
 import BannerButton from "./BannerButton.vue";
 import BannerDialog from "./BannerDialog.vue";
+import ComposeOptions from "./ComposeOptions.vue";
 import GameOptions from "./GameOptions.vue";
 import IconDialog from "./IconDialog.vue";
 import LaunchSettings from "./LaunchSettings.vue";
@@ -297,6 +298,12 @@ async function goTo(name: (typeof TABS)[number]) {
           :key="`launch-${server.path}`"
           :server="server"
           :is-on="!isOff"
+        />
+        <ComposeOptions
+          v-else
+          :key="`compose-${server.path}`"
+          :server="server"
+          :state="state"
         />
         <GameOptions
           v-if="server.data !== null"

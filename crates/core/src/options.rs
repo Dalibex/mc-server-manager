@@ -130,7 +130,7 @@ pub fn write(data: &Path, changes: &BTreeMap<String, String>) -> io::Result<()> 
     files::replace(&file, bytes)
 }
 
-fn is_valid(key: &str, old: &str, value: &str) -> bool {
+pub fn is_valid(key: &str, old: &str, value: &str) -> bool {
     const SWITCH: [&str; 2] = ["true", "false"];
     let is_text = |lines| {
         value.split('\n').count() <= lines
