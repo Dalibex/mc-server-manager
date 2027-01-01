@@ -950,7 +950,15 @@
     "twoServers": "El archivo Compose tiene más de un server de Minecraft, y la app no sabe cuál cambiar. Ábrelo y cámbialo tú.",
     "fileChanged": "El archivo ha cambiado fuera de la app. Mira los valores nuevos y guarda otra vez.",
     "notSafe": "La app no puede hacer este cambio en el archivo sin riesgo. Ábrelo y cámbialo tú.",
-    "savesLate": "Esta versión de Minecraft no dice cuándo ha terminado de escribir el mundo, y la copia podría salir dañada. Apaga el server y haz la copia."
+    "savesLate": "Esta versión de Minecraft no dice cuándo ha terminado de escribir el mundo, y la copia podría salir dañada. Apaga el server y haz la copia.",
+    "otherName": "El nombre no es el de este server.",
+    "holdsOther": "Otro server de la lista está dentro de esta carpeta, y se borraría también.",
+    "noTrash": "Este disco no tiene papelera, o el server no cabe en ella. No se ha borrado nada.",
+    "trashFailed": "No se ha podido llevar a la papelera. Cierra los programas que usen su carpeta y vuelve a intentarlo.",
+    "composeInUse": "Otro contenedor de este archivo Compose está encendido, y se borraría también. Apágalo primero.",
+    "worldInVolume": "El mundo está en un volumen de Docker, y la app no puede llevarlo a la papelera. Bórralo tú desde Docker si estás seguro.",
+    "moreServers": "El archivo Compose de esta carpeta tiene más de un server, y se borrarían todos. Bórralo tú desde Docker si estás seguro.",
+    "namelessVolume": "Uno de sus contenedores guarda datos en un volumen de Docker sin nombre, y se perderían. Si no los necesitas, ejecuta `docker compose down` en su carpeta y vuelve a intentarlo."
   },
   "stopToChangeFolder": "Apaga los servers de la app para cambiar de carpeta.",
   "javaOptions": {
@@ -1206,5 +1214,19 @@
       "image": "Predeterminado",
       "newServer": "Predeterminado de un server nuevo"
     }
+  },
+  "removal": {
+    "title": "Borrar server",
+    "text": "Va a la papelera, con su mundo y sus copias.",
+    "stopFirst": "Apágalo para poder borrarlo.",
+    "action": "Borrar server",
+    "question": "¿Borrar {name}?",
+    "what": "Va a la papelera: {size}, con su mundo. No tiene copias. | Va a la papelera: {size}, con su mundo y 1 copia. | Va a la papelera: {size}, con su mundo y {count} copias.",
+    "whatIsLeft": "Va a la papelera: {size}. No tiene copias. | Va a la papelera: {size}, con 1 copia. | Va a la papelera: {size}, con {count} copias.",
+    "keepsWorld": "Su mundo no está en esta carpeta, así que no se borra.",
+    "write": "Para confirmar, escribe",
+    "confirm": "Borrar este server",
+    "noTrash": "No cabe en la papelera, o su disco no tiene, y se borraría para siempre. Si quieres hacerlo, borra tú su carpeta.",
+    "busy": "Borrando…"
   }
 }

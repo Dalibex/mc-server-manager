@@ -154,6 +154,18 @@ export function useStart({ servers, states, refresh }: Options) {
     });
   }
 
+  // Nobody can answer for a server that is gone, and another one can have its folder later
+  watch(servers, (left) => {
+    const isThere = (path: string) => left.some((server) => server.path === path);
+    questions.value = questions.value.filter(({ server }) => isThere(server.path));
+    failures.value = new Map([...failures.value].filter(([path]) => isThere(path)));
+    for (const { server } of waiting.value.values()) {
+      if (isThere(server.path)) continue;
+      stopWaiting(server);
+      setRestarting(server.path, false);
+    }
+  });
+
   watch(states, () => {
     for (const path of restarted) setRestarting(path, false);
     for (const { server, request, other } of waiting.value.values()) {

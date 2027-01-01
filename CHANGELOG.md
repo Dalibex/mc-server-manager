@@ -27,6 +27,7 @@ This file lists the changes that a user of the app can notice. It follows [Keep 
 - Option to start a server again when it closes by itself, without Docker. Its summary then says when it closed and why, until you have read it.
 - Tab to invite friends to a server, with the address for each way to play: in your home, with Hamachi, or through the router. It checks from the internet whether the server answers, only when you ask for it, and warns you if anybody can join.
 - Options to turn off the animations, the blur with the shadows and, on Windows, the hardware acceleration, for a slow computer.
+- Delete a server from the app. It goes to the trash of the system, with its world and its backups, after you write its name. With Docker, its container goes too, and its volumes stay.
 
 ### Changed
 

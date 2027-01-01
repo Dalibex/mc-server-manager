@@ -50,6 +50,19 @@ pub fn minecraft_service(text: &str) -> Result<Option<MinecraftService>, String>
         }))
 }
 
+/// The services of a Compose file that are Minecraft servers. The app shows only the first one.
+pub fn names_of_servers(text: &str) -> Result<Vec<String>, String> {
+    let documents = load(text)?;
+    let services = documents.first().and_then(|doc| doc["services"].as_hash());
+    let servers = services
+        .into_iter()
+        .flatten()
+        .filter(|(_, one)| is_server(one));
+    Ok(servers
+        .filter_map(|(name, _)| name.as_str().map(str::to_owned))
+        .collect())
+}
+
 /// The documents of a file, if they are not too large.
 pub fn load(text: &str) -> Result<Vec<Yaml>, String> {
     check_size(text)?;

@@ -674,6 +674,23 @@ export const openLink = (link: "hamachi") => invoke<void>("open_link", { link })
 export const openRouter = (server: Server) =>
   invoke<void>("open_router", { server: server.path });
 
+/** What goes to the trash with a server. */
+export interface Removal {
+  bytes: number;
+  backups: number;
+  /** The trash can take it. */
+  fits: boolean;
+  /** Its world is not in its folder, and stays where it is. */
+  keepsWorld: boolean;
+}
+
+export const serverRemoval = (server: Server) =>
+  invoke<Removal>("server_removal", { server: server.path });
+
+/** Sends a closed server to the trash of the system. The core checks the name too. */
+export const removeServer = (server: Server, name: string) =>
+  invoke<void>("remove_server", { server: server.path, name });
+
 /** The addresses of this computer for the people who want to join a server. */
 export interface Invitation {
   /** The networks of this computer that have a router. The first one is the way to the internet. The

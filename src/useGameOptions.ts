@@ -31,6 +31,12 @@ export const hasDrafts = computed(() =>
   [...drafts.value.values()].some((draft) => Object.keys(draft).length > 0),
 );
 
+/** The server is not there any more, and its changes would stop the app from closing. */
+export function forgetDrafts({ path }: Server) {
+  const others = [...drafts.value].filter(([id]) => !id.endsWith(` ${path}`));
+  drafts.value = new Map(others);
+}
+
 /** The options in the `server.properties` of a server, and the changes of the user. */
 export const useGameOptions = (server: () => Server, isOff: () => boolean) =>
   useOptionsFile(server, isOff, PROPERTIES);

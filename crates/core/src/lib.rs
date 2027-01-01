@@ -42,6 +42,7 @@ mod skins;
 mod status;
 mod talk;
 mod tasks;
+mod trash;
 mod version;
 mod visits;
 mod whitelist;
@@ -68,8 +69,8 @@ pub use launch::{
 };
 pub use log4shell::Log4Shell;
 pub use manager::{
-    ChatTexts, Closing, Control, Manager, NeedsApp, Recovered, ServerState, Shutdown, StartProblem,
-    StartRequest, WantedStart, WorkKind, WorkResult, WorkState,
+    ChatTexts, Closing, Control, Manager, NeedsApp, Recovered, Removal, ServerState, Shutdown,
+    StartProblem, StartRequest, WantedStart, WorkKind, WorkResult, WorkState,
 };
 pub use network::Listens;
 pub use new_server::{

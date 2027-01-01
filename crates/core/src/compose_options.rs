@@ -109,7 +109,7 @@ fn is_on(value: &str) -> bool {
 }
 
 /// Compose reads them after the other file, and without a request.
-const OVERRIDES: [&str; 4] = [
+pub const OVERRIDES: [&str; 4] = [
     "compose.override.yml",
     "compose.override.yaml",
     "docker-compose.override.yml",

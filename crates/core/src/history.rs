@@ -204,6 +204,10 @@ fn summary(minutes: impl Iterator<Item = Total>) -> Option<Summary> {
 }
 
 impl History {
+    pub fn forget(&mut self, server: &Path) {
+        self.records.remove(server);
+    }
+
     pub fn add(&mut self, server: &Path, point: UsagePoint) {
         if let Some(record) = self.records.get_mut(server) {
             record.add(point);

@@ -950,7 +950,15 @@
     "twoServers": "The Compose file has more than one Minecraft server, and the app does not know which one to change. Open it and change it yourself.",
     "fileChanged": "The file has changed outside the app. Look at the new values and save again.",
     "notSafe": "The app cannot make this change in the file without risk. Open it and change it yourself.",
-    "savesLate": "This version of Minecraft does not say when it has written the whole world, and the backup could be damaged. Stop the server, and then create the backup."
+    "savesLate": "This version of Minecraft does not say when it has written the whole world, and the backup could be damaged. Stop the server, and then create the backup.",
+    "otherName": "The name is not the one of this server.",
+    "holdsOther": "Another server of the list is inside this folder, and it would be deleted too.",
+    "noTrash": "This disk has no trash, or the server does not fit in it. Nothing was deleted.",
+    "trashFailed": "It could not go to the trash. Close the programs that use its folder and try again.",
+    "composeInUse": "Another container of this Compose file is open, and it would be deleted too. Stop it first.",
+    "worldInVolume": "The world is in a volume of Docker, and the app cannot send it to the trash. Delete it yourself from Docker if you are sure.",
+    "moreServers": "The Compose file of this folder has more than one server, and all of them would be deleted. Delete it yourself from Docker if you are sure.",
+    "namelessVolume": "One of its containers keeps data in a volume of Docker without a name, and it would be lost. If you do not need it, run `docker compose down` in its folder and try again."
   },
   "stopToChangeFolder": "Stop the servers of the app to change the folder.",
   "javaOptions": {
@@ -1206,5 +1214,19 @@
       "image": "Default",
       "newServer": "Default of a new server"
     }
+  },
+  "removal": {
+    "title": "Delete server",
+    "text": "It goes to the trash, with its world and its backups.",
+    "stopFirst": "Stop it to be able to delete it.",
+    "action": "Delete server",
+    "question": "Delete {name}?",
+    "what": "It goes to the trash: {size}, with its world. It has no backups. | It goes to the trash: {size}, with its world and 1 backup. | It goes to the trash: {size}, with its world and {count} backups.",
+    "whatIsLeft": "It goes to the trash: {size}. It has no backups. | It goes to the trash: {size}, with 1 backup. | It goes to the trash: {size}, with {count} backups.",
+    "keepsWorld": "Its world is not in this folder, so it is not deleted.",
+    "write": "To confirm, write",
+    "confirm": "Delete this server",
+    "noTrash": "It does not fit in the trash, or its disk has none, and it would be deleted for good. If you want that, delete its folder yourself.",
+    "busy": "Deleting…"
   }
 }

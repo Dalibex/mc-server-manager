@@ -74,6 +74,10 @@ fn drop_the_farthest(hours: &mut BTreeMap<u64, Hour>, now: u64) {
 }
 
 impl PlayHours {
+    pub fn forget(&mut self, server: &Path) {
+        self.0.remove(server);
+    }
+
     /// Counts the players of this minute, unless it already counts. The time is in seconds since
     /// 1970.
     pub fn add(&mut self, server: &Path, time: u64, players: u32) {
