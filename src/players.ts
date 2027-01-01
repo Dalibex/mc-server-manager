@@ -1,4 +1,4 @@
-import type { KnownPlayer } from "./api";
+import type { KnownPlayer, ServerState } from "./api";
 
 export interface ListedPlayer extends KnownPlayer {
   isOnline: boolean;
@@ -39,3 +39,10 @@ export function listPlayers(
 
 export const matches = (player: KnownPlayer, search: string) =>
   key(player.name).includes(key(search.trim()));
+
+/** What the app can say about who is inside before it closes a server. Without a number, some names
+ * can still be there, and no names does not mean nobody. */
+export function insideOf(players: ServerState["players"], names: string) {
+  if (players) return players.online ? "counted" : "nobody";
+  return names ? "named" : "unknown";
+}

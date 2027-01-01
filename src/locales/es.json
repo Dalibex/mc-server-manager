@@ -530,6 +530,8 @@
   "startingAgain": "Se volverá a encender en unos segundos.",
   "playersInside": "Hay {n} jugador dentro | Hay {n} jugadores dentro",
   "playersInsideText": "Se desconectará. | Se desconectarán.",
+  "playersNamed": "Dentro: {names}. Todos los que estén se desconectarán.",
+  "playersUnknown": "La app no sabe si hay alguien dentro. Si hay alguien, se desconectará.",
   "times": {
     "closed": "Se cerró el {date}",
     "total": "Tiempo total de ejecución",
@@ -843,6 +845,93 @@
     "retry": "Volver a intentarlo",
     "error": "No se ha podido descargar"
   },
+  "invite": {
+    "action": "Invitar amigos",
+    "title": "Invitar a {name}",
+    "back": "Volver al server",
+    "text": "Tus amigos escriben una de estas direcciones en Minecraft, en Multijugador y después en Añadir servidor. Tienen que usar la misma versión del juego que el server.",
+    "mods": "Este server usa {loader}, así que tus amigos suelen necesitar los mismos mods.",
+    "loading": "Buscando las direcciones de este PC.",
+    "copy": "Copiar",
+    "copied": "Copiada",
+    "copyFailed": "No se ha podido copiar. Selecciona la dirección y cópiala tú.",
+    "error": "No se han podido leer las direcciones de este PC",
+    "unknownPort": "La app no sabe el puerto de este server. Si no es 25565, tus amigos tienen que escribirlo al final de la dirección, después de dos puntos.",
+    "vpn": "Parece que hay una VPN encendida. Apágala antes de comprobar: mientras tanto, la dirección pública es la de la VPN y no la de tu casa.",
+    "reach": {
+      "onlyHere": "Este server solo acepta jugadores en este PC, así que nadie puede entrar desde otro.",
+      "home": "Este server solo acepta jugadores en {only}, la dirección de este PC en una de sus redes. Por eso no aparecen las demás.",
+      "hamachi": "Este server solo acepta jugadores en {only}, la dirección de este PC en Hamachi. Por eso no aparecen las demás.",
+      "outside": "Este server solo acepta jugadores en {only}, la dirección pública de este PC. Por eso no aparecen las demás.",
+      "other": "Este server solo acepta jugadores en {only}, y la app no sabe quién puede llegar a esa dirección. Por eso no aparece ninguna.",
+      "unknown": "La app no puede leer en qué dirección acepta jugadores este server, así que alguna de estas puede no servir.",
+      "fixNative": "Para que los acepte en todas las direcciones de este PC, apágalo, deja vacía la opción «{option}» en la pestaña Ajustes y vuelve a encenderlo.",
+      "fixDocker": "Para que los acepte en todas las direcciones de este PC, apágalo, quita la que hay delante del puerto en su archivo Compose y vuelve a encenderlo."
+    },
+    "home": {
+      "title": "En tu casa",
+      "text": "Para quien use la misma red que este PC, por cable o por wifi.",
+      "several": "Este PC está en varias redes a la vez. Da la dirección de la red en la que estén tus amigos.",
+      "none": "La app no encuentra una red con router en este PC. Comprueba que está conectado por cable o por wifi.",
+      "change": "Puede cambiar. Para que sea siempre la misma, reserva la dirección de este PC en el router. Suele estar en «DHCP»."
+    },
+    "outside": {
+      "title": "Desde fuera",
+      "check": "Comprobar",
+      "again": "Volver a comprobar",
+      "loading": "Mirando cómo está el server.",
+      "closed": "Enciende primero el server. Después, la app puede comprobar si contesta desde fuera de tu casa.",
+      "stopping": "El server se está apagando. Para comprobarlo, vuelve a encenderlo cuando termine.",
+      "unknown": "La app no sabe si el server está encendido, así que no puede comprobar si contesta desde fuera.",
+      "noPort": "La app no puede comprobarlo, porque no sabe el puerto de este server.",
+      "ask": "Para comprobarlo, la app pregunta a dos servicios de internet: Cloudflare le dice tu dirección pública, y mcstatus.io mira si el server contesta en ella. Los dos reciben esa dirección, y mcstatus.io también el puerto.",
+      "checking": "Comprobando. Puede tardar unos segundos.",
+      "answers": "El server contesta desde fuera. Esta es la dirección para tus amigos.",
+      "another": "En esa dirección contesta un server, pero no parece este: su versión, su mensaje o su máximo de jugadores son distintos. Puede que el router envíe el puerto a otro PC.",
+      "unsure": "En esa dirección contesta un server, pero la app no ha podido confirmar que sea este. Vuelve a comprobar.",
+      "silent": "El server no contesta desde fuera. Usa Hamachi o abre el puerto en el router. Si el puerto ya está abierto, puede que lo bloquee el firewall de este PC.",
+      "silentIpv6": "El server no contesta desde fuera. Usa Hamachi. También puede que lo bloquee el firewall de este PC.",
+      "silentNote": "Si acabas de cambiar algo, espera un minuto: mcstatus.io repite su última respuesta durante ese tiempo.",
+      "hidden": "Este server se oculta de la lista de servers del juego, así que nadie puede comprobar si contesta. Para comprobarlo, activa su opción «{option}» y reinícialo.",
+      "unchecked": "La app no ha podido hablar con el servicio que lo comprueba, así que no sabe si el server contesta desde fuera. Vuelve a probar dentro de un rato.",
+      "noInternet": "La app no ha podido conectarse, así que no sabe si el server contesta desde fuera. Revisa tu conexión a internet y vuelve a probar.",
+      "ipv6": "Es una dirección IPv6. Solo sirve a los amigos que también tienen IPv6, y puede cambiar a menudo. Es mejor usar Hamachi.",
+      "change": "Esta dirección puede cambiar. Si tus amigos dejan de poder entrar, vuelve a comprobarla aquí."
+    },
+    "hamachi": {
+      "title": "Sin tocar el router, con Hamachi",
+      "text": "Hamachi es un programa que une varios PC como si estuvieran en la misma casa. Es gratis hasta 5 PC, contando el tuyo.",
+      "open": "Abrir la web de Hamachi",
+      "install": "Instalad Hamachi tú y tus amigos.",
+      "network": "Crea una red en Hamachi, y da su nombre y su contraseña a tus amigos.",
+      "address": "Dales la dirección que Hamachi muestra para este PC.",
+      "addressAndPort": "Dales la dirección que Hamachi muestra para este PC, con :{port} al final.",
+      "yours": "Dales la dirección de este PC en Hamachi, que está aquí debajo."
+    },
+    "router": {
+      "title": "O abriendo el puerto en el router",
+      "text": "Así tus amigos no tienen que instalar nada.",
+      "ipv6": "Tu conexión a internet usa IPv6, y los pasos para abrir el puerto en el router son para IPv4. Usa Hamachi.",
+      "enter": "Entra en tu router: escribe {router} en el navegador. La contraseña suele estar en una pegatina del router.",
+      "enterUsual": "Entra en tu router desde el navegador. Suele estar en 192.168.1.1, y la contraseña, en una pegatina del router.",
+      "find": "Busca «Abrir puertos» o «Port forwarding».",
+      "add": "Añade el puerto {port}, TCP, hacia {computer}, que es este PC.",
+      "addPort": "Añade el puerto {port}, TCP, hacia la dirección de este PC en tu red.",
+      "addComputer": "Añade el puerto del server, TCP, hacia {computer}, que es este PC.",
+      "addUnknown": "Añade el puerto del server, TCP, hacia la dirección de este PC en tu red.",
+      "check": "Vuelve aquí y comprueba otra vez si el server contesta desde fuera.",
+      "sharedAddress": "Con algunas compañías de internet esto no funciona nunca, porque varias casas comparten la misma dirección (CG-NAT). En ese caso, usa Hamachi."
+    },
+    "access": {
+      "title": "Quién puede entrar",
+      "open": "Ir a Acceso",
+      "loading": "Leyendo las opciones del server.",
+      "on": "La whitelist está activada: solo entran los jugadores de la lista.",
+      "off": "La whitelist está desactivada: puede entrar cualquiera que tenga la dirección.",
+      "unknown": "La app no puede leer las opciones de este server, así que no sabe si la whitelist está activada ni si comprueba las cuentas de Minecraft.",
+      "falseNames": "Este server no comprueba las cuentas de Minecraft, así que cualquiera puede entrar con el nombre de otro jugador, también si está en la whitelist."
+    }
+  },
   "errors": {
     "settingsNotRead": "No se han podido leer los ajustes de la app. Ciérrala y vuelve a abrirla.",
     "busy": "El server está ocupado. Espera un momento.",
@@ -1095,22 +1184,25 @@
     "title": "Opciones de Docker",
     "text": "Están en el archivo Compose del server. La app cambia solo esos valores y antes guarda una copia del archivo.",
     "onlyShown": "La app no cambia el tipo ni la versión, porque eso puede dañar el mundo.",
-    "default": "Predeterminado",
     "blocked": {
       "shape": "La app no puede cambiar este archivo sin riesgo, por la forma en que está escrito. Ábrelo y cámbialo tú.",
-      "elsewhere": "Este server también toma opciones de otros archivos, y la app no sabe cuáles cuentan. Ábrelos y cámbialas tú."
+      "elsewhere": "Este server también toma opciones de otros archivos o de otra parte de este, y la app no sabe cuáles cuentan. Ábrelos y cámbialas tú."
     },
     "obstacle": {
       "variable": "El archivo la toma de una variable, así que la app no la cambia. Ábrelo y cámbiala tú.",
       "elsewhere": "Puede estar también en otro archivo del server, así que la app no la cambia.",
       "shape": "El archivo la escribe de una forma que la app no puede cambiar sin riesgo. Ábrelo y cámbiala tú.",
-      "overruled": "La decide otra opción del server: {name}. Cambiar esta no haría nada."
+      "overruled": "Otra opción del server puede decidirla: {name}. La app no la cambia."
     },
     "open": "Abrir el archivo Compose",
     "openTitle": "¿Abrir el archivo Compose en el editor de texto?",
     "openPassword": "Ahí se ve todo el archivo, también las contraseñas que tenga. Ten cuidado si estás compartiendo pantalla.",
     "openRunning": "El server está encendido. Lo que cambies se aplica la próxima vez que lo enciendas desde la app.",
     "applies": "Un cambio se aplica al encender el server desde esta app. Si Docker abre el contenedor por su cuenta, como al arrancar el PC, sigue con las opciones de antes.",
-    "notInFile": "No está en el archivo"
+    "origin": {
+      "server": "No está en el archivo",
+      "image": "Predeterminado",
+      "newServer": "Predeterminado de un server nuevo"
+    }
   }
 }

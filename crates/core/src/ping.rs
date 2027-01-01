@@ -24,13 +24,7 @@ pub struct Players {
 /// answer. A server opens its port before it loads the world, but it only answers when players
 /// can join. Not every answer says how many there are.
 pub fn ask(address: SocketAddr) -> io::Result<Option<Players>> {
-    let answer = read_status(address)?;
-    if !answer.starts_with(b"{") {
-        return Err(io::ErrorKind::InvalidData.into());
-    }
-    // Some servers send an answer that is not complete, and players can still join
-    let answer: Value = serde_json::from_slice(&answer).unwrap_or_default();
-    Ok(read_players(&answer["players"]))
+    Ok(read_players(&status(address)?["players"]))
 }
 
 /// Without the number of players, the rest says nothing. Zero would say that nobody plays.
@@ -44,6 +38,16 @@ fn read_players(players: &Value) -> Option<Players> {
             .filter_map(|player| player["name"].as_str().map(str::to_owned))
             .collect(),
     })
+}
+
+/// The whole answer of a server to the server list.
+pub fn status(address: SocketAddr) -> io::Result<Value> {
+    let answer = read_status(address)?;
+    if !answer.starts_with(b"{") {
+        return Err(io::ErrorKind::InvalidData.into());
+    }
+    // Some servers send an answer that is not complete, and players can still join
+    Ok(serde_json::from_slice(&answer).unwrap_or_default())
 }
 
 pub fn port_is_open(address: SocketAddr) -> bool {

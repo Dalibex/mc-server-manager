@@ -90,11 +90,11 @@ test("shows the values of the image if it cannot read the server", async () => {
   vi.mocked(api.gameOptions).mockRejectedValue("code:denied");
   const unreadable = await open("five");
   expect(unreadable.compose.error.value).toBeNull();
-  expect(unreadable.compose.basic.value[1]).toMatchObject({ value: "20", origin: "image" });
+  expect(unreadable.compose.basic.value[1]).toMatchObject({ value: "20", origin: "newServer" });
   vi.mocked(api.gameOptions).mockClear();
   // With a volume of Docker there is no folder. Only the other page asks for it.
   const volume = await open("six", null);
-  expect(volume.compose.basic.value[1].origin).toBe("image");
+  expect(volume.compose.basic.value[1].origin).toBe("newServer");
   expect(api.gameOptions).toHaveBeenCalledTimes(1);
 });
 

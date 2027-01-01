@@ -10,13 +10,13 @@ import {
 import { changeable, composeFields, type ComposeGroup } from "./composeFields";
 import { useOptionsFile } from "./useGameOptions";
 
-/** What the server uses now, if the app can reach its files. */
-const usedBy = (server: Server): Promise<GameOptions> =>
-  server.data === null ? Promise.resolve({}) : gameOptions(server).catch(() => ({}));
+/** What the server uses now, or nothing if the app cannot read it. */
+const usedBy = (server: Server): Promise<GameOptions | null> =>
+  server.data === null ? Promise.resolve(null) : gameOptions(server).catch(() => null);
 
 /** The options of the Compose file of a server, and the changes of the user. */
 export function useComposeOptions(server: () => Server, isOff: () => boolean) {
-  const found = shallowRef<{ all: ComposeOptions; used: GameOptions } | null>(null);
+  const found = shallowRef<{ all: ComposeOptions; used: GameOptions | null } | null>(null);
   const fieldsOf = (group: ComposeGroup) =>
     found.value ? composeFields(found.value.all, found.value.used, group) : [];
   const all = computed(() => found.value?.all ?? null);

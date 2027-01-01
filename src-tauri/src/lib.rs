@@ -15,10 +15,10 @@ use std::{
 use background::Background;
 use mcsm_core::{
     Arrived, Backup, ComposeOptions, ConsoleLines, CrashReport, CreateError, DockerUsage,
-    GameVersions, IconPlace, KnownPlayer, LaunchChanges, LaunchOptions, Manager, NeedsApp,
-    NewServer, Offer, Place, PlayHour, PlayerLists, PlayerTime, PortUser, Proposal, Release,
-    Server, ServerState, ServerTasks, Skins, StartAgain, StartProblem, StartRequest, Task,
-    UsageHistory, WorkError, WorldTimes, explain, json_file,
+    GameVersions, IconPlace, Invitation, KnownPlayer, LaunchChanges, LaunchOptions, Link, Manager,
+    NeedsApp, NewServer, Offer, Outside, Place, PlayHour, PlayerLists, PlayerTime, PortUser,
+    Proposal, Release, Server, ServerState, ServerTasks, Skins, StartAgain, StartProblem,
+    StartRequest, Task, UsageHistory, WorkError, WorldTimes, explain, json_file,
 };
 use serde::Serialize;
 use settings::{PanelOrder, Preferences, Settings, Theme};
@@ -674,6 +674,34 @@ fn open_mods(known: State<'_, Known>, server: PathBuf) -> Result<(), String> {
     mcsm_core::open_mods(&data).map_err(explain)
 }
 
+/// Opens a page of the internet in the browser of the user. The core has the list of them.
+#[tauri::command(async)]
+fn open_link(link: Link) -> Result<(), String> {
+    mcsm_core::open_link(link).map_err(explain)
+}
+
+/// The addresses of this computer for the people who want to join a server.
+#[tauri::command(async)]
+fn invitation(
+    manager: State<'_, Manager>,
+    known: State<'_, Known>,
+    server: PathBuf,
+) -> Result<Invitation, String> {
+    Ok(manager.invitation(&known.get(&server)?))
+}
+
+/// Asks services on the internet whether a server answers from outside. They receive the public
+/// address of this computer, so the interface says it before the user presses the button.
+#[tauri::command]
+async fn check_from_outside(app: AppHandle, server: PathBuf) -> Result<Outside, String> {
+    in_background(move || {
+        let server = app.state::<Known>().get(&server)?;
+        let manager = app.state::<Manager>();
+        manager.check_from_outside(&server).map_err(explain)
+    })
+    .await
+}
+
 #[tauri::command(async)]
 fn docker_usage(
     manager: State<'_, Manager>,
@@ -849,6 +877,9 @@ pub fn run() {
             open_game_options,
             open_compose_file,
             open_folder,
+            open_link,
+            invitation,
+            check_from_outside,
             world_times,
             crash_report,
             open_mods,
@@ -938,9 +969,10 @@ pub fn run() {
 mod tests {
     use mcsm_core::{
         Action, BackupSettings, ComposeOption, ComposeOptions, Control, CrashCause, CrashReport,
-        Delays, FailedMod, ModProblem, ModProblemKind, Obstacle, Outcome, PlayHour, PlayerTime,
-        Players, Progress, Reason, Run, ServerState, ServerTasks, StartAgain, StartProblem,
-        StartRequest, Status, Task, TaskState, Usage, Visit, WantedStart,
+        Delays, FailedMod, Home, Invitation, ModProblem, ModProblemKind, Obstacle, Outcome,
+        Outside, OutsideResult, PlayHour, PlayerTime, Players, Progress, Reach, Reason, Run,
+        ServerState, ServerTasks, StartAgain, StartProblem, StartRequest, Status, Task, TaskState,
+        Usage, Visit, WantedStart,
     };
     use serde_json::json;
 
@@ -1234,5 +1266,67 @@ mod tests {
             serde_json::to_value(time).unwrap(),
             json!({ "name": null, "uuid": "1", "played": 61, "lastSeen": 5 })
         );
+    }
+
+    #[test]
+    fn the_interface_can_read_an_invitation() {
+        let invitation = Invitation {
+            homes: vec![Home {
+                name: "Ethernet".into(),
+                address: "192.168.1.20:25570".into(),
+                computer: [192, 168, 1, 20].into(),
+                router: [192, 168, 1, 1].into(),
+            }],
+            hamachi: None,
+            vpn: false,
+            port: Some(25570),
+            reach: Reach::OnlyHere,
+            only: Some([127, 0, 0, 1].into()),
+        };
+        assert_eq!(
+            serde_json::to_value(invitation).unwrap(),
+            json!({
+                "homes": [{
+                    "name": "Ethernet",
+                    "address": "192.168.1.20:25570",
+                    "computer": "192.168.1.20",
+                    "router": "192.168.1.1"
+                }],
+                "hamachi": null,
+                "vpn": false,
+                "port": 25570,
+                "reach": "onlyHere",
+                "only": "127.0.0.1"
+            })
+        );
+        for (reach, name) in [
+            (Reach::Everyone, "everyone"),
+            (Reach::Home, "home"),
+            (Reach::Hamachi, "hamachi"),
+            (Reach::Outside, "outside"),
+            (Reach::Other, "other"),
+            (Reach::Unknown, "unknown"),
+        ] {
+            assert_eq!(serde_json::to_value(reach).unwrap(), name);
+        }
+        let outside = Outside {
+            result: OutsideResult::NoInternet,
+            address: Some("203.0.113.7".into()),
+            ipv6: false,
+        };
+        assert_eq!(
+            serde_json::to_value(outside).unwrap(),
+            json!({ "result": "noInternet", "address": "203.0.113.7", "ipv6": false })
+        );
+        for (result, name) in [
+            (OutsideResult::Answers, "answers"),
+            (OutsideResult::Another, "another"),
+            (OutsideResult::Unsure, "unsure"),
+            (OutsideResult::Silent, "silent"),
+            (OutsideResult::Hidden, "hidden"),
+            (OutsideResult::Unchecked, "unchecked"),
+        ] {
+            assert_eq!(serde_json::to_value(result).unwrap(), name);
+        }
     }
 }

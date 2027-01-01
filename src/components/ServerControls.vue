@@ -2,10 +2,11 @@
 import { computed, onBeforeUpdate, onUpdated, shallowRef, useTemplateRef, watchEffect } from "vue";
 import { useI18n } from "vue-i18n";
 import { looksClosed, type ServerState } from "../api";
+import { insideOf } from "../players";
 import AppDialog from "./AppDialog.vue";
 import TurnArrow from "./TurnArrow.vue";
 
-const { state, busy } = defineProps<{
+const { state, names, busy } = defineProps<{
   /** The name of the server. The home page has these buttons for each one. */
   name: string;
   state: ServerState;
@@ -31,6 +32,7 @@ const canKill = computed(
 const isKnown = computed(() => state.state !== "unknown" || state.port !== null);
 
 const players = computed(() => state.players?.online ?? 0);
+const inside = computed(() => insideOf(state.players, names));
 
 /** The server can close, or start a backup, while the user reads the question. */
 const canStillDoIt = computed(() => {
@@ -144,11 +146,17 @@ function run(action: Action) {
     </AppDialog>
     <AppDialog v-else-if="asked" :title="t(`confirm.${asked}`, { name })" @close="asked = null">
       <p>{{ t(`confirm.${asked}Text`) }}</p>
-      <template v-if="players">
+      <template v-if="inside === 'counted'">
         <p class="font-medium text-warn">{{ t("playersInside", players) }}</p>
         <p v-if="names" class="break-words">{{ names }}</p>
         <p>{{ t("playersInsideText", players) }}</p>
       </template>
+      <p v-else-if="inside === 'named'" class="font-medium break-words text-warn">
+        {{ t("playersNamed", { names }) }}
+      </p>
+      <p v-else-if="inside === 'unknown'" class="font-medium text-warn">
+        {{ t("playersUnknown") }}
+      </p>
       <template #actions>
         <button type="button" class="btn" autofocus @click="asked = null">{{ t("cancel") }}</button>
         <button type="button" class="btn btn-brand" @click="run(asked)">

@@ -438,6 +438,7 @@ mod tests {
             loader: Loader::Vanilla,
             minecraft_version: None,
             port: None,
+            listens: Default::default(),
             container: None,
             service: None,
             data: Some(name.into()),

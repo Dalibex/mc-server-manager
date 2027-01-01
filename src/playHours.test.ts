@@ -89,7 +89,6 @@ const month = (players: (date: Date) => number | null) =>
   hoursFrom("2026-12-01T00:00Z", 28 * 24, (date) => players(date) ?? 0).filter(
     ({ hour }) => players(new Date(hour * 3_600_000)) !== null,
   );
-const isWeekend = (date: Date) => [0, 6].includes(date.getDay());
 
 test("waits for three days of data before it says something", () => {
   liveIn("UTC");
@@ -123,22 +122,35 @@ test("says when people play", () => {
   expect(summaryOf(nights)).toMatchObject({ range: { from: 23, to: 2 }, best: null });
 });
 
+/** The app is open from 16:00 to 23:00, and also in the morning of some days. */
+const withMornings = (days: readonly number[]) =>
+  month((date) => {
+    const hour = date.getHours();
+    if (days.includes(date.getDay()) && hour >= 9 && hour < 13) return hour < 11 ? 3 : 0;
+    if (hour < 16 || hour === 23) return null;
+    return hour >= 19 && hour < 21 ? 1 : 0;
+  });
+
 test("an hour that the app measured on fewer days does not lose players for it", () => {
   liveIn("UTC");
-  // From 16:00 to 23:00, and in the mornings only at the weekend
-  const hours = month((date) => {
-    const hour = date.getHours();
-    if (isWeekend(date) && hour >= 10 && hour < 13) return hour < 12 ? 3 : 0;
-    if (hour < 16 || hour === 23) return null;
-    return hour === 19 || hour === 20 ? 1 : 0;
-  });
   // Those hours have 3, 3, 1 and 1 players when somebody measures them
-  expect(summaryOf(hours)).toEqual({
+  expect(summaryOf(withMornings([1, 2, 3, 4]))).toEqual({
     kind: "played",
-    range: { from: 10, to: 12 },
+    range: { from: 9, to: 11 },
     best: null,
     hasGaps: true,
   });
+});
+
+test("an hour of less than four days of the week is not one of every day", () => {
+  liveIn("UTC");
+  // Four Mondays with three players in the morning, and four weeks of evenings
+  for (const days of [[1], [0, 6], [1, 2, 3]]) {
+    expect(summaryOf(withMornings(days))).toMatchObject({
+      range: { from: 19, to: 21 },
+      hasGaps: true,
+    });
+  }
 });
 
 test("a minute with ten players is not the best hour", () => {

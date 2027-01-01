@@ -63,7 +63,7 @@ useKeptPage({
     failures.value.size > 0 || blocked.value !== null || creationFailure.value !== null,
   problemCount: () => starting.problemCount.value + failedCreations.value,
 });
-const { selected, page, select, openNew, goHome } = useSelection(servers);
+const { selected, page, isInviting, select, openNew, goHome } = useSelection(servers);
 const main = useTemplateRef("main");
 async function showStart() {
   await nextTick();
@@ -73,7 +73,7 @@ async function showStart() {
   if (document.activeElement !== document.body) return;
   main.value.querySelector("h2")?.focus({ preventScroll: true });
 }
-watch([page, () => selected.value?.path], showStart);
+watch([page, () => selected.value?.path, isInviting], showStart);
 const loading = ref(true);
 /** Before that, nobody knows whether there is a folder. */
 const hasSettings = ref(false);
@@ -307,6 +307,7 @@ onMounted(async () => {
       </p>
       <ServerDetails
         v-else-if="selected"
+        v-model:inviting="isInviting"
         :server="selected"
         :state="states.get(selected.path)"
         :busy="busy"

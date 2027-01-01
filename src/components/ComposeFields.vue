@@ -28,7 +28,7 @@ const changeOf = (key: string) => (canChange ? changes[key] : undefined);
 /** Where the value of a field comes from, if it is not in the file. */
 function noteOf({ key, origin }: ComposeField) {
   if (origin === "file" || changeOf(key) !== undefined) return undefined;
-  return origin === "server" ? t("docker.notInFile") : t("docker.default");
+  return t(`docker.origin.${origin}`);
 }
 /** Why the app does not change it. */
 const reasonOf = (obstacle: Obstacle) =>

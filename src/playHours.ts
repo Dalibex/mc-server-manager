@@ -7,6 +7,8 @@ const ENOUGH_MINUTES = 24 * 60;
 const ENOUGH_DATES = 3;
 /** With less, one short visit would look like a full hour. */
 const ENOUGH_OF_HOUR = 30;
+/** The days of the week that an hour needs, because the usual hours are the ones of every day. */
+const ENOUGH_DAYS = 4;
 /** One evening is not a habit. */
 const HABIT_DATES = 2;
 /** The usual hours have most of the players, and they are not half of the day. */
@@ -148,10 +150,11 @@ function rangeOf(week: Week) {
   const byHour = Array.from({ length: 24 }, (_, hour) => {
     // Without the days that nobody measured, because they are not days without players
     const days = knownCells(week.map((day) => day[hour]));
+    const isKnown = days.length >= ENOUGH_DAYS;
     return {
       hour,
-      isKnown: days.length > 0,
-      average: days.length ? total(days) / days.length : 0,
+      isKnown,
+      average: isKnown ? total(days) / days.length : 0,
       playedDates: days.flatMap(({ playedDates }) => [...playedDates]),
     };
   });

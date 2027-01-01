@@ -1,5 +1,5 @@
 import { expect, test } from "vitest";
-import { listPlayers, matches, withoutHidden } from "./players";
+import { insideOf, listPlayers, matches, withoutHidden } from "./players";
 
 const known = (name: string, lastSeen: number | null = 1) => ({ name, uuid: `id-${name}`, lastSeen });
 
@@ -27,4 +27,12 @@ test("finds a player by a part of the name", () => {
   expect(matches(known("Notch"), " OTC ")).toBe(true);
   expect(matches(known("Notch"), "x")).toBe(false);
   expect(matches(known("Notch"), "")).toBe(true);
+});
+
+test("an unknown number of players is not the same as nobody inside", () => {
+  const players = (online: number) => ({ online, max: 9, names: [] });
+  expect(insideOf(players(0), "")).toBe("nobody");
+  expect(insideOf(players(2), "Ana")).toBe("counted");
+  expect(insideOf(null, "Ana")).toBe("named");
+  expect(insideOf(null, "")).toBe("unknown");
 });

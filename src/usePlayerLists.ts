@@ -13,6 +13,7 @@ import {
   type ServerState,
 } from "./api";
 import { useErrorText } from "./errors";
+import { isTrue } from "./gameFields";
 
 export const LISTS = ["whitelist", "operators", "banned"] as const;
 export type ListName = (typeof LISTS)[number];
@@ -34,9 +35,6 @@ export const isPlayerName = (name: string) => new RegExp(`^${NAME_PATTERN}$`).te
  * some seconds to write them. */
 const MOST_LOOKS = 8;
 
-/** The game takes any other text as no. */
-const isYes = (value: string) => value.toLowerCase() === "true";
-
 /** The lists of players of a server. They change through commands of the game, and the whitelist of
  * a closed server through its files. */
 export function usePlayerLists(server: () => Server, state: () => ServerState | undefined) {
@@ -47,7 +45,7 @@ export function usePlayerLists(server: () => Server, state: () => ServerState | 
   const options = shallowRef<GameOptions | null>(null);
   const isWhitelistOn = computed(() => {
     const value = options.value?.["white-list"];
-    return value === undefined ? null : isYes(value);
+    return value === undefined ? null : isTrue(value);
   });
   /** The server creates its options the first time that it starts. */
   const hasNoSwitch = computed(
@@ -55,7 +53,7 @@ export function usePlayerLists(server: () => Server, state: () => ServerState | 
   );
   /** Whether the server asks Mojang for the identifier of each player. */
   const checksAccounts = computed(
-    () => options.value && isYes(options.value["online-mode"] ?? "true"),
+    () => options.value && isTrue(options.value["online-mode"] ?? "true"),
   );
   /** Without account check, the same name with other capital letters is another player. */
   const keyOf = (name: string) => (checksAccounts.value === false ? name : name.toLowerCase());

@@ -1,5 +1,7 @@
 use std::collections::HashMap;
 
+use crate::network::Listens;
+
 use yaml_rust2::{
     Yaml, YamlLoader,
     parser::{Event, Parser},
@@ -13,6 +15,7 @@ pub struct MinecraftService {
     pub kind: Option<String>,
     pub version: Option<String>,
     pub port: Option<u16>,
+    pub listens: Listens,
     /// The folder of this computer with the world, as the file writes it.
     pub data: Option<String>,
 }
@@ -35,12 +38,14 @@ pub fn minecraft_service(text: &str) -> Result<Option<MinecraftService>, String>
     Ok(services
         .iter()
         .find(|(_, service)| is_server(service))
-        .map(|(name, service)| MinecraftService {
+        .map(|(name, service)| (name, service, published(service)))
+        .map(|(name, service, published)| MinecraftService {
             service: name.as_str().map(str::to_owned),
             container: service["container_name"].as_str().map(str::to_owned),
             kind: environment(service, "TYPE"),
             version: environment(service, "VERSION"),
-            port: host_port(service),
+            port: published.map(|(port, _)| port),
+            listens: published.map(|(_, listens)| listens).unwrap_or_default(),
             data: data_folder(service),
         }))
 }
@@ -141,9 +146,39 @@ fn environment(service: &Yaml, key: &str) -> Option<String> {
 
 fn scalar(value: &Yaml) -> Option<String> {
     match value {
-        Yaml::String(text) | Yaml::Real(text) => Some(text.clone()),
+        Yaml::String(text) => Some(text.clone()),
+        Yaml::Real(text) => Some(as_compose_passes_it(text)),
         Yaml::Integer(number) => Some(number.to_string()),
         _ => None,
+    }
+}
+
+/// Compose reads a plain value of a map as a number or a switch if it can, and writes it again: 1.20
+/// becomes 1.2.
+pub fn as_compose_passes_it(text: &str) -> String {
+    let plain = text.replace('_', "");
+    let (sign, digits) = match plain.strip_prefix(['+', '-']) {
+        Some(digits) if plain.starts_with('-') => ("-", digits),
+        Some(digits) => ("", digits),
+        None => ("", &*plain),
+    };
+    let radixes = [("0x", 16), ("0b", 2), ("0o", 8), ("0", 8)];
+    let mut whole = radixes.iter().filter_map(|(start, radix)| {
+        let digits = digits.strip_prefix(start)?;
+        i64::from_str_radix(digits, *radix).ok()
+    });
+    if let Some(number) = whole.next() {
+        return format!("{sign}{number}");
+    }
+    let is_number = digits.starts_with(|first: char| first.is_ascii_digit() || first == '.')
+        && digits.contains(|letter: char| letter.is_ascii_digit());
+    match plain.parse::<i64>() {
+        Ok(number) => number.to_string(),
+        Err(_) => match plain.parse::<f64>() {
+            Ok(number) if is_number => number.to_string(),
+            _ if matches!(Yaml::from_str(text), Yaml::Boolean(_)) => text.to_lowercase(),
+            _ => text.to_owned(),
+        },
     }
 }
 
@@ -168,18 +203,24 @@ fn data_folder(service: &Yaml) -> Option<String> {
     })
 }
 
-/// Reads both forms of `ports`. The short one is: `"host:container"` or `"ip:host:container"`.
-fn host_port(service: &Yaml) -> Option<u16> {
+/// The port of this computer for the server, and the address where Docker opens it. It reads both
+/// forms of `ports`. The short one is: `"host:container"` or `"ip:host:container"`.
+fn published(service: &Yaml) -> Option<(u16, Listens)> {
     service["ports"].as_vec()?.iter().find_map(|port| {
         if scalar(&port["target"]).as_deref() == Some(SERVER_PORT) {
-            return scalar(&port["published"])?.parse().ok();
+            let listens = Listens::of(scalar(&port["host_ip"]).as_deref());
+            return Some((scalar(&port["published"])?.parse().ok()?, listens));
         }
         let text = port.as_str()?.trim_end_matches("/tcp");
         let (host, container) = text.rsplit_once(':')?;
         if container != SERVER_PORT {
             return None;
         }
-        host.rsplit(':').next()?.parse().ok()
+        let (ip, port) = match host.rsplit_once(':') {
+            Some((ip, port)) => (Some(ip), port),
+            None => (None, host),
+        };
+        Some((port.parse().ok()?, Listens::of(ip)))
     })
 }
 
@@ -204,6 +245,10 @@ services:
         let service = minecraft_service(text).unwrap().unwrap();
         assert_eq!(service.container.as_deref(), Some("navidad"));
         assert_eq!(service.kind.as_deref(), Some("FABRIC"));
+        // Compose reads a plain 1.20 as a number
+        assert_eq!(service.version.as_deref(), Some("1.2"));
+        let quoted = text.replace("1.20", "'1.20'");
+        let service = minecraft_service(&quoted).unwrap().unwrap();
         assert_eq!(service.version.as_deref(), Some("1.20"));
         assert_eq!(service.port, Some(25570));
     }
@@ -214,6 +259,31 @@ services:
         let service = minecraft_service(text).unwrap().unwrap();
         assert_eq!(service.kind.as_deref(), Some("PAPER"));
         assert_eq!(service.port, Some(25566));
+        assert!(service.listens.is_only_here());
+    }
+
+    #[test]
+    fn reads_the_address_where_docker_opens_the_port() {
+        let at = |ip: &str| Listens::At(ip.parse().unwrap());
+        for (port, expected) in [
+            ("'25570:25565'", Listens::Everywhere),
+            ("'0.0.0.0:25570:25565'", Listens::Everywhere),
+            ("'127.0.0.1:25570:25565'", at("127.0.0.1")),
+            ("'[::1]:25570:25565'", at("::1")),
+            ("'192.168.1.20:25570:25565'", at("192.168.1.20")),
+            ("'${IP:-127.0.0.1}:25570:25565'", Listens::Unknown),
+            ("{ target: 25565, published: 25570 }", Listens::Everywhere),
+            (
+                "{ target: 25565, published: 25570, host_ip: 127.0.0.1 }",
+                at("127.0.0.1"),
+            ),
+        ] {
+            let text =
+                format!("services: {{ mc: {{ image: itzg/minecraft-server, ports: [{port}] }} }}");
+            let service = minecraft_service(&text).unwrap().unwrap();
+            let found = (service.port, service.listens);
+            assert_eq!(found, (Some(25570), expected), "{port}");
+        }
     }
 
     #[test]

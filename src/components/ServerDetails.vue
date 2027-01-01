@@ -23,6 +23,7 @@ import ServerCrash from "./ServerCrash.vue";
 import ServerFolder from "./ServerFolder.vue";
 import ServerHealth from "./ServerHealth.vue";
 import ServerIcon from "./ServerIcon.vue";
+import ServerInvite from "./ServerInvite.vue";
 import ServerPlayers from "./ServerPlayers.vue";
 import ServerStatus from "./ServerStatus.vue";
 import ServerTasks from "./ServerTasks.vue";
@@ -54,6 +55,8 @@ const emit = defineEmits<{
   /** The user has read why the last action failed. */
   forgetFailure: [];
 }>();
+/** The page to invite friends is on the screen, in the place of the rest. */
+const isInviting = defineModel<boolean>("inviting", { required: true });
 const { t, d } = useI18n();
 
 const errorText = useErrorText();
@@ -133,6 +136,11 @@ function forgetFailure() {
   controls.value?.focus();
 }
 
+function openAccess() {
+  tab.value = "access";
+  isInviting.value = false;
+}
+
 const port = computed(() => state?.port ?? server.port);
 const isOff = computed(() => state?.state === "stopped");
 const reason = computed(() => (state && "reason" in state ? state.reason : null));
@@ -153,7 +161,15 @@ async function goTo(name: (typeof TABS)[number]) {
 </script>
 
 <template>
-  <article class="flex min-h-full flex-col gap-5">
+  <ServerInvite
+    v-if="isInviting"
+    :key="`invite-${server.path}`"
+    :server="server"
+    :state="state"
+    @back="isInviting = false"
+    @open-access="openAccess"
+  />
+  <article v-else class="flex min-h-full flex-col gap-5">
     <header class="grid grid-cols-[minmax(0,1fr)] gap-3">
       <!-- A narrow window needs the room for the name and the buttons -->
       <div class="@container overflow-hidden rounded-2xl bg-raised">
@@ -209,19 +225,24 @@ async function goTo(name: (typeof TABS)[number]) {
                 </p>
               </div>
             </div>
-            <ServerControls
-              v-if="state"
-              ref="controls"
-              :key="server.path"
-              :name="server.name"
-              :state="state"
-              :names="onlineNames"
-              :busy="busy || waitText !== null"
-              @start="emit('start')"
-              @stop="emit('stop')"
-              @restart="emit('restart')"
-              @kill="emit('kill')"
-            />
+            <div class="flex flex-wrap items-center gap-2">
+              <button type="button" class="btn btn-brand" @click="isInviting = true">
+                {{ t("invite.action") }}
+              </button>
+              <ServerControls
+                v-if="state"
+                ref="controls"
+                :key="server.path"
+                :name="server.name"
+                :state="state"
+                :names="onlineNames"
+                :busy="busy || waitText !== null"
+                @start="emit('start')"
+                @stop="emit('stop')"
+                @restart="emit('restart')"
+                @kill="emit('kill')"
+              />
+            </div>
           </div>
         </div>
       </div>

@@ -645,6 +645,46 @@ export const openMods = (server: Server) => invoke<void>("open_mods", { server: 
 export const openFolder = (server: Server) =>
   invoke<void>("open_folder", { server: server.path });
 
+/** Opens a page in the browser of the user. The core knows its address. */
+export const openLink = (link: "hamachi") => invoke<void>("open_link", { link });
+
+/** The addresses of this computer for the people who want to join a server. */
+export interface Invitation {
+  /** The networks of this computer that have a router. The first one is the way to the internet. The
+   * `address` has the port when the game needs it, and the `computer` never has it. */
+  homes: { name: string; address: string; computer: string; router: string }[];
+  hamachi: string | null;
+  /** The way to the internet leaves by an adapter that a program made. */
+  vpn: boolean;
+  port: number | null;
+  /** Who can reach the server, because of the address where it listens. */
+  reach: "everyone" | "onlyHere" | "home" | "hamachi" | "outside" | "other" | "unknown";
+  /** The only address where it accepts players, if there is only one. */
+  only: string | null;
+}
+export const invitation = (server: Server) =>
+  invoke<Invitation>("invitation", { server: server.path });
+
+export interface Outside {
+  /** `another` is a server that does not look like this one, and `unsure` one that nobody could
+   * compare. With `unchecked`, a service failed, and nobody knows whether the server answers. */
+  result:
+    | "answers"
+    | "another"
+    | "unsure"
+    | "silent"
+    | "hidden"
+    | "unchecked"
+    | "noInternet";
+  address: string | null;
+  /** Only the people who have IPv6 too can use that address. */
+  ipv6: boolean;
+}
+/** Asks services on the internet whether a running server answers from outside. They receive the
+ * public address of this computer. */
+export const checkFromOutside = (server: Server) =>
+  invoke<Outside>("check_from_outside", { server: server.path });
+
 /** What a container uses. Docker needs one or two seconds to measure it. */
 export const dockerUsage = (server: Server) =>
   invoke<{
