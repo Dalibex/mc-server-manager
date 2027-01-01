@@ -186,6 +186,8 @@ export function useStart({ servers, states, refresh }: Options) {
     stopWaiting(server: Server) {
       stopWaiting(server);
       setRestarting(server.path, false);
+      // The core is the one that starts it, and a stop keeps it off
+      if (states.value.get(server.path)?.willStart) void stop(server);
     },
     stopAllWaiting,
     /** The user has read why the last action failed. */

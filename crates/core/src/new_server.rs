@@ -17,7 +17,7 @@ use ureq::Agent;
 use crate::{
     download::{self, STALL_LIMIT, hex, is_plain_path},
     files,
-    launch::{self, LaunchSettings},
+    launch::{self, LaunchChanges},
     options, properties,
     version::numbers,
 };
@@ -439,8 +439,8 @@ fn write_files(folder: &Path, plan: &NewServer) -> io::Result<()> {
     let message = options::escape(plan.name.trim());
     let options = format!("server-port={}\nmotd={message}\n", plan.port);
     files::replace(&folder.join(properties::FILE), options)?;
-    let settings = LaunchSettings {
-        memory_mb: Some(plan.memory_mb),
+    let settings = LaunchChanges {
+        memory_mb: Some(Some(plan.memory_mb)),
         ..Default::default()
     };
     launch::save_settings(folder, &settings)?;

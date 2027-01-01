@@ -8,10 +8,10 @@ use std::{
         atomic::{AtomicBool, AtomicUsize, Ordering},
     },
     thread,
-    time::{Duration, Instant},
+    time::{Duration, Instant, SystemTime},
 };
 
-use mcsm_core::{Closing, Manager as Servers, NeedsApp, StartRequest, Status};
+use mcsm_core::{Closing, Manager as Servers, NeedsApp, StartRequest, Status, WantedStart};
 use serde::Serialize;
 use tauri::{
     AppHandle, Emitter, Manager, State, WebviewWindowBuilder, Window,
@@ -37,7 +37,8 @@ pub struct Background {
     is_wanted: AtomicBool,
     /// How the last save from the icon went, for each server, and when.
     saved: Mutex<HashMap<PathBuf, (bool, Instant)>>,
-    wanted_start: Mutex<Option<PathBuf>>,
+    /// The servers that could not start without the user, in turn.
+    wanted_starts: Mutex<Vec<WantedStart>>,
     /// How many times the user has tried to close the window, and the last one that the page has
     /// noticed.
     questions: AtomicUsize,
@@ -94,6 +95,21 @@ impl Background {
             .lock()
             .unwrap_or_else(PoisonError::into_inner);
         closed_at.is_some_and(|moment| servers.has_failed_order_since(moment))
+    }
+
+    /// The window has to ask or to explain something about the start of a server.
+    fn want_start(&self, wanted: WantedStart) {
+        let list = self.wanted_starts.lock();
+        let mut list = list.unwrap_or_else(PoisonError::into_inner);
+        // The user only has to answer once for each server
+        list.retain(|one| one.server != wanted.server);
+        list.push(wanted);
+    }
+
+    fn next_wanted_start(&self) -> Option<WantedStart> {
+        let list = self.wanted_starts.lock();
+        let mut list = list.unwrap_or_else(PoisonError::into_inner);
+        (!list.is_empty()).then(|| list.remove(0))
     }
 
     /// Why Windows has to wait.
@@ -209,9 +225,10 @@ pub fn watch_backups(app: AppHandle) {
     });
 }
 
-/// Measures the servers, also without a window, and keeps the result for the next time. The players
+/// Measures the servers and does their tasks, also without a window, and keeps the result for the
+/// next time. The players
 /// come from the checks of the page, of `watch_backups` and of the tray.
-pub fn watch_usage(app: AppHandle) {
+pub fn watch_servers(app: AppHandle) {
     const PAUSE: Duration = Duration::from_secs(5);
     /// Five minutes
     const SAVE_EVERY: u32 = 60;
@@ -221,11 +238,28 @@ pub fn watch_usage(app: AppHandle) {
             for _ in 0..SAVE_EVERY {
                 thread::sleep(PAUSE);
                 servers.measure();
+                run_tasks(&app);
             }
             let _ = servers.save_usage();
             let _ = servers.save_play_hours();
+            let _ = servers.save_task_log();
         }
     });
+}
+
+/// Does the tasks of the servers whose hour has come. If a server needs an answer to start again, the
+/// window opens with the question, as after a start from the menu.
+fn run_tasks(app: &AppHandle) {
+    let background = app.state::<Background>();
+    let texts = background.texts().chat();
+    let stuck = app.state::<Servers>().run_tasks(SystemTime::now(), &texts);
+    if stuck.is_empty() {
+        return;
+    }
+    for wanted in stuck {
+        background.want_start(wanted);
+    }
+    open_window(app);
 }
 
 /// Saves and closes the servers of the app, and then closes the app. A new start cancels it.
@@ -612,10 +646,10 @@ fn run_action(app: &AppHandle, action: Action, path: &Path) {
                 Err(error) => Err(texts.explain(&crate::explain(error))),
                 // The window has the question and its answers
                 Ok(Some(_)) => {
-                    *background
-                        .wanted_start
-                        .lock()
-                        .unwrap_or_else(PoisonError::into_inner) = Some(server.path.clone());
+                    background.want_start(WantedStart {
+                        server: server.path.clone(),
+                        request: StartRequest::default(),
+                    });
                     open_window(app);
                     return;
                 }
@@ -646,14 +680,11 @@ fn run_action(app: &AppHandle, action: Action, path: &Path) {
     }
 }
 
-/// The server that the user wanted to start from the icon, and that needs an answer in the window.
+/// The next server that the user wanted to start from the icon, or that a task has stopped, and that
+/// needs an answer in the window.
 #[tauri::command]
-pub fn take_wanted_start(background: State<'_, Background>) -> Option<PathBuf> {
-    let mut wanted = background
-        .wanted_start
-        .lock()
-        .unwrap_or_else(PoisonError::into_inner);
-    wanted.take()
+pub fn take_wanted_start(background: State<'_, Background>) -> Option<WantedStart> {
+    background.next_wanted_start()
 }
 
 /// Shows the window, or creates it again after `keep_in_background`.
@@ -695,5 +726,37 @@ pub fn show_window(app: AppHandle) {
             // Without a window, the icon is the only way back
             background.is_active.store(true, Ordering::SeqCst);
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_window_asks_about_each_server_in_turn_and_once() {
+        let background = Background::default();
+        let want = |server: &str, port| {
+            background.want_start(WantedStart {
+                server: server.into(),
+                request: StartRequest {
+                    port,
+                    ..Default::default()
+                },
+            });
+        };
+        want("one", None);
+        want("two", None);
+        want("three", None);
+        // It has failed again, now with another port
+        want("one", Some(25570));
+        let next = || {
+            let wanted = background.next_wanted_start()?;
+            Some((wanted.server, wanted.request.port))
+        };
+        assert_eq!(next(), Some(("two".into(), None)));
+        assert_eq!(next(), Some(("three".into(), None)));
+        assert_eq!(next(), Some(("one".into(), Some(25570))));
+        assert_eq!(next(), None);
     }
 }

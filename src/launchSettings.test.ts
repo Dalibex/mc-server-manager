@@ -14,10 +14,10 @@ beforeEach(() => {
   vi.spyOn(api, "launchOptions").mockReset().mockImplementation(async () => answer());
   vi.spyOn(api, "saveLaunchSettings")
     .mockReset()
-    .mockImplementation(async (_, settings) => {
+    .mockImplementation(async (_, changes) => {
       // A slow disk
       await new Promise((resolve) => setTimeout(resolve, 5));
-      file = settings;
+      file = { ...file, ...changes };
       return answer();
     });
 });
@@ -45,6 +45,11 @@ test("two parts of the window change only their own fields", async () => {
     extraArgs: "",
     backups: { everyMinutes: 30, keep: 5 },
   });
+});
+
+test("a save sends only what has changed", async () => {
+  await changeLaunchSettings(one, () => ({ memoryMb: null }));
+  expect(api.saveLaunchSettings).toHaveBeenCalledWith(one, { memoryMb: null });
 });
 
 test("a reading waits for the save on its way", async () => {

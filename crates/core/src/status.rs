@@ -529,7 +529,11 @@ pub(crate) mod tests {
         net::{TcpListener, TcpStream},
         path::Path,
         process::{Child, Command, Stdio},
-        sync::mpsc,
+        sync::{
+            Arc,
+            atomic::{AtomicU32, Ordering},
+            mpsc,
+        },
     };
 
     use super::*;
@@ -657,8 +661,19 @@ pub(crate) mod tests {
             Self::with(listener, r#"{"players":{"online":1,"max":5}}"#)
         }
 
-        /// The text is short, so that its length is one byte.
         pub(crate) fn with(listener: &TcpListener, text: &'static str) -> Self {
+            Self::with_text(listener, || text.to_owned())
+        }
+
+        pub(crate) fn with_players(listener: &TcpListener, online: Arc<AtomicU32>) -> Self {
+            Self::with_text(listener, move || {
+                let online = online.load(Ordering::SeqCst);
+                format!(r#"{{"players":{{"online":{online},"max":5}}}}"#)
+            })
+        }
+
+        /// The text is short, so that its length is one byte.
+        fn with_text(listener: &TcpListener, text: impl Fn() -> String + Send + 'static) -> Self {
             let listener = listener.try_clone().unwrap();
             listener.set_nonblocking(true).unwrap();
             let (stop, stopped) = mpsc::channel();
@@ -666,7 +681,7 @@ pub(crate) mod tests {
                 while stopped.try_recv().is_err() {
                     if let Ok((stream, _)) = listener.accept() {
                         // Another test can look whether this port is free
-                        let _ = answer(stream, text);
+                        let _ = answer(stream, &text());
                     }
                     thread::sleep(Duration::from_millis(5));
                 }

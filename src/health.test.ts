@@ -18,6 +18,7 @@ const running: ServerState = {
   error: null,
   work: null,
   result: null,
+  willStart: false,
 };
 const stopped: ServerState = { ...running, state: "stopped", reason: null, delays: null };
 const backup = (fileName: string, daysAgo: number) =>

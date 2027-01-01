@@ -34,6 +34,7 @@ const quiet = {
   error: null,
   work: null,
   result: null,
+  willStart: false,
 };
 const running: api.ServerState = {
   state: "running",
@@ -179,6 +180,16 @@ test("a restart ends if the user cancels it or the server cannot stop", async ()
   await starting.restart(one);
   expect(starting.restarting.value.size).toBe(0);
   expect(starting.failures.value.get(one.path)).toBe("code:denied");
+});
+
+test("the user can also cancel a start that belongs to the core", async () => {
+  const { starting, setState } = setUp();
+  starting.stopWaiting(one);
+  expect(stop).not.toHaveBeenCalled();
+  // A task restarts it, or it has closed by itself
+  await setState({ ...stopped, willStart: true });
+  starting.stopWaiting(one);
+  expect(stop).toHaveBeenCalledExactlyOnceWith(one);
 });
 
 test("a restart continues when the user starts another server or closes its question", async () => {

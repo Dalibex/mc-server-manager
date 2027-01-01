@@ -62,6 +62,8 @@ export type ServerState = Status & {
   work: { kind: WorkKind; stage: "copying" | "checking" | null; percent: number } | null;
   /** How the last one ended, until the user dismisses it. The time is in seconds. */
   result: { kind: WorkKind; error: WorkError | null; time: number } | null;
+  /** The app is about to start it again by itself, unless the user stops it. */
+  willStart: boolean;
 };
 
 /** A player who is inside. */
@@ -310,8 +312,86 @@ export const serverStates = (servers: Server[]) =>
 export const launchOptions = (server: Server) =>
   invoke<LaunchOptions>("launch_options", { server: server.path });
 
-export const saveLaunchSettings = (server: Server, settings: LaunchSettings) =>
-  invoke<LaunchOptions>("save_launch_settings", { server: server.path, settings });
+/** The settings that are not in `changes` stay as they are. */
+export const saveLaunchSettings = (server: Server, changes: Partial<LaunchSettings>) =>
+  invoke<LaunchOptions>("save_launch_settings", { server: server.path, changes });
+
+/** What a task does. */
+export type TaskAction =
+  | {
+      kind: "restart";
+      /** How long before it the app tells the players. With zero, it does not. */
+      warnMinutes: number;
+      waitsForPlayers: boolean;
+    }
+  | { kind: "message"; text: string }
+  | { kind: "command"; command: string };
+
+export type Task = {
+  /** The core gives one to a new task, which has an empty one. */
+  id: string;
+  isOn: boolean;
+  /** From Monday, which is 1, to Sunday, which is 7. */
+  days: number[];
+  /** In the clock of the computer. */
+  hour: number;
+  minute: number;
+} & TaskAction;
+
+/** Why a task was not done, or that it was. */
+export type TaskOutcome =
+  | {
+      code:
+        | "done"
+        | "appClosed"
+        | "asleep"
+        | "serverOff"
+        | "players"
+        | "hiddenPlayers"
+        | "busy"
+        | "stopped"
+        | "needsAnswer"
+        | "cannotStart"
+        | "unreadable";
+    }
+  | { code: "failed"; detail: string };
+
+/** A task and how it goes. The times are in seconds since 1970. */
+export type TaskState = Task & {
+  /** The last time. */
+  last: { time: number; outcome: TaskOutcome } | null;
+  now: { state: "waiting"; until: number } | { state: "running" } | null;
+};
+
+export interface StartAgain {
+  isOn: boolean;
+  /** How many times in a row. */
+  times: number;
+}
+
+export interface ServerTasks {
+  tasks: TaskState[];
+  /** How many tasks only another version of the app understands. */
+  unknown: number;
+  /** Whether the app starts the server again when it closes by itself. */
+  startAgain: StartAgain;
+  /** It closed too many times in a row, so the app has stopped trying. */
+  hasGivenUp: boolean;
+  backups: BackupSettings;
+}
+
+export const serverTasks = (server: Server) =>
+  invoke<ServerTasks>("server_tasks", { server: server.path });
+
+/** Adds a task if its `id` is empty, or changes the one that has it. */
+export const saveTask = (server: Server, task: Task) =>
+  invoke<ServerTasks>("save_task", { server: server.path, task });
+
+export const deleteTask = (server: Server, id: string) =>
+  invoke<ServerTasks>("delete_task", { server: server.path, id });
+
+export const saveStartAgain = (server: Server, startAgain: StartAgain) =>
+  invoke<ServerTasks>("save_start_again", { server: server.path, startAgain });
 
 export interface JavaRelease {
   version: string;
@@ -663,6 +743,9 @@ export const TRAY_TEXTS = [
   "askQuitRestarting",
   "askQuitCreating",
   "askQuitUnsaved",
+  "restartIn",
+  "restartInOne",
+  "restartWaits",
 ] as const;
 export type TrayTexts = Record<(typeof TRAY_TEXTS)[number], string> & {
   /** The text of each code of an error. */
@@ -670,8 +753,14 @@ export type TrayTexts = Record<(typeof TRAY_TEXTS)[number], string> & {
 };
 export const setTrayTexts = (texts: TrayTexts) => invoke<void>("set_tray_texts", { texts });
 
-/** The server that the user wanted to start from the hidden icon, if it needs an answer here. */
-export const takeWantedStart = () => invoke<string | null>("take_wanted_start");
+/** The path of a server, and how it was running if the app had closed it. */
+export interface WantedStart {
+  server: string;
+  request: StartRequest;
+}
+/** The next server that needs an answer here to start: the user wanted it from the hidden icon, or
+ * the app had to start it by itself. */
+export const takeWantedStart = () => invoke<WantedStart | null>("take_wanted_start");
 /** The same, when the window was already open. */
 export const onStartWanted = (look: () => void) => listen("start-wanted", look);
 

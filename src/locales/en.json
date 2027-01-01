@@ -263,13 +263,13 @@
   "leave": {
     "title": {
       "servers": "A server is running",
-      "backups": "Automatic backups are on",
+      "backups": "There are automatic backups or tasks",
       "tray": "The app goes on in the hidden icons",
       "unsaved": "There are changes without saving"
     },
     "text": {
       "servers": "If you close the app, it saves the world and stops the server first. You can also leave it running, and the app stays in the hidden icons until the server stops.",
-      "backups": "Your server continues without the app, but its automatic backups only work while the app is open. It can stay in the hidden icons.",
+      "backups": "Your server continues without the app, but its automatic backups and its tasks only work while the app is open. It can stay in the hidden icons.",
       "tray": "They are in the taskbar, behind the arrow next to the clock. From there, the app goes on with your servers and their automatic backups, and you can open it again. To change it, go to the settings of the app.",
       "unsaved": "The options of a server have changes that you have not saved. If you close the app, they are lost.",
       "trayOther": "Its icon is with the other icons of the system. From there, the app goes on with your servers and their automatic backups, and you can open it again. To change it, go to the settings of the app."
@@ -307,6 +307,7 @@
     "console": "Console",
     "players": "Players",
     "backups": "Backups",
+    "tasks": "Tasks",
     "settings": "Settings",
     "access": "Access"
   },
@@ -403,6 +404,109 @@
     },
     "otherProgram": "This server also has backups of another program. If that program creates them by itself, keep the ones of the app off: two backups at once can spoil each other."
   },
+  "tasks": {
+    "add": "Add a task",
+    "needsApp": "The app has to be open, or in the hidden icons.",
+    "empty": "There are no tasks yet. You can add a restart every night, for example.",
+    "error": "The tasks could not be read or saved",
+    "unknown": "There is {n} task of another version of the app, and this one does not do it. | There are {n} tasks of another version of the app, and this one does not do them.",
+    "kind": {
+      "label": "What it does",
+      "restart": "Restart",
+      "message": "Message",
+      "command": "Command"
+    },
+    "change": "Change",
+    "changeOne": "Change the task: {task}",
+    "delete": "Delete",
+    "deleteOne": "Delete the task: {task}",
+    "deleteTitle": "Delete this task?",
+    "everyDay": "Every day {at}",
+    "weekdays": "Monday to Friday {at}",
+    "onDays": "On {days} {at}",
+    "at": "at {time} | at {time}",
+    "and": "{others} and {last}",
+    "days": {
+      "1": "Mondays",
+      "2": "Tuesdays",
+      "3": "Wednesdays",
+      "4": "Thursdays",
+      "5": "Fridays",
+      "6": "Saturdays",
+      "7": "Sundays"
+    },
+    "restart": {
+      "both": "It warns in the chat {minutes} minutes before, and waits if somebody plays.",
+      "warns": "It warns in the chat {minutes} minutes before.",
+      "waits": "It waits if somebody plays.",
+      "none": "It does not warn, and does not wait if somebody plays."
+    },
+    "writes": "It writes in the chat: {text}",
+    "sends": "It sends to the console: {command}",
+    "last": {
+      "today": "Last time: today {at}",
+      "yesterday": "Last time: yesterday {at}",
+      "earlier": "Last time: {date} {at}"
+    },
+    "notDone": {
+      "today": "Not done today {at}: {reason}",
+      "yesterday": "Not done yesterday {at}: {reason}",
+      "earlier": "Not done on {date} {at}: {reason}"
+    },
+    "reason": {
+      "appClosed": "the app was closed",
+      "asleep": "the computer was asleep",
+      "serverOff": "the server was not running",
+      "players": "people were playing",
+      "hiddenPlayers": "the server does not say whether somebody plays",
+      "busy": "the server was busy, for example with a backup",
+      "stopped": "you stopped the server before",
+      "needsAnswer": "the server stopped, and it needs an answer from you to start",
+      "cannotStart": "the app could not start it again",
+      "unreadable": "the app could not read the file gestor.json of the server"
+    },
+    "until": "until {time} | until {time}",
+    "waiting": "It waits until nobody plays and no backup is in progress, {until} at the latest.",
+    "running": "In progress",
+    "form": {
+      "add": "Add a task",
+      "change": "Change the task",
+      "days": "Days",
+      "hour": "Time",
+      "warn": "Warn in the chat",
+      "noWarning": "No warning",
+      "before": "{minutes} minutes before",
+      "wait": "Wait if somebody plays",
+      "waitText": "It restarts when nobody is left. If somebody still plays after 3 hours, it does not restart that day.",
+      "surprise": "The server restarts even if people are playing, and nobody knows it before.",
+      "text": "Message for the chat",
+      "command": "Command",
+      "commandHelp": "As in the console, for example: time set day",
+      "noDays": "Choose at least one day.",
+      "noHour": "Write the time.",
+      "noText": "Write the message.",
+      "badCommand": "Write a command. It cannot start with a hyphen.",
+      "save": "Save"
+    },
+    "backups": {
+      "title": "Automatic backups",
+      "every": "Every {n} minute with people playing | Every {n} minutes with people playing",
+      "none": "There are no automatic backups",
+      "open": "Go to Backups"
+    },
+    "startAgain": {
+      "title": "Start it again if it crashes",
+      "text": "If the server closes by itself, the app waits 10 seconds and starts it again. It does not do it when you stop it.",
+      "times": "Times in a row",
+      "timesText": "After the last one, the app stops trying and says it. The count begins again when the server runs for 30 minutes.",
+      "givenUp": "The server closed by itself too many times in a row, so the app has stopped starting it. Look at its last lines before you start it."
+    },
+    "chat": {
+      "restartIn": "The server restarts in {minutes} minutes.",
+      "restartInOne": "The server restarts in 1 minute.",
+      "restartWaits": "If somebody is still playing, it waits."
+    }
+  },
   "work": {
     "backup": "Backing up",
     "automaticBackup": "Backing up automatically",
@@ -423,6 +527,7 @@
   },
   "restart": "Restart",
   "restarting": "It starts again when it has saved and stopped.",
+  "startingAgain": "It starts again in a few seconds.",
   "playersInside": "{n} player is inside | {n} players are inside",
   "playersInsideText": "They will be disconnected. | They will be disconnected.",
   "times": {

@@ -25,11 +25,12 @@ import ServerHealth from "./ServerHealth.vue";
 import ServerIcon from "./ServerIcon.vue";
 import ServerPlayers from "./ServerPlayers.vue";
 import ServerStatus from "./ServerStatus.vue";
+import ServerTasks from "./ServerTasks.vue";
 import ServerUsage from "./ServerUsage.vue";
 import ServerWork from "./ServerWork.vue";
 import TabList from "./TabList.vue";
 
-const { server, state, busy } = defineProps<{
+const { server, state, busy, waitingFor } = defineProps<{
   server: Server;
   state: ServerState | undefined;
   /** An action of the user is in progress. */
@@ -57,7 +58,15 @@ const { t, d } = useI18n();
 
 const errorText = useErrorText();
 const id = useId();
-const TABS = ["summary", "console", "players", "access", "backups", "settings"] as const;
+const TABS = [
+  "summary",
+  "console",
+  "players",
+  "access",
+  "backups",
+  "tasks",
+  "settings",
+] as const;
 /** It stays when the user goes from one server to another. From the home page, each one opens with its
  * summary. */
 const tab = shallowRef<(typeof TABS)[number]>("summary");
@@ -70,8 +79,23 @@ const tabTexts = computed(() => ({
   players: t("tabs.players"),
   access: t("tabs.access"),
   backups: t("tabs.backups"),
+  tasks: t("tabs.tasks"),
   settings: t("tabs.settings"),
 }));
+
+/** The button that asks for it disappears, so the focus goes to the tab. */
+async function openBackups() {
+  tab.value = "backups";
+  await nextTick();
+  document.getElementById(`${id}-backups`)?.focus();
+}
+
+/** Why the buttons wait: this page or the core is about to start the server. */
+const waitText = computed(() => {
+  if (waitingFor && waitingFor !== server.name) return t("waitingFor", { name: waitingFor });
+  if (!waitingFor && !state?.willStart) return null;
+  return t(state && looksClosed(state) ? "startingAgain" : "restarting");
+});
 
 const facts = computed(() => [
   { label: t("type"), value: t(`loader.${server.loader}`), loader: server.loader },
@@ -192,7 +216,7 @@ async function goTo(name: (typeof TABS)[number]) {
               :name="server.name"
               :state="state"
               :names="onlineNames"
-              :busy="busy || waitingFor !== null"
+              :busy="busy || waitText !== null"
               @start="emit('start')"
               @stop="emit('stop')"
               @restart="emit('restart')"
@@ -202,10 +226,8 @@ async function goTo(name: (typeof TABS)[number]) {
         </div>
       </div>
       <div class="busy-track" :class="{ 'is-busy': isChanging }" aria-hidden="true" />
-      <p v-if="waitingFor" role="status" class="flex flex-wrap items-center gap-3 text-muted">
-        <span class="min-w-0 wrap-anywhere">
-          {{ waitingFor === server.name ? t("restarting") : t("waitingFor", { name: waitingFor }) }}
-        </span>
+      <p v-if="waitText" role="status" class="flex flex-wrap items-center gap-3 text-muted">
+        <span class="min-w-0 wrap-anywhere">{{ waitText }}</span>
         <button type="button" class="btn" @click="emit('cancel')">{{ t("cancel") }}</button>
       </p>
       <div
@@ -295,6 +317,12 @@ async function goTo(name: (typeof TABS)[number]) {
         :server="server"
         :state="state"
         @changed="emit('changed')"
+      />
+      <ServerTasks
+        v-else-if="tab === 'tasks'"
+        :key="`tasks-${server.path}`"
+        :server="server"
+        @open-backups="openBackups"
       />
       <template v-else-if="tab === 'settings'">
         <LaunchSettings

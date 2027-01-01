@@ -24,7 +24,7 @@ async function change(event: Event) {
     <input
       :id="id"
       type="checkbox"
-      class="mt-1 size-4"
+      class="mt-1 size-4 shrink-0"
       :checked="isOn"
       :aria-describedby="`${id}-text`"
       @change="change"

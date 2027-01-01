@@ -263,13 +263,13 @@
   "leave": {
     "title": {
       "servers": "Hay un server encendido",
-      "backups": "Hay copias automáticas activas",
+      "backups": "Hay copias o tareas automáticas",
       "tray": "La app sigue en los iconos ocultos",
       "unsaved": "Hay cambios sin guardar"
     },
     "text": {
       "servers": "Si cierras la app, antes guarda el mundo y apaga el server. También puedes dejarlo encendido, y la app se queda en los iconos ocultos hasta que se apague.",
-      "backups": "Tu server sigue encendido sin la app, pero sus copias automáticas solo se hacen con ella abierta. Puede quedarse en los iconos ocultos.",
+      "backups": "Tu server sigue encendido sin la app, pero sus copias automáticas y sus tareas solo se hacen con ella abierta. Puede quedarse en los iconos ocultos.",
       "tray": "Están en la barra de tareas, en la flecha que hay junto al reloj. Desde ahí la app sigue cuidando tus servers y haciendo las copias automáticas, y puedes volver a abrirla. Para que no lo haga, cámbialo en Ajustes.",
       "unsaved": "Las opciones de algún server tienen cambios que no has guardado. Si cierras la app, se pierden.",
       "trayOther": "Su icono está con los demás iconos del sistema. Desde ahí la app sigue cuidando tus servers y haciendo las copias automáticas, y puedes volver a abrirla. Para que no lo haga, cámbialo en Ajustes."
@@ -307,6 +307,7 @@
     "console": "Consola",
     "players": "Jugadores",
     "backups": "Copias",
+    "tasks": "Tareas",
     "settings": "Ajustes",
     "access": "Acceso"
   },
@@ -403,6 +404,109 @@
     },
     "otherProgram": "Este server también tiene copias de otro programa. Si ese programa las hace solo, no actives las de la app: dos copias a la vez pueden estropearse."
   },
+  "tasks": {
+    "add": "Añadir tarea",
+    "needsApp": "La app tiene que estar abierta, o en los iconos ocultos.",
+    "empty": "Todavía no hay tareas. Puedes poner, por ejemplo, un reinicio cada noche.",
+    "error": "No se han podido leer o guardar las tareas",
+    "unknown": "Hay {n} tarea de otra versión de la app, y esta no la hace. | Hay {n} tareas de otra versión de la app, y esta no las hace.",
+    "kind": {
+      "label": "Qué hace",
+      "restart": "Reinicio",
+      "message": "Mensaje",
+      "command": "Comando"
+    },
+    "change": "Cambiar",
+    "changeOne": "Cambiar la tarea: {task}",
+    "delete": "Borrar",
+    "deleteOne": "Borrar la tarea: {task}",
+    "deleteTitle": "¿Borrar esta tarea?",
+    "everyDay": "Todos los días {at}",
+    "weekdays": "De lunes a viernes {at}",
+    "onDays": "Los {days} {at}",
+    "at": "a la {time} | a las {time}",
+    "and": "{others} y {last}",
+    "days": {
+      "1": "lunes",
+      "2": "martes",
+      "3": "miércoles",
+      "4": "jueves",
+      "5": "viernes",
+      "6": "sábados",
+      "7": "domingos"
+    },
+    "restart": {
+      "both": "Avisa en el chat {minutes} minutos antes, y espera si hay alguien.",
+      "warns": "Avisa en el chat {minutes} minutos antes.",
+      "waits": "Espera si hay alguien.",
+      "none": "No avisa ni espera si hay alguien."
+    },
+    "writes": "Escribe en el chat: {text}",
+    "sends": "Envía a la consola: {command}",
+    "last": {
+      "today": "Última vez: hoy {at}",
+      "yesterday": "Última vez: ayer {at}",
+      "earlier": "Última vez: {date} {at}"
+    },
+    "notDone": {
+      "today": "No se hizo hoy {at}: {reason}",
+      "yesterday": "No se hizo ayer {at}: {reason}",
+      "earlier": "No se hizo el {date} {at}: {reason}"
+    },
+    "reason": {
+      "appClosed": "la app estaba cerrada",
+      "asleep": "el PC estaba suspendido",
+      "serverOff": "el server no estaba encendido",
+      "players": "había gente jugando",
+      "hiddenPlayers": "el server no dice si hay alguien jugando",
+      "busy": "el server estaba ocupado, por ejemplo con una copia",
+      "stopped": "apagaste el server antes",
+      "needsAnswer": "el server se apagó, y para encenderlo hace falta una respuesta tuya",
+      "cannotStart": "la app no podría volver a encenderlo",
+      "unreadable": "la app no ha podido leer el archivo gestor.json del server"
+    },
+    "until": "hasta la {time} | hasta las {time}",
+    "waiting": "Espera a que no quede nadie jugando ni haya una copia en marcha, como mucho {until}.",
+    "running": "En marcha",
+    "form": {
+      "add": "Añadir una tarea",
+      "change": "Cambiar la tarea",
+      "days": "Días",
+      "hour": "Hora",
+      "warn": "Avisar en el chat",
+      "noWarning": "Sin avisar",
+      "before": "{minutes} minutos antes",
+      "wait": "Esperar si hay alguien jugando",
+      "waitText": "Reinicia cuando no quede nadie. Si a las 3 horas sigue habiendo alguien, ese día no reinicia.",
+      "surprise": "El server se reiniciará aunque haya gente jugando, y nadie lo sabrá antes.",
+      "text": "Mensaje para el chat",
+      "command": "Comando",
+      "commandHelp": "Como en la consola, por ejemplo: time set day",
+      "noDays": "Elige al menos un día.",
+      "noHour": "Escribe la hora.",
+      "noText": "Escribe el mensaje.",
+      "badCommand": "Escribe un comando. No puede empezar por un guion.",
+      "save": "Guardar"
+    },
+    "backups": {
+      "title": "Copias automáticas",
+      "every": "Cada {n} minuto con gente jugando | Cada {n} minutos con gente jugando",
+      "none": "No hay copias automáticas",
+      "open": "Ir a Copias"
+    },
+    "startAgain": {
+      "title": "Encender si se cae",
+      "text": "Si el server se cierra solo, la app espera 10 segundos y lo vuelve a encender. No lo hace si lo apagas tú.",
+      "times": "Veces seguidas",
+      "timesText": "Después de la última, la app deja de intentarlo y lo dice. La cuenta vuelve a empezar cuando el server aguanta 30 minutos.",
+      "givenUp": "El server se ha cerrado solo demasiadas veces seguidas, así que la app ha dejado de encenderlo. Mira sus últimas líneas antes de encenderlo tú."
+    },
+    "chat": {
+      "restartIn": "El server se reinicia en {minutes} minutos.",
+      "restartInOne": "El server se reinicia en 1 minuto.",
+      "restartWaits": "Si queda alguien dentro, espera."
+    }
+  },
   "work": {
     "backup": "Haciendo una copia",
     "automaticBackup": "Haciendo una copia automática",
@@ -423,6 +527,7 @@
   },
   "restart": "Reiniciar",
   "restarting": "Se volverá a encender cuando termine de guardar y se apague.",
+  "startingAgain": "Se volverá a encender en unos segundos.",
   "playersInside": "Hay {n} jugador dentro | Hay {n} jugadores dentro",
   "playersInsideText": "Se desconectará. | Se desconectarán.",
   "times": {

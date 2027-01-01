@@ -15,6 +15,7 @@ const stopped: ServerState = {
   error: null,
   work: null,
   result: null,
+  willStart: false,
 };
 const failed = { kind: "backup", error: { code: "diskFull" }, time: 1 } as const;
 

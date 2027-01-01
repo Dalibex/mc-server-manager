@@ -75,6 +75,12 @@ impl Docker {
 
     /// Creates and starts the containers of a Compose file, and downloads what is missing.
     pub fn start(&self, folder: &Path) -> Result<(), String> {
+        self.check(folder)?;
+        self.compose(folder, &["up", "--detach"])
+    }
+
+    /// Says why a Compose file could not start, also while its containers run.
+    pub fn check(&self, folder: &Path) -> Result<(), String> {
         let config = ["compose", "config", "--format", "json"];
         let config: Value = serde_json::from_str(&self.run(Some(folder), config, SHORT)?)
             .map_err(|error| error.to_string())?;
@@ -89,7 +95,7 @@ impl Docker {
         if containers.iter().any(is_other) {
             return Err(SAME_PROJECT.into());
         }
-        self.compose(folder, &["up", "--detach"])
+        Ok(())
     }
 
     /// Saves the world and stops the containers of a Compose file.

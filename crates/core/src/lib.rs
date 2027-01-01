@@ -9,6 +9,7 @@ mod crash;
 mod detect;
 mod docker;
 mod download;
+mod errors;
 mod files;
 mod game_assets;
 mod game_items;
@@ -36,6 +37,7 @@ mod servers_folder;
 mod skins;
 mod status;
 mod talk;
+mod tasks;
 mod version;
 mod visits;
 mod whitelist;
@@ -48,6 +50,7 @@ pub use console::{ConsoleLines, Delays};
 pub use crash::{CrashCause, CrashReport, FailedMod, ModProblem, ModProblemKind};
 pub use detect::{Loader, Runtime, Server, scan};
 pub use docker::DockerUsage;
+pub use errors::explain;
 pub use game_items::{GameItem, GameItems, game_items};
 pub use game_views::{game_view, game_views};
 pub use history::{Summary, UsageHistory, UsagePoint};
@@ -55,12 +58,12 @@ pub use icon::{IconPlace, remove_server_icon, save_server_icon, server_icon};
 pub use java::Java;
 pub use java_download::Release;
 pub use launch::{
-    BackupSettings, LaunchOptions, LaunchSettings, Memory, MemorySource, Proposal, accept_eula,
-    launch_options, propose, save_settings,
+    BackupSettings, LaunchChanges, LaunchOptions, LaunchSettings, Memory, MemorySource, Proposal,
+    accept_eula, launch_options, propose, save_settings,
 };
 pub use manager::{
-    Closing, Control, Manager, NeedsApp, ServerState, Shutdown, StartProblem, StartRequest,
-    WorkKind, WorkResult, WorkState,
+    ChatTexts, Closing, Control, Manager, NeedsApp, ServerState, Shutdown, StartProblem,
+    StartRequest, WantedStart, WorkKind, WorkResult, WorkState,
 };
 pub use new_server::{
     Arrived, CreateError, GameVersions, NameProblem, NewServer, check_name, game_versions,
@@ -75,5 +78,6 @@ pub use servers_folder::{Offer, Place, create_servers_folder, servers_folders};
 pub use skins::Skins;
 pub use status::{Reason, Status, Usage};
 pub use talk::WorkError;
+pub use tasks::{Action, Outcome, Progress, Run, ServerTasks, StartAgain, Task, TaskState};
 pub use visits::Visit;
 pub use world::{WorldTimes, world_times};

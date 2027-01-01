@@ -31,6 +31,26 @@ const PATIENCE: Duration = Duration::from_secs(if cfg!(test) { 2 } else { 60 });
 
 const CLOSING: [&str; 2] = ["Stopping server", "Stopping the server"];
 
+/// What the user wrote, as the server reads it.
+pub fn command_of(text: &str) -> io::Result<&str> {
+    let command = text.trim().trim_start_matches('/');
+    if command.is_empty() || command.contains(['\n', '\r']) || command.starts_with('-') {
+        return Err(io::ErrorKind::InvalidInput.into());
+    }
+    Ok(command)
+}
+
+/// The command that writes a text in the chat. `say` puts the names of the players in the place of
+/// a word such as `@a`, and `tellraw` leaves the text as it is.
+pub fn chat(text: &str) -> String {
+    if text.contains('@') {
+        let text = serde_json::json!({ "text": format!("[Server] {text}") });
+        format!("tellraw @a {text}")
+    } else {
+        format!("say {text}")
+    }
+}
+
 #[derive(Clone)]
 pub enum Talk {
     Console {
@@ -340,5 +360,19 @@ impl Drop for TurnSavingOn<'_> {
         if !self.is_done {
             let _ = self.talk.turn_saving_on(self.marker);
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_text_arrives_in_the_chat_as_the_user_wrote_it() {
+        assert_eq!(chat("Hola a todos"), "say Hola a todos");
+        assert_eq!(
+            chat(r#"Ask "Bob" or @a \ now"#),
+            r#"tellraw @a {"text":"[Server] Ask \"Bob\" or @a \\ now"}"#
+        );
     }
 }
