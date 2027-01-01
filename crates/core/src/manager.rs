@@ -4624,20 +4624,26 @@ mod tests {
         let world = World::new();
         let server = &world.servers[0];
         write_world(server, "backup");
+        // A busy computer needs time to let the other program write while the app copies this
+        fs::write(server.path.join("world/large.dat"), vec![7; 32 << 20]).unwrap();
         let manager = Manager::default();
         manager.back_up(server, false).unwrap();
         until(|| world.first(&manager).result.is_some());
         let backups = manager.backups(server).unwrap();
         write_world(server, "current");
         let is_done = std::sync::atomic::AtomicBool::new(false);
+        let (began, has_begun) = std::sync::mpsc::channel();
         thread::scope(|scope| {
-            scope.spawn(|| {
+            let is_done = &is_done;
+            scope.spawn(move || {
                 let mut size = 0;
                 while !is_done.load(std::sync::atomic::Ordering::SeqCst) {
                     size += 1;
                     let _ = fs::write(server.path.join("world/session.lock"), vec![0; size]);
+                    let _ = began.send(());
                 }
             });
+            has_begun.recv().unwrap();
             manager.restore(server, &backups[0].file_name).unwrap();
             until(|| world.first(&manager).result.is_some());
             is_done.store(true, std::sync::atomic::Ordering::SeqCst);
