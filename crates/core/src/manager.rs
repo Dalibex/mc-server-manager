@@ -17,7 +17,7 @@ use crate::{
     Runtime, Server,
     backup::{self, Backup, Draft, Progress, Snapshot, Stage},
     compose_options::{self, ComposeOptions},
-    console::{self, ConsoleLines, DockerLog, Log, LogFile, SharedLog},
+    console::{self, ConsoleLines, Delays, DockerLog, Log, LogFile, SharedLog},
     crash::{self, CrashReport, Run},
     docker::{self, Container, Docker, DockerUsage},
     files,
@@ -38,6 +38,7 @@ use crate::{
     skins::{Account, Skins},
     status::{Checked, Monitor, Reason, Status, Usage, same_folder, started},
     talk::{SLOW_COMMAND, Talk, WorkError},
+    visits::{Visit, Visits},
     whitelist::{self, Found},
 };
 
@@ -122,6 +123,8 @@ struct Servers {
     warned: HashSet<(PathBuf, Option<u32>)>,
     /// The servers of the last check.
     list: Vec<Server>,
+    /// Since when each player is in each server.
+    visits: HashMap<PathBuf, Visits>,
     /// The backups and restores in progress, and how the last one of each server ended.
     work: HashMap<PathBuf, Work>,
     results: HashMap<PathBuf, WorkResult>,
@@ -151,6 +154,8 @@ struct Running {
     /// file later, but the server only reads it once.
     rcon: Option<Rcon>,
     memory_mb: u32,
+    /// Its console says when it is late.
+    tells_delays: bool,
 }
 
 /// What the app knows about a server when it starts it.
@@ -271,6 +276,14 @@ pub struct ServerState {
     pub players: Option<Players>,
     /// Only without Docker.
     pub usage: Option<Usage>,
+    /// How often the game has been late. It is nothing if the app cannot know, such as in a server
+    /// whose console it does not read all the time, or that has just opened.
+    pub delays: Option<Delays>,
+    /// The players whose name the app knows, also one that the last check has missed.
+    pub visits: Vec<Visit>,
+    /// A running server does not write its world by itself since a backup. It stays after the user has
+    /// read why.
+    pub saving_is_off: bool,
     /// What Docker said when the last action failed.
     pub error: Option<String>,
     pub work: Option<WorkState>,
@@ -879,6 +892,11 @@ impl Manager {
                 return Ok(None);
             };
             if let Some(players) = players::online(&plain(&answer)) {
+                let names = players.iter().map(|player| player.name.as_str());
+                let mut known = lock(&self.servers);
+                let visits = known.visits.entry(server.path.clone()).or_default();
+                visits.look(names, players.len(), seconds_since_1970());
+                drop(known);
                 return Ok(Some(players));
             }
         }
@@ -1793,6 +1811,12 @@ impl Servers {
             Some(process) => stopping.process.is_none_or(|(id, _)| id != process),
             None => looks_closed(&found.status),
         };
+        let visits = self.visits.entry(path.clone()).or_default();
+        let players = found.players.map(players::without_messages);
+        let now = seconds_since_1970();
+        visits.check(&found.status, found.process, players.as_ref(), now);
+        let visits = visits.list();
+
         let is_ours = self.children.contains_key(path) || self.jobs.contains_key(path);
         if !is_ours && self.stopping.get(path).is_some_and(is_gone) {
             self.stopping.remove(path);
@@ -1823,15 +1847,22 @@ impl Servers {
         {
             status = Status::Stopped(Some(Reason::Closed(failure.lines.clone())));
         }
+        // During a backup, the app has turned them off for a moment
+        let saving_is_off = status == Status::Running
+            && !self.work.contains_key(path)
+            && saving_is_off(server, found.usage.map(|usage| usage.started));
         ServerState {
             status,
             port,
             control,
-            players: found.players,
+            players,
             usage: found.usage.map(|usage| Usage {
                 limit_mb: self.children.get(path).map(|child| child.memory_mb),
                 ..usage
             }),
+            delays: self.children.get(path).and_then(Running::delays),
+            visits,
+            saving_is_off,
             error: self.errors.get(path).cloned(),
             work: self.work.get(path).map(Work::state),
             result: self.results.get(path).cloned(),
@@ -1942,6 +1973,7 @@ impl Servers {
             was_ready: false,
             rcon: launch.rcon,
             memory_mb: launch.memory_mb,
+            tells_delays: tells_delays(folder),
         };
         self.children.insert(folder.to_owned(), running);
         Ok(())
@@ -2023,6 +2055,28 @@ impl Running {
     fn has_loaded(&self) -> bool {
         self.was_ready || console::lock(&self.log).has_loaded
     }
+
+    fn delays(&self) -> Option<Delays> {
+        self.tells_delays
+            .then(|| console::lock(&self.log).delays(Instant::now()))?
+    }
+}
+
+/// Paper and Spigot have an option that hides the warning of a server that is late. Without the file,
+/// it is on. If the app cannot read it, nobody knows.
+fn tells_delays(folder: &Path) -> bool {
+    let text = match files::read_text(&folder.join("bukkit.yml"), files::LARGEST) {
+        Ok(text) => text,
+        Err(error) => return error.kind() == io::ErrorKind::NotFound,
+    };
+    let mut lines = text.lines().filter_map(|line| line.split_once(':'));
+    !lines.any(|(name, value)| {
+        let value = value.split('#').next().unwrap_or_default().trim();
+        name.trim() == "warn-on-overload"
+            && ["false", "off", "no"]
+                .iter()
+                .any(|off| value.eq_ignore_ascii_case(off))
+    })
 }
 
 fn wanted_port(server: &Server, request: &StartRequest) -> u16 {
@@ -2218,6 +2272,18 @@ fn date_in_name(seconds: u64) -> String {
     let year = year_of_era + era * 400 + u64::from(month <= 2);
     let (hour, minute, second) = (time / 3600, time / 60 % 60, time % 60);
     format!("{year:04}{month:02}{day:02}-{hour:02}{minute:02}{second:02}")
+}
+
+/// Whether the app turned off the saves of a server for a backup, and could not turn them on again.
+/// `started` is when its process began, in seconds since 1970. A new process saves by itself, and
+/// `Manager::repair_saving` removes the marker of the one before.
+fn saving_is_off(server: &Server, started: Option<u64>) -> bool {
+    let marker = fs::metadata(backups_folder(server).join(MARKER_FILE));
+    let Ok(time) = marker.and_then(|marker| marker.modified()) else {
+        return false;
+    };
+    let time = time.duration_since(UNIX_EPOCH).unwrap_or_default();
+    started.is_none_or(|started| time.as_secs() >= started)
 }
 
 fn is_docker_closed(status: &Status) -> bool {
@@ -2536,6 +2602,9 @@ mod tests {
             error: None,
             work: None,
             result: None,
+            saving_is_off: false,
+            delays: None,
+            visits: Vec::new(),
         };
         for (status, online, expected) in [
             (Status::Running, Some(3), Some(3)),
@@ -2859,6 +2928,114 @@ mod tests {
     }
 
     #[test]
+    fn says_how_often_a_server_of_the_app_is_late() {
+        const OPEN: &str = "[12:00:00] [Server thread/INFO]: Done (1.0s)! For help, type \"help\"";
+        const DELAY: &str = "[12:00:00] [Server thread/WARN]: Can't keep up! Is the server \
+                             overloaded? Running 2345ms or 46 ticks behind";
+        let ago = |seconds| Instant::now().checked_sub(Duration::from_secs(seconds));
+        let world = World::new();
+        let folder = &world.servers[0].path;
+        let write = |manager: &Manager, line: &str, seconds| {
+            let known = lock(&manager.servers);
+            console::lock(&known.children[folder].log).push_at(line, ago(seconds).unwrap());
+        };
+        let manager = Manager::default();
+        world.spawn(&manager, world.port);
+        assert_eq!(world.first(&manager).delays, None);
+        write(&manager, OPEN, 100);
+        write(&manager, DELAY, 30);
+        let once = Delays {
+            recent: 1,
+            longest_ms: 2345,
+            since_start: 1,
+        };
+        assert_eq!(world.first(&manager).delays, Some(once));
+
+        // The user of a server of Spigot can turn the warning off, and then silence says nothing
+        let settings = "settings:\n  allow-end: true\n  warn-on-overload: false\n";
+        fs::write(folder.join("bukkit.yml"), settings).unwrap();
+        let manager = Manager::default();
+        world.spawn(&manager, world.port);
+        write(&manager, OPEN, 100);
+        assert_eq!(world.first(&manager).delays, None);
+    }
+
+    #[test]
+    fn knows_whether_a_server_tells_its_delays() {
+        let folder = tempfile::tempdir().unwrap();
+        let folder = folder.path();
+        assert!(tells_delays(folder), "only some types have the file");
+        let file = folder.join("bukkit.yml");
+        let with = |value: &str| {
+            fs::write(&file, format!("settings:\n  warn-on-overload: {value}\n")).unwrap();
+            tells_delays(folder)
+        };
+        for value in ["true", "on", "yes", "true # not off"] {
+            assert!(with(value), "{value}");
+        }
+        for value in ["false", "False", "off", "OFF", "no", "false # quiet"] {
+            assert!(!with(value), "{value}");
+        }
+        fs::write(&file, "settings:\n  allow-end: false\n").unwrap();
+        assert!(tells_delays(folder));
+        // The app cannot read it, so it cannot know
+        fs::write(&file, b"settings:\n  motd: \xff\n").unwrap();
+        assert!(!tells_delays(folder));
+        fs::remove_file(&file).unwrap();
+        fs::create_dir(&file).unwrap();
+        assert!(!tells_delays(folder));
+    }
+
+    #[test]
+    fn remembers_since_when_a_player_who_hides_the_name_is_in() {
+        let world = World::new();
+        let server = &world.servers[0];
+        let address = TcpListener::bind("127.0.0.1:0")
+            .and_then(|listener| listener.local_addr())
+            .unwrap();
+        world.allow_rcon(address.port());
+        let manager = Manager::default();
+        // As a start does. Nobody is inside before it.
+        world.first(&manager);
+        world.spawn(&manager, world.port);
+        let listener = TcpListener::bind(address).unwrap();
+        lock(&manager.servers).children[&server.path]
+            .talk()
+            .run("open rcon")
+            .unwrap();
+        let lines = || manager.console(server, 0, 0).unwrap().lines;
+        until(|| lines().contains(&"[Server thread/INFO]: RCON running on 1".to_owned()));
+        // There is one player, and the answer does not say who
+        let _answers = Answers::on(&world.listener);
+        until(|| world.first(&manager).status == Status::Running);
+        assert!(world.first(&manager).visits.is_empty());
+
+        let game = thread::spawn(move || {
+            let mut stream = accept(&listener, &mut [0; 4 + 10 + 6]);
+            stream
+                .write_all(b"\x0a\0\0\0\x01\0\0\0\x02\0\0\0\0\0")
+                .unwrap();
+            stream.read_exact(&mut [0; 4 + 10 + 10]).unwrap();
+            let text = "There are 1 of a max of 5 players online: Ana";
+            let length = u32::try_from(text.len() + 10).unwrap();
+            stream.write_all(&length.to_le_bytes()).unwrap();
+            stream.write_all(b"\x01\0\0\0\0\0\0\0").unwrap();
+            stream.write_all(text.as_bytes()).unwrap();
+            stream.write_all(b"\0\0").unwrap();
+        });
+        let players = manager.online_players(server).unwrap().unwrap();
+        assert_eq!(players[0].name, "Ana");
+        game.join().unwrap();
+        let visits = world.first(&manager).visits;
+        assert_eq!((visits.len(), visits[0].name.as_str()), (1, "Ana"));
+        assert!(!visits[0].is_at_least);
+        assert!(seconds_since_1970().abs_diff(visits[0].since) < 60);
+
+        manager.kill(server).unwrap();
+        until(|| world.first(&manager).visits.is_empty());
+    }
+
+    #[test]
     fn a_command_never_reaches_the_program_that_had_the_port_of_rcon() {
         let world = World::new();
         let server = &world.servers[0];
@@ -2893,6 +3070,9 @@ mod tests {
             control: Control::None,
             players: None,
             usage: None,
+            delays: None,
+            visits: Vec::new(),
+            saving_is_off: false,
             error: None,
             work: None,
             result: None,
@@ -3342,6 +3522,83 @@ mod tests {
         assert!(!repair());
         fs::write(&hangs, "").unwrap();
         assert!(repair(), "it is another problem");
+    }
+
+    #[test]
+    fn still_knows_that_a_server_does_not_save_after_the_user_has_read_it() {
+        let (_root, servers, docker, manager) = docker_world();
+        let server = &servers[0];
+        let is_off = || manager.check(&servers)[0].saving_is_off;
+        let end = || {
+            until(|| {
+                manager.needs_app();
+                !manager.has_work()
+            });
+        };
+        let hangs = docker.0.path().join("hangs.txt");
+        fs::write(&hangs, "").unwrap();
+        manager.back_up(server, false).unwrap();
+        // During a backup, the app has turned it off for a moment
+        assert!(!is_off());
+        end();
+        assert!(is_off());
+        manager.forget_result(server);
+        assert!(is_off());
+        manager.repair_saving(server, &Status::Running);
+        manager.forget_result(server);
+        assert!(is_off(), "the repair did not work");
+
+        fs::remove_file(&hangs).unwrap();
+        manager.repair_saving(server, &Status::Running);
+        assert!(!is_off());
+        manager.back_up(server, false).unwrap();
+        end();
+        assert!(!is_off(), "a good one");
+    }
+
+    #[test]
+    fn a_new_start_saves_by_itself_also_after_a_backup_that_failed() {
+        let world = World::new();
+        let server = &world.servers[0];
+        assert!(!saving_is_off(server, Some(1000)));
+        let marker = backups_folder(server).join(MARKER_FILE);
+        files::replace(&marker, "").unwrap();
+        let time = UNIX_EPOCH + Duration::from_secs(1000);
+        let file = fs::File::options().write(true).open(&marker).unwrap();
+        file.set_modified(time).unwrap();
+        assert!(saving_is_off(server, Some(900)));
+        assert!(!saving_is_off(server, Some(1100)));
+        // Nobody knows when a container started
+        assert!(saving_is_off(server, None));
+    }
+
+    #[test]
+    fn counts_the_minutes_of_a_server_that_does_not_tell_its_players() {
+        let world = World::new();
+        let server = &world.servers[0];
+        write_world(server, "world");
+        let settings = LaunchSettings {
+            backups: BackupSettings {
+                every_minutes: Some(30),
+                keep: 2,
+            },
+            ..Default::default()
+        };
+        launch::save_settings(&server.path, &settings).unwrap();
+        let manager = Manager::default();
+        world.spawn(&manager, world.port);
+        let minutes = || Minutes::of(server).read();
+        let answers = Answers::with(&world.listener, r#"{"version":{"name":"1.21"}}"#);
+        until(|| world.first(&manager).status == Status::Running);
+        assert_eq!(world.first(&manager).players, None);
+        manager.back_up_on_time();
+        assert_eq!(minutes(), 1);
+        drop(answers);
+
+        let _answers = Answers::with(&world.listener, r#"{"players":{"online":0,"max":5}}"#);
+        until(|| world.first(&manager).players.is_some());
+        manager.back_up_on_time();
+        assert_eq!(minutes(), 1, "nobody is inside");
     }
 
     #[test]

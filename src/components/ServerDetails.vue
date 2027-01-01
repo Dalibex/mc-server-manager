@@ -21,6 +21,7 @@ import ServerConsole from "./ServerConsole.vue";
 import ServerControls from "./ServerControls.vue";
 import ServerCrash from "./ServerCrash.vue";
 import ServerFolder from "./ServerFolder.vue";
+import ServerHealth from "./ServerHealth.vue";
 import ServerIcon from "./ServerIcon.vue";
 import ServerPlayers from "./ServerPlayers.vue";
 import ServerStatus from "./ServerStatus.vue";
@@ -100,6 +101,7 @@ const totalText = computed(() =>
   times.value ? durationText(times.value.total, (years) => t("times.years", years)) : null,
 );
 
+const heading = useTemplateRef("heading");
 const controls = useTemplateRef("controls");
 /** The button disappears with the failure, so the focus goes to what the user can do next. */
 function forgetFailure() {
@@ -170,7 +172,9 @@ async function goTo(name: (typeof TABS)[number]) {
                 </span>
               </button>
               <div class="min-w-0">
-                <h2 class="text-2xl font-semibold wrap-anywhere" tabindex="-1">{{ server.name }}</h2>
+                <h2 ref="heading" class="text-2xl font-semibold wrap-anywhere" tabindex="-1">
+                  {{ server.name }}
+                </h2>
                 <p class="text-muted">
                   <ServerStatus role="status" class="font-medium text-text" :status="state" />
                   <template v-if="port"> · {{ t("port", { port }) }}</template>
@@ -325,12 +329,26 @@ async function goTo(name: (typeof TABS)[number]) {
           :busy="busy"
           @go="goTo"
         />
+        <ServerHealth
+          v-if="state"
+          :key="`health-${server.path}`"
+          :server="server"
+          :state="state"
+          :now="now"
+          :closed="times?.closed ?? null"
+          :has-failed="failure !== null"
+          :has-world="times !== null"
+          @changed="emit('changed')"
+          @gone="heading?.focus({ preventScroll: true })"
+        />
         <ServerUsage
           :key="`usage-${server.path}`"
           v-model:range="range"
           :server="server"
           :state="state"
-          :names="onlineNames"
+          :online="online"
+          :online-count="onlineCount"
+          :total="totalText"
         />
         <dl class="grid gap-3 sm:grid-cols-3">
           <div v-for="fact in facts" :key="fact.label" class="rounded-xl bg-raised p-4">
@@ -341,11 +359,6 @@ async function goTo(name: (typeof TABS)[number]) {
             </dd>
           </div>
         </dl>
-        <div v-if="totalText" class="rounded-xl bg-raised p-4">
-          <p class="text-sm text-muted">{{ t("times.total") }}</p>
-          <p class="text-lg font-medium tabular-nums">{{ totalText }}</p>
-          <p class="text-sm text-muted">{{ t("times.totalText") }}</p>
-        </div>
         <ServerFolder :key="`folder-${server.path}`" :server="server" />
       </template>
     </div>

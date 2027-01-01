@@ -100,3 +100,21 @@ export function durationText(milliseconds: number, yearsText?: (years: number) =
     .map(([amount, unit], index) => `${String(amount).padStart(index ? 2 : 1, "0")} ${unit}`)
     .join(" ");
 }
+
+/** Writes a time without seconds, such as `2 h 5 min`, or only its largest unit if it `isRough`. It is
+ * null before the first minute. */
+export function stayText(milliseconds: number, isRough = false): string | null {
+  const minutes = Math.floor(milliseconds / 60_000);
+  const units = [
+    [Math.floor(minutes / 1440), "d"],
+    [Math.floor(minutes / 60) % 24, "h"],
+    [minutes % 60, "min"],
+  ] as const;
+  const first = units.findIndex(([amount]) => amount > 0);
+  if (first === -1) return null;
+  return units
+    .slice(first, first + (isRough ? 1 : 2))
+    .filter(([amount]) => amount > 0)
+    .map(([amount, unit]) => `${amount} ${unit}`)
+    .join(" ");
+}

@@ -26,6 +26,13 @@ const RCON_IS_OPEN: &str = "RCON running on";
 pub const LOADED: &str = "Done (";
 /// The end of a large log file is enough.
 const FILE_BYTES: u64 = 256 * 1024;
+/// Every server is late right after it opens, so those delays say nothing.
+const WARM_UP: Duration = Duration::from_secs(60);
+/// How long a delay counts as a recent one. The texts of the interface say this time.
+const RECENT: Duration = Duration::from_secs(10 * 60);
+/// After a longer delay, the computer has slept. By default, the game ends itself if it hangs for
+/// this long.
+const LONGEST_DELAY_MS: u64 = 60_000;
 
 /// The last lines of one console. Each line has a number, so that the interface asks only for
 /// the new ones.
@@ -42,6 +49,24 @@ pub struct Log {
     pub has_loaded: bool,
     /// The process has ended, so nobody writes here any more.
     pub is_closed: bool,
+    /// When the server said that players can join.
+    opened: Option<Instant>,
+    /// When the game said each time that it was late, and how many milliseconds, in the last minutes.
+    /// Their lines can be gone.
+    recent_delays: VecDeque<(Instant, u64)>,
+    all_delays: u32,
+}
+
+/// How many times the game has said that it cannot keep up. It says it when it is two seconds late,
+/// and at most once every 15 seconds.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Delays {
+    /// In the last 10 minutes.
+    pub recent: u32,
+    /// The longest of the recent ones.
+    pub longest_ms: u64,
+    pub since_start: u32,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
@@ -69,12 +94,20 @@ impl Default for Log {
             has_opened_rcon: false,
             has_loaded: false,
             is_closed: false,
+            opened: None,
+            recent_delays: VecDeque::new(),
+            all_delays: 0,
         }
     }
 }
 
 impl Log {
     pub fn push(&mut self, line: &str) {
+        self.push_at(line, Instant::now());
+    }
+
+    /// `now` is when the line arrived.
+    pub(crate) fn push_at(&mut self, line: &str, now: Instant) {
         if self.lines.len() == LINES {
             self.lines.pop_front();
             self.first += 1;
@@ -83,7 +116,40 @@ impl Log {
         let says = |start| message(&line).is_some_and(|text| text.starts_with(start));
         self.has_opened_rcon |= says(RCON_IS_OPEN);
         self.has_loaded |= says(LOADED);
+        if has_opened(&line) {
+            self.opened.get_or_insert(now);
+        } else if let Some(ms) = delay_of(&line)
+            && ms <= LONGEST_DELAY_MS
+            && self.has_warmed_up(now)
+        {
+            self.recent_delays.retain(|(time, _)| is_recent(*time, now));
+            self.recent_delays.push_back((now, ms));
+            self.all_delays = self.all_delays.saturating_add(1);
+        }
         self.lines.push_back(line);
+    }
+
+    /// How often the game has been late. It is nothing until the server has been open for a minute,
+    /// because nobody can tell before.
+    pub fn delays(&self, now: Instant) -> Option<Delays> {
+        if !self.has_warmed_up(now) {
+            return None;
+        }
+        let recent = self.recent_delays.iter();
+        let recent: Vec<_> = recent
+            .filter(|(time, _)| is_recent(*time, now))
+            .map(|(_, ms)| *ms)
+            .collect();
+        Some(Delays {
+            recent: u32::try_from(recent.len()).unwrap_or(u32::MAX),
+            longest_ms: recent.into_iter().max().unwrap_or_default(),
+            since_start: self.all_delays,
+        })
+    }
+
+    fn has_warmed_up(&self, now: Instant) -> bool {
+        self.opened
+            .is_some_and(|time| now.saturating_duration_since(time) >= WARM_UP)
     }
 
     pub fn since(&self, id: u64, number: u64) -> ConsoleLines {
@@ -118,6 +184,40 @@ impl Log {
 /// What the server says in a line, without the brackets before it.
 pub fn message(line: &str) -> Option<&str> {
     line.split_once("]: ").map(|(_, message)| message)
+}
+
+/// Whether a line of the server is `Done (12.345s)! For help, type "help"`, which it writes when
+/// players can join.
+fn has_opened(line: &str) -> bool {
+    line.starts_with('[')
+        && message(line).is_some_and(|text| text.starts_with("Done (") && text.contains("For help"))
+}
+
+/// How late the game says that it is, in milliseconds, in a line such as `[12:00:00] [Server
+/// thread/WARN]: Can't keep up! Is the server overloaded? Running 2345ms or 46 ticks behind`. Before
+/// Minecraft 1.13 it has other words.
+///
+/// The chat is never a warning, and a command that the user writes does not begin with a bracket.
+/// Other warnings begin with the name of a player or of a boat, which can have any words, so the
+/// whole message has to be right.
+fn delay_of(line: &str) -> Option<u64> {
+    const NEW: &str = "Can't keep up! Is the server overloaded? Running ";
+    const OLD: &str =
+        "Can't keep up! Did the system time change, or is the server overloaded? Running ";
+    let (before, text) = line.strip_prefix('[')?.split_once("]: ")?;
+    let (time, ticks) = if let Some(rest) = text.strip_prefix(NEW) {
+        rest.strip_suffix(" ticks behind")?.split_once("ms or ")?
+    } else {
+        let rest = text.strip_prefix(OLD)?.strip_suffix(" tick(s)")?;
+        rest.split_once("ms behind, skipping ")?
+    };
+    let is_number = |text: &str| !text.is_empty() && text.bytes().all(|byte| byte.is_ascii_digit());
+    let is_right = before.contains("WARN") && is_number(time) && is_number(ticks);
+    is_right.then(|| time.parse().ok())?
+}
+
+fn is_recent(time: Instant, now: Instant) -> bool {
+    now.saturating_duration_since(time) <= RECENT
 }
 
 /// Reads a stream until it ends. A program stops when nobody reads its output.
@@ -301,6 +401,139 @@ mod tests {
         assert_eq!(late.lines[0], "0");
         // Another console of the same server
         assert_eq!(Log::default().since(new.id, new.next).next, 0);
+    }
+
+    const OPEN: &str = r#"[12:00:00] [Server thread/INFO]: Done (12.345s)! For help, type "help""#;
+    const DELAY: &str = "[12:00:00] [Server thread/WARN]: Can't keep up! Is the server overloaded? \
+                         Running 2345ms or 46 ticks behind";
+
+    /// A log with a server that has been open since `start`.
+    fn open_log(start: Instant) -> Log {
+        let mut log = Log::default();
+        log.push_at(OPEN, start);
+        log
+    }
+
+    fn counts(log: &Log, now: Instant) -> Option<(u32, u32)> {
+        let delays = log.delays(now)?;
+        Some((delays.recent, delays.since_start))
+    }
+
+    #[test]
+    fn counts_the_delays_of_the_last_minutes_and_since_the_start() {
+        let start = Instant::now();
+        let after = |seconds| start + Duration::from_secs(seconds);
+        let mut log = open_log(start);
+        assert_eq!(counts(&log, after(60)), Some((0, 0)));
+        log.push_at(DELAY, after(100));
+        log.push_at(DELAY, after(130));
+        assert_eq!(counts(&log, after(130)), Some((2, 2)));
+        // Ten minutes after each one
+        assert_eq!(counts(&log, after(700)), Some((2, 2)));
+        assert_eq!(counts(&log, after(701)), Some((1, 2)));
+        assert_eq!(counts(&log, after(731)), Some((0, 2)));
+        log.push_at(DELAY, after(900));
+        assert_eq!(counts(&log, after(900)), Some((1, 3)));
+        assert_eq!(log.recent_delays.len(), 1, "it forgets the old ones");
+
+        // The console only keeps the last lines
+        for _ in 0..LINES {
+            log.push_at(
+                "[12:00:00] [Server thread/INFO]: Ana joined the game",
+                after(901),
+            );
+        }
+        assert_eq!(counts(&log, after(901)), Some((1, 3)));
+    }
+
+    #[test]
+    fn the_first_minute_of_a_server_does_not_count() {
+        let start = Instant::now();
+        let after = |seconds| start + Duration::from_secs(seconds);
+        let mut log = Log::default();
+        // A large modpack can need minutes to open
+        log.push_at("[12:00:00] [main/INFO]: Loading 250 mods", start);
+        assert_eq!(counts(&log, after(300)), None);
+        log.push_at(OPEN, after(300));
+        log.push_at(DELAY, after(301));
+        log.push_at(DELAY, after(359));
+        assert_eq!(counts(&log, after(359)), None);
+        assert_eq!(counts(&log, after(360)), Some((0, 0)));
+        log.push_at(DELAY, after(360));
+        assert_eq!(counts(&log, after(360)), Some((1, 1)));
+    }
+
+    #[test]
+    fn a_long_delay_counts_except_the_one_of_a_computer_that_slept() {
+        let start = Instant::now();
+        let after = |seconds| start + Duration::from_secs(seconds);
+        let mut log = open_log(start);
+        let longest = |log: &Log, now| log.delays(now).unwrap().longest_ms;
+        assert_eq!(longest(&log, after(60)), 0);
+        for (ms, time) in [(2345, 100), (12_000, 130), (2500, 160)] {
+            log.push_at(&DELAY.replace("2345", &ms.to_string()), after(time));
+        }
+        assert_eq!(longest(&log, after(160)), 12_000);
+        assert_eq!(longest(&log, after(731)), 2500, "the long one is old");
+        assert_eq!(counts(&log, after(160)), Some((3, 3)));
+
+        log.push_at(&DELAY.replace("2345", "60000"), after(800));
+        assert_eq!(longest(&log, after(800)), 60_000);
+        log.push_at(&DELAY.replace("2345", "60001"), after(900));
+        log.push_at(&DELAY.replace("2345", "28800000"), after(930));
+        assert_eq!(longest(&log, after(930)), 60_000);
+        assert_eq!(counts(&log, after(930)), Some((1, 4)));
+    }
+
+    #[test]
+    fn knows_a_delay_in_each_type_of_server_and_never_in_the_chat() {
+        const TEXT: &str =
+            "Can't keep up! Is the server overloaded? Running 2345ms or 46 ticks behind";
+        for line in [
+            DELAY.to_owned(),
+            format!("[12:00:00 WARN]: {TEXT}"),
+            format!("[31Dec2026 12:00:00.123] [Server thread/WARN] [net.minecraft.server.MinecraftServer/]: {TEXT}"),
+            format!("\u{1b}[33m[12:00:00 WARN]: {TEXT}\u{1b}[m\r\n"),
+            "[12:00:00] [Server thread/WARN]: Can't keep up! Did the system time change, or is the \
+             server overloaded? Running 2345ms behind, skipping 46 tick(s)"
+                .to_owned(),
+        ] {
+            assert_eq!(delay_of(&without_colors(&line)), Some(2345), "{line}");
+        }
+        for line in [
+            format!("[12:00:00] [Server thread/INFO]: <Ana> {TEXT}"),
+            format!("[12:00:00] [Server thread/INFO]: [Not Secure] <Ana> {TEXT}"),
+            format!("[12:00:00] [Server thread/INFO]: <Ana> [Server thread/WARN]: {TEXT}"),
+            format!("[12:00:00] [Server thread/INFO]: [Server] {TEXT}"),
+            format!("[12:00:00] [Server thread/INFO]: [Rcon] {TEXT}"),
+            format!("[12:00:00] [Server thread/INFO]: * Ana {TEXT}"),
+            // A plugin can write the chat without the name
+            format!("[12:00:00] [Async Chat Thread - #1/INFO]: {TEXT}"),
+            format!("> say [Server thread/WARN]: {TEXT}"),
+            TEXT.to_owned(),
+            "[12:00:00] [Server thread/WARN]: Can't keep up!".to_owned(),
+            // The name of a boat, in a warning about its speed
+            format!(
+                "[12:00:00] [Server thread/WARN]: {TEXT} (vehicle of Ana) moved too quickly! 9,0,0"
+            ),
+            "[12:00:00] [Server thread/WARN]: Can't keep up! Is the server overloaded? Running \
+             (vehicle of Ana) moved too quickly! 9.0,0.0,0.0"
+                .to_owned(),
+            "[12:00:00] [Server thread/WARN]: Can't keep up! Is the server overloaded? Running \
+             fastms or 46 ticks behind"
+                .to_owned(),
+            format!("[12:00:00] [Server thread/WARN]: Boat {TEXT}"),
+        ] {
+            assert_eq!(delay_of(&without_colors(&line)), None, "{line}");
+        }
+        for line in [
+            "[12:00:00] [Server thread/INFO]: <Ana> Done (1.0s)! For help",
+            "[12:00:00] [Server thread/INFO]: Done preparing level \"world\" (1.2s)",
+            "[12:00:00] [main/INFO]: Done (250 mods)",
+            "> say ]: Done (1.0s)! For help",
+        ] {
+            assert!(!has_opened(line), "{line}");
+        }
     }
 
     #[test]

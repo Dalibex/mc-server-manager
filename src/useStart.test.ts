@@ -25,7 +25,16 @@ const server = (name: string): api.Server => ({
 });
 const one = server("one");
 const two = server("two");
-const quiet = { players: null, usage: null, error: null, work: null, result: null };
+const quiet = {
+  players: null,
+  usage: null,
+  delays: null,
+  visits: [],
+  savingIsOff: false,
+  error: null,
+  work: null,
+  result: null,
+};
 const running: api.ServerState = {
   state: "running",
   port: 25565,

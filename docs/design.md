@@ -78,6 +78,19 @@ The app draws the CPU and the memory of a server in the last 10 minutes, the las
 - **The memory is the one that the system gives to Java.** Java rarely returns it, so a flat line near the limit is normal. The app knows the limit only of the servers that it started and of the containers.
 - **Docker measures only the server on the screen**, because it needs one or two seconds for each container.
 
+## Health of a server
+
+The summary of a server starts with one sentence, such as "Doing well" or "Running slowly", and what the app knows is below it. If several things need attention, the most important one is the title. There is no score, because nobody could tell what a number means.
+
+- **A server is slow if the game says so** twice in 10 minutes, or once if it was 10 seconds late or more. The game writes `Can't keep up!` in its log when it is two seconds late, at most once every 15 seconds. The app needs the whole message, because the chat and the name of a boat can have the same words. After a delay of more than a minute, the computer has slept, so it does not count.
+- **The first minute does not count**, because every server is late when players can begin to join. It starts with the line `Done`, and not with the process, because a large modpack needs minutes to load.
+- **"Doing well" needs a proof of each thing**: the console, and a backup that the app has checked. The app reads the whole console only of the servers that it started. It reads the one of Docker or of another program only while its tab is open, so for those servers the title is "It is running". The same happens if `warn-on-overload` is off in `bukkit.yml`, because then the game never writes that line, and if the app could not read a file of the server.
+- **A game that hangs can still answer**, because another part of it does that. It also stops writing in its log, so the card cannot see it until the watchdog of the game ends the server, after one minute by default.
+- **Nothing warns about the memory.** The app sees what Java takes from the system, and not how much of it is free inside. That amount stays near the limit, or over it, also in a server that is doing well.
+- **A checked backup is one that the user or the clock asked the app for.** The copy before a restore is not one of them, because it also keeps what is left of a damaged world. The card mentions a newer backup of another program, but nobody has checked it. After seven days, a checked backup needs attention if the server has run since then.
+- **A server that does not save by itself stays on the card**, also after the user has read the notice. The app looks at the same marker that it uses to repair it.
+- **A stopped server has this card only if something is wrong with its last backup**, and never next to the reason why it closed by itself.
+
 ## Start and stop
 
 Without Docker:
@@ -197,6 +210,8 @@ The user puts the servers of the side panel in groups and in any order. The home
 
 - **The names come from the server.** The connected ones are in the answer to the status request, and the others are in `usercache.json`, which forgets a player after one month. The time of the last visit is the date of the file of the player in the world.
 - **A player can hide from the server lists** with an option of the game. The answer to the status request then says `Anonymous Player`. It also leaves out names when there are more than 12 players, or when its option is off. When names are missing, the app runs `list uuids` through RCON or Docker, at most every 30 seconds. A server that the app started without RCON would write the answer in its console, so the app does not ask it.
+- **The time of each player starts when the app first sees the name.** If the player was already inside, the app says "more than". A name can be missing in one check, and a server can fail to answer for some moments, and the time goes on. After three minutes without a look, such as with the computer asleep, the app no longer knows and says "more than" again. A restart begins again, but the app cannot see one of a container that happens between two looks.
+- **An answer without a number of players is not an empty server.** The app then asks with `list` if it can, or says that the server does not tell. Some plugins write messages in the place of the names, so if one of them cannot be a name, or if there are more names than players, the app takes none.
 - **The skins come from Mojang.** The core asks for them, because the interface cannot reach the internet. We do not use other web services for them, because they would receive the names of the players.
 - **A server without account check invents the identifiers**, so the app looks for the skin by name. It can be the skin of another person with that name, and the app says so.
 - **The hours of each player come from the statistics of the world**, so they also have the time from before the app. The game has changed the name of that count twice, and Minecraft 26.1 moved the files to `players/stats`. The names come from `usercache.json`, so a player who has not come for a month has no name. Two accounts with the same name count as one player.

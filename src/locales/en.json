@@ -472,7 +472,6 @@
     "nobody": "There are no hours yet. The server writes them every few minutes, and when a player leaves."
   },
   "usage": {
-    "players": "Players",
     "memory": "Memory",
     "time": "Running for",
     "processor": "CPU",
@@ -487,6 +486,32 @@
     "highest": "Highest",
     "ago": "{time} ago",
     "pastSummary": "{title}, last {time}: average {average}, highest {highest}"
+  },
+  "health": {
+    "good": "Doing well",
+    "isOn": "It is running",
+    "slow": "Running slowly",
+    "noBackup": "The app finds no backups",
+    "oldBackup": "The last checked backup is from {time}",
+    "cannotBackUp": "The backup could not begin",
+    "turnSavingOn": "Write save-on in its console, so that it saves by itself again.",
+    "noDelays": "No lag since it finished opening.",
+    "oldDelays": "No lag in the last 10 minutes. Before that, it fell behind {n} time. | No lag in the last 10 minutes. Before that, it fell behind {n} times.",
+    "delays": "It has fallen behind {n} time in the last 10 minutes. | It has fallen behind {n} times in the last 10 minutes.",
+    "longDelay": "It fell {n} seconds behind at once in the last 10 minutes.",
+    "backup": "The last checked backup is from {time}.",
+    "newerBackup": "There is a newer one from {time} by another program, and the app has not checked it.",
+    "otherBackup": "There is a backup from {time}, but the app does not know whether it is complete."
+  },
+  "playing": {
+    "title": "Playing now",
+    "nobody": "Nobody",
+    "notTold": "The server does not say who is in",
+    "onlyCount": "{n} player. The server does not say the name. | {n} players. The server does not say their names.",
+    "more": "and {n} more",
+    "atLeast": "more than {time}",
+    "justCame": "Has just joined",
+    "wasInside": "Was already in"
   },
   "game": {
     "title": "Game options",

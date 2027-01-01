@@ -637,7 +637,7 @@ pub(crate) mod tests {
     /// Answers like a Minecraft server until it is dropped.
     pub(crate) struct Answers(Option<thread::JoinHandle<()>>, mpsc::Sender<()>);
 
-    fn answer(mut stream: TcpStream) -> io::Result<()> {
+    fn answer(mut stream: TcpStream, text: &str) -> io::Result<()> {
         stream.set_nonblocking(false)?;
         let mut length = [0];
         stream.read_exact(&mut length)?;
@@ -647,14 +647,18 @@ pub(crate) mod tests {
         let mut request = [0; 2];
         stream.read_exact(&mut request)?;
         assert_eq!(request, [1, 0]);
-        let text = br#"{"players":{"online":1,"max":5}}"#;
         let length = text.len() as u8;
         stream.write_all(&[length + 2, 0, length])?;
-        stream.write_all(text)
+        stream.write_all(text.as_bytes())
     }
 
     impl Answers {
         pub(crate) fn on(listener: &TcpListener) -> Self {
+            Self::with(listener, r#"{"players":{"online":1,"max":5}}"#)
+        }
+
+        /// The text is short, so that its length is one byte.
+        pub(crate) fn with(listener: &TcpListener, text: &'static str) -> Self {
             let listener = listener.try_clone().unwrap();
             listener.set_nonblocking(true).unwrap();
             let (stop, stopped) = mpsc::channel();
@@ -662,7 +666,7 @@ pub(crate) mod tests {
                 while stopped.try_recv().is_err() {
                     if let Ok((stream, _)) = listener.accept() {
                         // Another test can look whether this port is free
-                        let _ = answer(stream);
+                        let _ = answer(stream, text);
                     }
                     thread::sleep(Duration::from_millis(5));
                 }

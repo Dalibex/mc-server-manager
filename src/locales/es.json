@@ -472,7 +472,6 @@
     "nobody": "Todavía no hay horas. El server las escribe cada pocos minutos y cuando un jugador sale."
   },
   "usage": {
-    "players": "Jugadores",
     "memory": "Memoria",
     "time": "Tiempo encendido",
     "processor": "CPU",
@@ -487,6 +486,32 @@
     "highest": "Máximo",
     "ago": "hace {time}",
     "pastSummary": "{title}, desde hace {time}: media {average}, máximo {highest}"
+  },
+  "health": {
+    "good": "Va bien",
+    "isOn": "Está encendido",
+    "slow": "Va lento",
+    "noBackup": "La app no encuentra ninguna copia",
+    "oldBackup": "La última copia comprobada es de {time}",
+    "cannotBackUp": "No se ha podido empezar la copia",
+    "turnSavingOn": "Escribe save-on en su consola para que vuelva a guardar solo.",
+    "noDelays": "Sin tirones desde que terminó de abrir.",
+    "oldDelays": "Sin tirones en los últimos 10 minutos. Antes se ha retrasado {n} vez. | Sin tirones en los últimos 10 minutos. Antes se ha retrasado {n} veces.",
+    "delays": "Se ha retrasado {n} vez en los últimos 10 minutos. | Se ha retrasado {n} veces en los últimos 10 minutos.",
+    "longDelay": "Se ha retrasado {n} segundos de golpe en los últimos 10 minutos.",
+    "backup": "La última copia comprobada es de {time}.",
+    "newerBackup": "Hay una más nueva de otro programa, de {time}, y la app no la ha comprobado.",
+    "otherBackup": "Hay una copia de {time}, pero la app no sabe si está entera."
+  },
+  "playing": {
+    "title": "Jugando ahora",
+    "nobody": "Nadie",
+    "notTold": "El server no dice quién está dentro",
+    "onlyCount": "{n} jugador. El server no dice su nombre. | {n} jugadores. El server no dice sus nombres.",
+    "more": "y {n} más",
+    "atLeast": "más de {time}",
+    "justCame": "Acaba de entrar",
+    "wasInside": "Ya estaba dentro"
   },
   "game": {
     "title": "Opciones del juego",

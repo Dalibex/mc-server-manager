@@ -1,5 +1,5 @@
 import { expect, test } from "vitest";
-import { dayOf, isThisWeek } from "./day";
+import { agoText, dayOf, isThisWeek } from "./day";
 
 test("a day begins at midnight, not 24 hours ago", () => {
   const now = new Date(2026, 11, 31, 0, 30).getTime();
@@ -20,4 +20,19 @@ test("the name of a day is enough for six days", () => {
   const thursday = new Date(2026, 11, 31, 18).getTime();
   expect(isThisWeek(new Date(2026, 11, 25, 0, 0).getTime(), thursday)).toBe(true);
   expect(isThisWeek(new Date(2026, 11, 24, 23, 59).getTime(), thursday)).toBe(false);
+});
+
+test("says how long ago something was, without seconds", () => {
+  const ago = (minutes: number, locale = "es") => agoText(0, minutes * 60_000, locale);
+  expect(ago(48.9)).toBe("hace 48 minutos");
+  expect(ago(48, "en")).toBe("48 minutes ago");
+  expect([ago(1), ago(59), ago(60), ago(23 * 60 + 59), ago(24 * 60)]).toEqual([
+    "hace 1 minuto",
+    "hace 59 minutos",
+    "hace 1 hora",
+    "hace 23 horas",
+    "hace 1 día",
+  ]);
+  // A moment ago, or with a clock that has changed
+  expect([ago(0), ago(-9)]).toEqual(["hace 1 minuto", "hace 1 minuto"]);
 });
