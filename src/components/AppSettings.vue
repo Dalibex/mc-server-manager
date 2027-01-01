@@ -3,6 +3,7 @@ import { computed, shallowRef } from "vue";
 import { useI18n } from "vue-i18n";
 import type { Preferences } from "../api";
 import { useErrorText } from "../errors";
+import { isLanguage, LANGUAGES } from "../languages";
 import { changePreferences, preferences } from "../preferences";
 import AccentChoice from "./AccentChoice.vue";
 import AppDialog from "./AppDialog.vue";
@@ -32,15 +33,12 @@ async function change(changes: Partial<Preferences>) {
 const themes = computed(() =>
   (["system", "dark", "light"] as const).map((value) => ({ value, text: t(`app.themes.${value}`) })),
 );
-/** Each language has its own name, so that somebody can find the way back. */
-const languages = computed(
-  () =>
-    [
-      { value: "system", text: t("app.systemLanguage") },
-      { value: "es", text: "Español" },
-      { value: "en", text: "English" },
-    ] as const,
-);
+const languages = computed<{ value: Preferences["language"]; text: string }[]>(() => [
+  { value: "system", text: t("app.systemLanguage") },
+  ...Object.keys(LANGUAGES)
+    .filter(isLanguage)
+    .map((value) => ({ value, text: LANGUAGES[value].name })),
+]);
 
 /** Only Windows lets the app install its new version alone, and choose what draws the page. */
 const isWindows = navigator.userAgent.includes("Windows");

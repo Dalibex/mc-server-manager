@@ -1,4 +1,5 @@
 import { gameItems } from "./api";
+import { LANGUAGES, pickLanguage } from "./languages";
 
 export interface GameItem {
   /** The name of the game, such as `diamond_sword`. */
@@ -34,7 +35,7 @@ const loaded = new Map<string, Promise<GameItems | null>>();
 /** The items of the Minecraft on this computer, or null if there is none. It asks once for each
  * language while the app is open. */
 export function loadGameItems(language: string) {
-  const code = language === "es" ? "es_es" : "en_us";
+  const code = LANGUAGES[pickLanguage(language)].game;
   const known = loaded.get(code);
   if (known) return known;
   const loading = gameItems(code).then(readGameItems);

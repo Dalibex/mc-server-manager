@@ -1,7 +1,6 @@
 import { expect, test } from "vitest";
 import { EXPLAINED_TEXTS, fieldsOf, isValid } from "./gameFields";
-import en from "./locales/en.json";
-import es from "./locales/es.json";
+import { LANGUAGES } from "./languages";
 
 test("shows only the options of the file, and the strange ones at the end", () => {
   const fields = fieldsOf({
@@ -41,8 +40,8 @@ test("notices a number that the browser would refuse, also without its box", () 
   expect([isValid(seed, ""), isValid(time, "-1")]).toEqual([true, true]);
 });
 
-test("explains every option in both languages", () => {
-  for (const { game } of [en, es]) {
+test("explains every option in every language", () => {
+  for (const { texts: { game } } of Object.values(LANGUAGES)) {
     const texts: Record<string, unknown> = game.options;
     const missing = EXPLAINED_TEXTS.filter((key) => !texts[key] || !texts[`${key}-text`]);
     expect(missing).toEqual([]);

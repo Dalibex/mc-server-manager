@@ -18,7 +18,6 @@ use crate::{
     download::{self, STALL_LIMIT, hex, is_plain_path},
     files,
     launch::{self, LaunchChanges},
-    log4shell::Fix,
     old_games, options, properties,
     version::numbers,
 };
@@ -68,8 +67,6 @@ pub struct GameVersions {
     pub releases: Vec<String>,
     /// The test versions.
     pub snapshots: Vec<String>,
-    /// The ones with the Log4Shell hole, which the app closes when it starts the server.
-    pub protected: Vec<String>,
 }
 
 /// Why a name cannot be the one of a server. The rules are the same on both systems, so that a
@@ -254,11 +251,8 @@ fn choose(versions: Vec<Version>) -> Result<GameVersions, CreateError> {
     // Their names do not say their order
     snapshots.sort_by(|one, other| other.time.cmp(&one.time));
     let names = |list: Vec<Version>| -> Vec<_> { list.into_iter().map(|one| one.id).collect() };
-    let releases = names(releases);
-    let protected = releases.iter().filter(|id| Fix::of(id).is_some());
     Ok(GameVersions {
-        protected: protected.cloned().collect(),
-        releases,
+        releases: names(releases),
         snapshots: names(snapshots),
     })
 }
@@ -1255,7 +1249,6 @@ mod tests {
             found.snapshots,
             ["26.5-snapshot-2", "26.4-rc-1", "24w14potato"]
         );
-        assert_eq!(found.protected, ["1.12.2"]);
         assert!(is_damaged(&versions_of(&[]).unwrap_err(), "no versions"));
     }
 
