@@ -149,6 +149,22 @@ The summary of a server without Docker that the app started says why it closed, 
 - **Behind a proxy, such as Velocity or BungeeCord, a player must be added while the server runs.** That server has its account check off, but the proxy can give each player another identifier. The app cannot know it from the files, so the tab says it.
 - **The app checks twice that the server is closed**, because the answer of Mojang can take seconds: before the request, and right before it writes the file. It also refuses the change during a backup, or if another server that uses the same folder is open. A damaged `whitelist.json` stays as it is.
 
+## Options of a server with Docker
+
+They are in the Compose file of the user, so the app shows the usual ones and changes them there. It takes their names from the [documentation of the image](https://docker-minecraft-server.readthedocs.io/en/latest/variables/).
+
+- **Only the bytes of a value change.** The comments, the order and the ends of the lines stay as they are. A file that is written again from its data would lose them.
+- **The app proves each change before it writes the file.** It reads the new text again, and it must be the same document except for that option.
+- **It leaves to the user what it cannot change without risk**, and says which option it is: a value that is a variable or that another part of the file shares, a value in several lines, or an environment between braces. An option that is also in an `env_file` or in `compose.override.yaml` is not for the app either, because it does not know which value counts. The other options of the file still work.
+- **It changes nothing if other files can have any option.** That is so with `extends`, `include`, `COMPOSE_FILE` in `.env`, or an `env_file` that the app cannot read. It also leaves a service that another one extends, because the change would reach both.
+- **It says when another option decides.** `MAX_MEMORY` and `INIT_MEMORY`, or `-Xmx` and `-Xms` in `JVM_OPTS`, win over `MEMORY`. `WHITELIST` and `WHITELIST_FILE` turn the whitelist on. With `SKIP_SERVER_PROPERTIES`, or `OVERRIDE_SERVER_PROPERTIES` off, the image does not write `server.properties`, so the options that end there do nothing.
+- **It saves a copy first**, next to the file, and never replaces one, because the user may have no other. The names are `compose.yaml.old`, `compose.yaml.old-2` and so on, and a text that already has a copy does not get another. If another program has changed the file since the app read it, the app does not write, and shows the new values.
+- **The server must be off, and a change applies when it starts from the app.** The container takes its options when `docker compose up` creates it again. Docker can also open the old container by itself, such as when the computer starts, and that one goes on with the old options. With Docker closed the container cannot run, so a change is possible.
+- **The app only shows the type and the version**, because a change can damage the world.
+- **Only a fixed list of options leaves the core**, because the file can have passwords. The options for Java are in that list, and a user can write a password there, so the page says that they show in full.
+- **An option that is not in the file shows what the server uses now**, from its `server.properties`. The image writes there only the options that it receives, so the other ones keep their value. Without that file, the page shows what the image gives to a new server. The user can save any of them, also the value that is already there.
+- **A plain number shows as Compose passes it.** `VERSION: 1.20` without quotes is the version 1.2.
+
 ## Icon of a server
 
 `server-icon.png` is the picture of the server in the list of the game, and the app shows the same one. Without it, both show `icon.png` of the world, which the worlds of a single player have, and then the app shows the type of the server.

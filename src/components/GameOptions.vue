@@ -8,6 +8,7 @@ import { useGameOptions } from "../useGameOptions";
 import GameFile from "./GameFile.vue";
 import GameOptionField from "./GameOptionField.vue";
 import MotdEditor from "./MotdEditor.vue";
+import OptionChanges from "./OptionChanges.vue";
 
 const { server, state } = defineProps<{ server: Server; state: ServerState | undefined }>();
 const emit = defineEmits<{ changed: [] }>();
@@ -23,12 +24,6 @@ const { saved, changes, changeCount, error, isSaved, change, save, discard } = u
 /** While nobody can save, the fields show what the server uses. */
 const valueOf = (key: string) =>
   (canChange.value ? changes.value[key] : undefined) ?? saved.value?.[key] ?? "";
-
-/** Why the changes have to wait. */
-const waitText = computed(() => {
-  if (state?.work) return t("game.waitForWork");
-  return isOff.value || state?.state === "unknown" ? "" : t("game.stopToSave");
-});
 
 // The list of servers shows the port
 watch(
@@ -167,22 +162,12 @@ async function checkAndSave() {
       </fieldset>
     </details>
 
-    <p v-if="!canChange && changeCount" role="status" class="flex flex-wrap items-center gap-3 text-warn">
-      {{ t("game.pending", changeCount) }} {{ waitText }}
-      <button type="button" class="btn text-sm text-text" @click="discard">
-        {{ t("game.discard") }}
-      </button>
-    </p>
-    <Transition name="rise">
-      <div
-        v-if="canChange && changeCount"
-        class="sticky bottom-0 flex flex-wrap items-center gap-3 rounded-xl border border-line bg-panel p-3 shadow-lg"
-      >
-        <p class="flex-1 text-sm">{{ t("game.changes", changeCount) }}</p>
-        <button type="button" class="btn" @click="discard">{{ t("game.discard") }}</button>
-        <button type="submit" class="btn btn-brand">{{ t("game.save") }}</button>
-      </div>
-    </Transition>
-    <p role="status" class="text-sm text-muted">{{ isSaved ? t("game.saved") : "" }}</p>
+    <OptionChanges
+      :state="state"
+      :count="changeCount"
+      :can-change="canChange"
+      :is-saved="isSaved"
+      @discard="discard"
+    />
   </form>
 </template>

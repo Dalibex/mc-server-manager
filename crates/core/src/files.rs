@@ -38,7 +38,36 @@ pub fn replace(file: &Path, bytes: impl AsRef<[u8]>) -> io::Result<()> {
     }
     // The permissions of a link are not the ones of a file
     let old = fs::symlink_metadata(file).ok().filter(|old| old.is_file());
-    let permissions = old.map(|old| old.permissions());
+    put(file, old.map(|old| old.permissions()), bytes.as_ref())
+}
+
+/// Writes the text of a file next to it before a change, as `<name>.old`, or `<name>.old-2` and so
+/// on. It never replaces a copy, because the user can have no other one. The copy has the same
+/// permissions, because it can have passwords. A protected file will not change, so it has none.
+pub fn keep_old(file: &Path, text: &str) -> io::Result<()> {
+    let permissions = fs::metadata(file)?.permissions();
+    for number in 1_u32.. {
+        let mut copy = file.as_os_str().to_owned();
+        copy.push(".old");
+        if number > 1 {
+            copy.push(format!("-{number}"));
+        }
+        let copy = Path::new(&copy);
+        match read(copy, LARGEST) {
+            Ok(kept) if kept == text.as_bytes() => return Ok(()),
+            Ok(_) => {}
+            Err(error) => match error.kind() {
+                io::ErrorKind::NotFound => return put(copy, Some(permissions), text.as_bytes()),
+                // The name is taken: a folder, or a file that is not a copy of the app
+                io::ErrorKind::InvalidInput | io::ErrorKind::FileTooLarge => {}
+                _ => return Err(error),
+            },
+        }
+    }
+    Ok(())
+}
+
+fn put(file: &Path, permissions: Option<Permissions>, bytes: &[u8]) -> io::Result<()> {
     if permissions.as_ref().is_some_and(Permissions::readonly) {
         return Err(io::ErrorKind::PermissionDenied.into());
     }
@@ -51,7 +80,7 @@ pub fn replace(file: &Path, bytes: impl AsRef<[u8]>) -> io::Result<()> {
         .write(true)
         .create_new(true)
         .open(&temporary)?;
-    let result = fill(new, permissions, bytes.as_ref()).and_then(|()| fs::rename(&temporary, file));
+    let result = fill(new, permissions, bytes).and_then(|()| fs::rename(&temporary, file));
     if result.is_err() {
         let _ = fs::remove_file(&temporary);
     }
@@ -113,6 +142,33 @@ mod tests {
         assert_eq!(fs::read_dir(folder.path()).unwrap().count(), 2);
     }
 
+    #[test]
+    fn never_replaces_an_older_copy() {
+        let folder = tempfile::tempdir().unwrap();
+        let file = folder.path().join("a.yaml");
+        let text = |name: &str| fs::read_to_string(folder.path().join(name)).unwrap();
+        let count = || fs::read_dir(folder.path()).unwrap().count();
+        fs::write(&file, "one").unwrap();
+        // The user made this one
+        fs::write(folder.path().join("a.yaml.old"), "mine").unwrap();
+        keep_old(&file, "one").unwrap();
+        assert_eq!(
+            (text("a.yaml.old"), text("a.yaml.old-2")),
+            ("mine".into(), "one".into())
+        );
+        keep_old(&file, "one").unwrap();
+        assert_eq!(count(), 3);
+        // The name of a folder is not free either
+        fs::create_dir(folder.path().join("a.yaml.old-3")).unwrap();
+        keep_old(&file, "two").unwrap();
+        assert_eq!(text("a.yaml.old-4"), "two");
+        assert_eq!(
+            (text("a.yaml.old"), text("a.yaml.old-2")),
+            ("mine".into(), "one".into())
+        );
+        assert_eq!(count(), 5);
+    }
+
     #[cfg(unix)]
     #[test]
     fn a_private_file_stays_private() {
@@ -123,7 +179,10 @@ mod tests {
         fs::write(&file, "password").unwrap();
         fs::set_permissions(&file, Permissions::from_mode(0o600)).unwrap();
         replace(&file, "other").unwrap();
-        let mode = fs::metadata(&file).unwrap().permissions().mode();
-        assert_eq!(mode & 0o777, 0o600);
+        keep_old(&file, "password").unwrap();
+        for name in ["file", "file.old"] {
+            let new = fs::metadata(folder.path().join(name)).unwrap();
+            assert_eq!(new.permissions().mode() & 0o777, 0o600, "{name}");
+        }
     }
 }

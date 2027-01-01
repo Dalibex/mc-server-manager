@@ -3,6 +3,7 @@
 mod backup;
 mod banner;
 mod compose;
+mod compose_options;
 mod console;
 mod crash;
 mod detect;
@@ -40,6 +41,7 @@ mod world;
 
 pub use backup::{Backup, Stage};
 pub use banner::{remove_server_banner, save_server_banner, server_banner};
+pub use compose_options::{ComposeOption, ComposeOptions, Obstacle};
 pub use console::ConsoleLines;
 pub use crash::{CrashCause, CrashReport, FailedMod, ModProblem, ModProblemKind};
 pub use detect::{Loader, Runtime, Server, scan};
@@ -61,7 +63,7 @@ pub use manager::{
 pub use new_server::{
     Arrived, CreateError, GameVersions, NameProblem, NewServer, check_name, game_versions,
 };
-pub use open::{open_file, open_folder, open_mods};
+pub use open::{open_compose_file, open_file, open_folder, open_mods};
 pub use options::PlayerLists;
 pub use ping::Players;
 pub use players::KnownPlayer;

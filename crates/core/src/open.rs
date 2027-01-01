@@ -7,12 +7,20 @@ use std::{
     thread,
 };
 
-use crate::properties;
+use crate::{detect, properties};
 
 /// Opens `server.properties` in the text editor. It shows the passwords too, so the app warns the
 /// user before.
 pub fn open_file(data: &Path) -> io::Result<()> {
-    let file = data.join(properties::FILE);
+    edit(data.join(properties::FILE))
+}
+
+/// Opens the Compose file of a server in the text editor. It can have passwords too.
+pub fn open_compose_file(server: &Path) -> io::Result<()> {
+    edit(detect::compose_file(server).ok_or(io::ErrorKind::NotFound)?)
+}
+
+fn edit(file: PathBuf) -> io::Result<()> {
     // The editor would offer to create it
     fs::metadata(&file)?;
     let mut editor = if cfg!(windows) {
@@ -97,6 +105,7 @@ mod tests {
         std::os::unix::fs::symlink("/", root.path().join("mods")).unwrap();
         let error = open_mods(root.path()).unwrap_err();
         assert_eq!(error.kind(), io::ErrorKind::Unsupported);
+        assert!(open_compose_file(root.path()).is_err());
     }
 
     #[cfg(windows)]

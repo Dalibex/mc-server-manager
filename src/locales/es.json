@@ -450,7 +450,7 @@
   },
   "game": {
     "title": "Opciones del juego",
-    "docker": "Con Docker, estas opciones se cambian en el archivo Compose del server.",
+    "docker": "Con Docker, la imagen escribe estas opciones a partir del archivo Compose. Cambia arriba las más usadas, y el resto en ese archivo.",
     "stopFirst": "Apaga el server para cambiarlas.",
     "error": "No se han podido leer o guardar las opciones",
     "empty": "El server crea sus opciones la primera vez que se enciende.",
@@ -588,7 +588,13 @@
       "require-resource-pack": "Exigir el paquete",
       "require-resource-pack-text": "Quien no lo acepta no puede entrar.",
       "resource-pack-prompt": "Mensaje con el paquete",
-      "resource-pack-prompt-text": "Lo que lee el jugador cuando el juego se lo ofrece."
+      "resource-pack-prompt-text": "Lo que lee el jugador cuando el juego se lo ofrece.",
+      "memory": "Memoria",
+      "memory-text": "La que puede usar Java. Escribe una cantidad, como 2048 MB u 8 GB.",
+      "jvm-opts": "Opciones adicionales para Java",
+      "jvm-opts-text": "Separadas por espacios. Con una equivocada, el server no arranca. Se ven enteras, también una contraseña si la tienen.",
+      "aikar-flags": "Opciones de Aikar",
+      "aikar-flags-text": "Un conjunto de opciones para Java que reduce los tirones con muchos jugadores."
     },
     "pending": "Hay 1 cambio sin guardar. | Hay {count} cambios sin guardar.",
     "stopToSave": "Apaga el server para guardar.",
@@ -689,7 +695,11 @@
     "noInternet": "La app no ha podido conectar con Mojang. Comprueba tu conexión a internet.",
     "mojangBusy": "Mojang no puede responder ahora. Vuelve a intentarlo en unos minutos.",
     "damagedWhitelist": "El archivo whitelist.json está dañado, y la app no lo cambia. Repáralo, o bórralo para empezar con una lista vacía.",
-    "folderInUse": "Otro server está usando esta misma carpeta. Apágalo antes, o espera a que termine su copia."
+    "folderInUse": "Otro server está usando esta misma carpeta. Apágalo antes, o espera a que termine su copia.",
+    "brokenFile": "El archivo Compose tiene un error.",
+    "twoServers": "El archivo Compose tiene más de un server de Minecraft, y la app no sabe cuál cambiar. Ábrelo y cámbialo tú.",
+    "fileChanged": "El archivo ha cambiado fuera de la app. Mira los valores nuevos y guarda otra vez.",
+    "notSafe": "La app no puede hacer este cambio en el archivo sin riesgo. Ábrelo y cámbialo tú."
   },
   "stopToChangeFolder": "Apaga los servers de la app para cambiar de carpeta.",
   "javaOptions": {
@@ -910,5 +920,27 @@
     "minecraft": "Dentro de la carpeta de Minecraft",
     "recommended": "Recomendada",
     "error": "No se ha podido crear la carpeta"
+  },
+  "docker": {
+    "title": "Opciones de Docker",
+    "text": "Están en el archivo Compose del server. La app cambia solo esos valores y antes guarda una copia del archivo.",
+    "onlyShown": "La app no cambia el tipo ni la versión, porque eso puede dañar el mundo.",
+    "default": "Predeterminado",
+    "blocked": {
+      "shape": "La app no puede cambiar este archivo sin riesgo, por la forma en que está escrito. Ábrelo y cámbialo tú.",
+      "elsewhere": "Este server también toma opciones de otros archivos, y la app no sabe cuáles cuentan. Ábrelos y cámbialas tú."
+    },
+    "obstacle": {
+      "variable": "El archivo la toma de una variable, así que la app no la cambia. Ábrelo y cámbiala tú.",
+      "elsewhere": "Puede estar también en otro archivo del server, así que la app no la cambia.",
+      "shape": "El archivo la escribe de una forma que la app no puede cambiar sin riesgo. Ábrelo y cámbiala tú.",
+      "overruled": "La decide otra opción del server: {name}. Cambiar esta no haría nada."
+    },
+    "open": "Abrir el archivo Compose",
+    "openTitle": "¿Abrir el archivo Compose en el editor de texto?",
+    "openPassword": "Ahí se ve todo el archivo, también las contraseñas que tenga. Ten cuidado si estás compartiendo pantalla.",
+    "openRunning": "El server está encendido. Lo que cambies se aplica la próxima vez que lo enciendas desde la app.",
+    "applies": "Un cambio se aplica al encender el server desde esta app. Si Docker abre el contenedor por su cuenta, como al arrancar el PC, sigue con las opciones de antes.",
+    "notInFile": "No está en el archivo"
   }
 }

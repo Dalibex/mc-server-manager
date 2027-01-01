@@ -4,8 +4,26 @@ import { useErrorText } from "./errors";
 
 type Draft = Readonly<Record<string, string>>;
 
-/** What the user has changed and not saved, by the path of the server. It stays while the app is
- * open, so nothing is lost when the user looks at another tab or server. */
+/** A file with options of a server. */
+export interface OptionsFile<T extends Partial<Record<string, string | null>>> {
+  name: string;
+  /** Without any option, the server has not created its file yet. That says nothing about what the
+   * user wants. In another file, it means that the app cannot change anything. */
+  isMissingWhenEmpty: boolean;
+  /** The options that the user can change. The ones that are not in the file have no value. */
+  read: (server: Server) => Promise<T>;
+  write: (server: Server, changes: GameOptions) => Promise<void>;
+}
+
+const PROPERTIES: OptionsFile<GameOptions> = {
+  name: "server.properties",
+  isMissingWhenEmpty: true,
+  read: (server) => gameOptions(server),
+  write: (server, changes) => changeGameOptions(server, changes),
+};
+
+/** What the user has changed and not saved, by the file and the path of the server. It stays while the
+ * app is open, so nothing is lost when the user looks at another tab or server. */
 const drafts = shallowRef<ReadonlyMap<string, Draft>>(new Map());
 
 /** Whether some server has changes without saving. */
@@ -13,10 +31,18 @@ export const hasDrafts = computed(() =>
   [...drafts.value.values()].some((draft) => Object.keys(draft).length > 0),
 );
 
-/** The options of the file of a server, and the changes of the user. */
-export function useGameOptions(server: () => Server, isOff: () => boolean) {
+/** The options in the `server.properties` of a server, and the changes of the user. */
+export const useGameOptions = (server: () => Server, isOff: () => boolean) =>
+  useOptionsFile(server, isOff, PROPERTIES);
+
+/** The options of a file of a server, and the changes of the user. */
+export function useOptionsFile<T extends Partial<Record<string, string | null>>>(
+  server: () => Server,
+  isOff: () => boolean,
+  file: OptionsFile<T>,
+) {
   const errorText = useErrorText();
-  const saved = shallowRef<GameOptions | null>(null);
+  const saved = shallowRef<T | null>(null);
   /** The page also reads by itself, and that does not delete the error of what the user did. */
   const saveError = shallowRef<string | null>(null);
   const readError = shallowRef<string | null>(null);
@@ -24,9 +50,10 @@ export function useGameOptions(server: () => Server, isOff: () => boolean) {
   const isSaved = shallowRef(false);
   let isSaving = false;
 
+  const id = () => `${file.name} ${server().path}`;
   const changes = computed<Draft>({
-    get: () => drafts.value.get(server().path) ?? {},
-    set: (draft) => (drafts.value = new Map(drafts.value).set(server().path, draft)),
+    get: () => drafts.value.get(id()) ?? {},
+    set: (draft) => (drafts.value = new Map(drafts.value).set(id(), draft)),
   });
   const changeCount = computed(() => Object.keys(changes.value).length);
 
@@ -44,11 +71,10 @@ export function useGameOptions(server: () => Server, isOff: () => boolean) {
   }
 
   async function read() {
-    const options = await gameOptions(server());
+    const options = await file.read(server());
     readError.value = null;
     saved.value = options;
-    // An empty answer does not say what the user wants
-    if (!Object.keys(options).length) return;
+    if (file.isMissingWhenEmpty && !Object.keys(options).length) return;
     // The user can have edited the file in another program
     keepWhile((key, value) => options[key] !== undefined && options[key] !== value);
   }
@@ -59,12 +85,14 @@ export function useGameOptions(server: () => Server, isOff: () => boolean) {
     isSaved.value = false;
     saveError.value = null;
     try {
-      await changeGameOptions(server(), changes.value);
+      await file.write(server(), changes.value);
       // It keeps what the user changed in the meantime
       await read();
       isSaved.value = true;
     } catch (reason) {
       saveError.value = errorText(reason);
+      // Another program can have changed the file, and the user has to see it before the next try
+      readAgain();
     }
     isSaving = false;
   }

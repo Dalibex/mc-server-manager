@@ -1,11 +1,12 @@
 import type { GameOptions } from "./api";
+import { dockerMemory } from "./memory";
 
 export const GROUPS = ["basic", "access", "world", "performance", "network", "pack", "other"] as const;
 export type Group = (typeof GROUPS)[number];
 
 /** How the interface asks for a value. The core checks it again before it writes the file. */
 export type Control =
-  | { kind: "motd" | "text" | "switch" }
+  | { kind: "motd" | "text" | "switch" | "memory" }
   | { kind: "number"; min: number; max: number }
   | { kind: "choice"; choices: readonly string[]; isOld: boolean };
 
@@ -140,7 +141,8 @@ export function fieldsOf(options: GameOptions): Field[] {
 }
 
 /** Whether a value fits its field, with the rules of the box of the browser. */
-export function isValid({ control }: Field, value: string): boolean {
+export function isValid({ control }: Pick<Field, "control">, value: string): boolean {
+  if (control.kind === "memory") return dockerMemory(value) !== null;
   if (control.kind !== "number") return true;
   const number = Number(value);
   const isWhole = value.trim() !== "" && Number.isInteger(number);

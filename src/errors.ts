@@ -1,7 +1,7 @@
 import { useI18n } from "vue-i18n";
 import { isCreateError, isWorkError } from "./api";
 
-const CODES = ["busy", "unsupported", "denied", "invalid", "notFound", "timeout", "closed", "sameProject", "noAnswer", "noFolder", "shuttingDown", "closing", "noPermission", "mustBeStopped", "unknownState", "otherWorld", "noAccount", "noInternet", "mojangBusy", "damagedWhitelist", "folderInUse"] as const;
+const CODES = ["busy", "unsupported", "denied", "invalid", "notFound", "timeout", "closed", "sameProject", "noAnswer", "noFolder", "shuttingDown", "closing", "noPermission", "mustBeStopped", "unknownState", "otherWorld", "noAccount", "noInternet", "mojangBusy", "damagedWhitelist", "folderInUsebrokenFile", "twoServers", "fileChanged", "notSafe"] as const;
 
 /** Returns a function that explains an error of a command. Some come from the system, as text. */
 export function useErrorText() {

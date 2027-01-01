@@ -16,6 +16,7 @@ use serde::{Deserialize, Serialize};
 use crate::{
     Runtime, Server,
     backup::{self, Backup, Draft, Progress, Snapshot, Stage},
+    compose_options::{self, ComposeOptions},
     console::{self, ConsoleLines, DockerLog, Log, LogFile, SharedLog},
     crash::{self, CrashReport, Run},
     docker::{self, Container, Docker, DockerUsage},
@@ -936,6 +937,38 @@ impl Manager {
     pub fn remove_from_whitelist(&self, server: &Server, name: &str) -> io::Result<()> {
         let _closed = self.keep_closed(server)?;
         whitelist::remove(&server.path, name)
+    }
+
+    /// The options of a server with Docker, in its Compose file.
+    pub fn compose_options(&self, server: &Server) -> io::Result<ComposeOptions> {
+        if server.runtime != Runtime::Docker {
+            return Err(io::ErrorKind::Unsupported.into());
+        }
+        compose_options::read(&server.path)
+    }
+
+    /// Only for a closed server, because the container takes the options when it starts. With Docker
+    /// closed, it cannot run either. The stamp is the one of the options that the user saw.
+    pub fn change_compose_options(
+        &self,
+        server: &Server,
+        stamp: &str,
+        changes: &BTreeMap<String, String>,
+    ) -> io::Result<()> {
+        let mut monitor = lock(&self.monitor);
+        if server.runtime != Runtime::Docker || !self.is_closed(&mut monitor, server) {
+            return Err(io::ErrorKind::ResourceBusy.into());
+        }
+        compose_options::write(&server.path, stamp, changes)
+    }
+
+    /// Whether a server is off and without a backup in progress. It cannot start while the caller has
+    /// the monitor.
+    fn is_closed(&self, monitor: &mut Monitor, server: &Server) -> bool {
+        let (_, states) = self.look(monitor, server);
+        let status = states.first().map(|state| &state.status);
+        let is_busy = lock(&self.servers).work.contains_key(&server.path);
+        matches!(status, Some(Status::Stopped(_))) && !is_busy
     }
 
     pub fn player_lists(&self, server: &Server) -> io::Result<PlayerLists> {
@@ -4113,6 +4146,84 @@ mod tests {
             .add_to_whitelist_with(server, "Notch", |_| Err(io::Error::other("code:noAccount")));
         assert_eq!(result.unwrap_err().to_string(), "code:noAccount");
         assert!(!server.path.join("whitelist.json").exists());
+    }
+
+    #[test]
+    fn changes_the_compose_file_of_a_closed_server_only() {
+        let root = tempfile::tempdir().unwrap();
+        let folder = root.path().join("mc server");
+        fs::create_dir(&folder).unwrap();
+        let text = "services:\n  mc:\n    image: itzg/minecraft-server\n    container_name: mc\n    environment:\n      MEMORY: 4G # note\n";
+        fs::write(folder.join("compose.yaml"), text).unwrap();
+        let servers = scan(root.path()).unwrap();
+        let server = &servers[0];
+        let docker = FakeDocker::new(&folder);
+        let mut manager = Manager {
+            docker: Docker::at(&docker.program()),
+            ..Default::default()
+        };
+        let change = |manager: &Manager, memory: &str| {
+            let options = manager.compose_options(server).unwrap();
+            let changes = BTreeMap::from([("MEMORY".to_owned(), memory.to_owned())]);
+            manager.change_compose_options(server, &options.stamp, &changes)
+        };
+        let now = || fs::read_to_string(folder.join("compose.yaml")).unwrap();
+
+        for state in [
+            "running\tUp 1 minute (healthy)",
+            "running\tUp 1 second (health: starting)",
+            "paused\tUp 1 minute (Paused)",
+            "restarting\tRestarting (1) 1 second ago",
+        ] {
+            docker.answer(state);
+            let error = change(&manager, "6G").unwrap_err();
+            assert_eq!(error.kind(), io::ErrorKind::ResourceBusy, "{state}");
+        }
+        assert_eq!(now(), text);
+        assert_eq!(fs::read_dir(&folder).unwrap().count(), 1);
+
+        docker.answer("exited\tExited (0) 1 second ago");
+        change(&manager, "6G").unwrap();
+        assert_eq!(now(), text.replace("4G", "6G"));
+        // The container cannot run without Docker
+        docker.close(false);
+        change(&manager, "8G").unwrap();
+        assert_eq!(now(), text.replace("4G", "8G"));
+
+        // The app cannot ask, and the server can be on
+        manager.docker = Docker::at(&root.path().join("missing"));
+        assert!(change(&manager, "4G").is_err());
+        assert_eq!(now(), text.replace("4G", "8G"));
+        let native = Server {
+            runtime: Runtime::Native,
+            ..server.clone()
+        };
+        assert!(manager.compose_options(&native).is_err());
+    }
+
+    #[test]
+    fn does_not_change_the_compose_file_of_a_server_that_starts() {
+        let root = tempfile::tempdir().unwrap();
+        let folder = root.path().join("mc");
+        fs::create_dir(&folder).unwrap();
+        let text = "services:\n  mc:\n    image: itzg/minecraft-server\n";
+        fs::write(folder.join("compose.yaml"), text).unwrap();
+        let servers = scan(root.path()).unwrap();
+        let docker = FakeDocker::new(&folder);
+        let manager = Manager {
+            docker: Docker::at(&docker.program()),
+            ..Default::default()
+        };
+        let hold = docker.0.path().join("hold.txt");
+        fs::write(&hold, "").unwrap();
+        let start = manager.start(&servers[0], &servers, &StartRequest::default());
+        assert_eq!(start.unwrap(), None);
+        let stamp = manager.compose_options(&servers[0]).unwrap().stamp;
+        let changes = BTreeMap::from([("PVP".to_owned(), "false".to_owned())]);
+        let change = || manager.change_compose_options(&servers[0], &stamp, &changes);
+        assert!(change().is_err());
+        fs::remove_file(hold).unwrap();
+        until(|| change().is_ok());
     }
 
     #[test]

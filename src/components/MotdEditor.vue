@@ -7,6 +7,8 @@ import MotdPreview from "./MotdPreview.vue";
 const { id, name, players, icon, disabled } = defineProps<{
   /** The id of the text box, for the label of the parent. */
   id: string;
+  /** The ids of the texts of the parent that explain it. */
+  describedBy?: string;
   name: string;
   players: string;
   icon: string | null;
@@ -83,7 +85,7 @@ function input() {
 </script>
 
 <template>
-  <div class="grid gap-2">
+  <div class="grid grid-cols-[minmax(0,1fr)] gap-2">
     <textarea
       :id="id"
       ref="field"
@@ -93,6 +95,7 @@ function input() {
       autocomplete="off"
       :maxlength="MAX_LENGTH"
       :disabled="disabled"
+      :aria-describedby="describedBy"
       :value="model"
       @beforeinput="beforeInput"
       @input="input"
