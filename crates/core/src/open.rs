@@ -17,12 +17,15 @@ use crate::{detect, properties};
 #[serde(rename_all = "camelCase")]
 pub enum Link {
     Hamachi,
+    /// Who makes the app.
+    Author,
 }
 
 impl Link {
     fn address(self) -> &'static str {
         match self {
             Self::Hamachi => "https://vpn.net",
+            Self::Author => "https://github.com/Dalibex",
         }
     }
 }
@@ -158,6 +161,8 @@ mod tests {
         let command = browser(link.address());
         let arguments: Vec<_> = command.get_args().collect();
         assert_eq!(arguments, ["https://vpn.net"]);
+        let author: Link = serde_json::from_str(r#""author""#).unwrap();
+        assert_eq!(author.address(), "https://github.com/Dalibex");
         assert_eq!(page_of([192, 168, 1, 1].into()), "http://192.168.1.1");
         assert!(serde_json::from_str::<Link>(r#""https://example.com""#).is_err());
     }

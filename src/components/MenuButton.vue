@@ -64,7 +64,7 @@ function press(event: KeyboardEvent) {
     <button
       ref="button"
       type="button"
-      class="grid size-8 shrink-0 place-items-center rounded-lg text-muted transition-colors hover:bg-line hover:text-text focus-visible:-outline-offset-2 aria-expanded:bg-line aria-expanded:text-text"
+      class="btn-quiet grid size-8 shrink-0 place-items-center hover:bg-line focus-visible:-outline-offset-2 aria-expanded:bg-line aria-expanded:text-text"
       aria-haspopup="menu"
       :aria-expanded="isOpen"
       :aria-label="label"

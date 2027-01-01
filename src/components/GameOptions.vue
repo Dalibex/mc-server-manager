@@ -2,7 +2,7 @@
 import { computed, nextTick, ref, shallowRef, useId, useTemplateRef, watch } from "vue";
 import { useI18n } from "vue-i18n";
 import type { Server, ServerState } from "../api";
-import { fieldsOf, GROUPS, isValid, type Field, type Group } from "../gameFields";
+import { fieldsOf, GROUPS, isNew, isValid, type Field, type Group } from "../gameFields";
 import { iconOf } from "../serverIcons";
 import { useGameOptions } from "../useGameOptions";
 import GameFile from "./GameFile.vue";
@@ -166,6 +166,12 @@ async function checkAndSave() {
           </template>
         </fieldset>
       </details>
+      <p
+        v-if="saved && fields.length && isNew(saved)"
+        class="border-t border-line p-4 text-sm text-muted"
+      >
+        {{ t("game.more") }}
+      </p>
     </div>
 
     <OptionChanges

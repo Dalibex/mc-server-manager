@@ -54,7 +54,7 @@ function choose(item: GameItem) {
       <li v-for="item in shown" :key="item.id">
         <button
           type="button"
-          class="grid size-12 place-items-center rounded-lg border border-line bg-raised transition-colors hover:border-control aria-pressed:border-2 aria-pressed:border-brand"
+          class="grid size-12 place-items-center rounded-lg border border-line bg-raised transition-colors hover:border-brand/45 aria-pressed:border-2 aria-pressed:border-brand"
           :aria-pressed="item.id === chosen"
           :aria-label="item.name"
           :title="item.name"

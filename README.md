@@ -47,7 +47,7 @@ MC Server Manager works with the servers that you already have. Choose the folde
 - Memory and Java options, with a guide.
 - The usual options of a server with Docker, in its Compose file, without losing your comments.
 
-The app is in English and Spanish, with a dark theme and a light one, and five main colors.
+The app is in English and Spanish, with a dark theme and a light one, and ten main colors, one for each material of the game.
 
 ## Supported servers
 

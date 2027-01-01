@@ -9,7 +9,7 @@ This file lists the changes that a user of the app can notice. It follows [Keep 
 - Home page with all your servers: who is playing, since when each one runs if it does not use Docker, when the others closed and their last backup. You can start, stop and restart them from there.
 - Banner for each server, on that page and on its own one. Choose a landscape of your Minecraft, if the game is installed on the computer, a plain color, nothing at all, or your own image.
 - The app keeps itself up to date. It looks for a new version when it opens and once a day. It installs it when it opens if no server of the app is running, or when you press the button. You can turn this off in the settings.
-- The version of the app, in the settings.
+- The version of the app, in the settings, with a link to the GitHub page of its author.
 - Groups in the side panel, which open and close. Drag the servers and the groups to put them in your order, or move them with Alt and the arrow keys. The home page follows the same order. No folder moves on the disk.
 - The whitelist of a server without Docker can change while the server is stopped: add and remove players, and turn it on or off.
 - Button that makes a running server read its whitelist again.

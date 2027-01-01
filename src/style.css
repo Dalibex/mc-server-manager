@@ -13,7 +13,9 @@
   --color-brand: var(--accent);
   --color-good: #3ddc84;
   --color-warn: #ffb547;
-  --color-danger: #ff9494;
+  --color-danger: #ff9b9b;
+  /* The main color for a text on a button, which is not as dark as the page */
+  --color-brand-text: color-mix(in oklab, var(--color-brand), var(--color-text) 35%);
   /* The two tell apart without seeing red or green */
   --color-chart-processor: #3987e5;
   --color-chart-memory: #d55181;
@@ -34,8 +36,8 @@
 [data-accent="amethyst"] {
   --accent: #b38ef3;
   --accent-deep: #6237b0;
-  --fill-top: #7547c6;
-  --fill-bottom: #5a33a6;
+  --fill-top: #7e52d2;
+  --fill-bottom: #472784;
   --on-fill: #ffffff;
   --facet: #fecbe6;
 }
@@ -43,8 +45,8 @@
 [data-accent="emerald"] {
   --accent: #3fdc8b;
   --accent-deep: #0b6b3c;
-  --fill-top: #47e092;
-  --fill-bottom: #23b56c;
+  --fill-top: #52e69b;
+  --fill-bottom: #1ba25d;
   --on-fill: #04230f;
   --facet: #d9ffd0;
 }
@@ -52,17 +54,62 @@
 [data-accent="diamond"] {
   --accent: #5ad4e6;
   --accent-deep: #0a6273;
-  --fill-top: #6be0ee;
-  --fill-bottom: #33adc4;
+  --fill-top: #77e4f1;
+  --fill-bottom: #2a9bb1;
   --on-fill: #03242c;
   --facet: #ffffff;
+}
+
+[data-accent="lapis"] {
+  --accent: #8fb0ff;
+  --accent-deep: #2449a8;
+  --fill-top: #4570d8;
+  --fill-bottom: #223f92;
+  --on-fill: #ffffff;
+  --facet: #a9c4ff;
+}
+
+[data-accent="redstone"] {
+  --accent: #ff8578;
+  --accent-deep: #a3170f;
+  --fill-top: #d3291d;
+  --fill-bottom: #85120b;
+  --on-fill: #ffffff;
+  --facet: #ffc2b8;
+}
+
+[data-accent="gold"] {
+  --accent: #ffd94a;
+  --accent-deep: #735100;
+  --fill-top: #ffe273;
+  --fill-bottom: #d6a21c;
+  --on-fill: #2b1d00;
+  --facet: #fffbd0;
+}
+
+[data-accent="iron"] {
+  --accent: #d5d8de;
+  --accent-deep: #4b515c;
+  --fill-top: #eef0f3;
+  --fill-bottom: #a4abb5;
+  --on-fill: #15181c;
+  --facet: #ffffff;
+}
+
+[data-accent="netherite"] {
+  --accent: #c0aea8;
+  --accent-deep: #54453f;
+  --fill-top: #6f6260;
+  --fill-bottom: #393132;
+  --on-fill: #ffffff;
+  --facet: #d8c8c2;
 }
 
 [data-accent="cherry"] {
   --accent: #ff94c2;
   --accent-deep: #a02960;
-  --fill-top: #ffa3cb;
-  --fill-bottom: #e2689e;
+  --fill-top: #ffadd1;
+  --fill-bottom: #d85c93;
   --on-fill: #38081e;
   --facet: #fff0f6;
 }
@@ -70,8 +117,8 @@
 [data-accent="copper"] {
   --accent: #f09a6b;
   --accent-deep: #8a401b;
-  --fill-top: #f3a57a;
-  --fill-bottom: #d0744a;
+  --fill-top: #f6ae86;
+  --fill-bottom: #c5683d;
   --on-fill: #2c0f03;
   --facet: #ffe0b8;
 }
@@ -114,7 +161,7 @@
   --color-brand: var(--accent);
   --color-good: #3ddc84;
   --color-warn: #ffb547;
-  --color-danger: #ff9494;
+  --color-danger: #ff9b9b;
 
   color: var(--color-text);
   color-scheme: dark;
@@ -122,12 +169,14 @@
 
 :root {
   --bevel: inset 0 1px 0 rgb(255 255 255 / 0.07), inset 0 -1px 0 rgb(0 0 0 / 0.18);
-  --glow: 0 6px 18px -8px var(--accent);
-  --nearer: 1.04;
+  --glow: 0 4px 12px -8px color-mix(in oklab, var(--accent), transparent 45%);
+  --relief: linear-gradient(rgb(255 255 255 / 0.045), rgb(0 0 0 / 0.24));
+  --lit: color-mix(in oklab, var(--color-brand), transparent 62%);
 }
 
 :root[data-theme="light"] {
   --bevel: inset 0 1px 0 rgb(255 255 255 / 0.55), inset 0 -1px 0 rgb(0 0 0 / 0.08);
+  --relief: linear-gradient(rgb(255 255 255 / 0.6), rgb(0 0 0 / 0.05));
 }
 
 body {
@@ -167,21 +216,49 @@ select {
   @apply rounded-lg border border-control bg-base px-3 py-2;
 }
 
-@utility btn {
-  box-shadow: var(--bevel);
+/* Every button answers to the pointer in the same way: its border lights up */
+@utility lit {
+  transition-property: background-color, border-color, box-shadow, color, opacity, scale;
+  transition-duration: 150ms;
+  transition-timing-function: var(--ease-out);
 
-  @apply rounded-lg bg-line px-4 py-2 font-medium transition-[background-color,scale] duration-150 ease-out not-disabled:not-aria-disabled:active:scale-[0.97] hover:bg-line/70 disabled:opacity-60 aria-disabled:opacity-60;
+  @media (hover: hover) and (pointer: fine) {
+    &:not(:disabled, [aria-disabled="true"]):hover {
+      box-shadow: var(--rest, 0 0 #0000), var(--ring, 0 0 0 1px) var(--lit);
+    }
+  }
+}
+
+/* The surface of a button, with light from above */
+@utility relief {
+  --rest: var(--bevel);
+
+  background-image: var(--relief);
+  box-shadow: var(--rest);
+
+  @apply lit not-disabled:not-aria-disabled:active:scale-[0.97] disabled:opacity-60 aria-disabled:opacity-60;
+}
+
+@utility btn {
+  @apply relief rounded-lg bg-line px-4 py-2 font-medium;
 }
 
 /* A button with only an icon. It needs a `title` and an `aria-label`. */
 @utility btn-round {
-  box-shadow: var(--bevel);
+  @apply relief grid size-11 shrink-0 place-items-center rounded-full bg-line;
+}
 
-  @apply grid size-11 shrink-0 place-items-center rounded-full bg-line transition-[background-color,scale] duration-150 ease-out not-disabled:not-aria-disabled:active:scale-[0.97] hover:bg-line/70 disabled:opacity-60 aria-disabled:opacity-60;
+/* A small button without a surface of its own. It has no room around it, so the light goes inside. */
+@utility btn-quiet {
+  --ring: inset 0 0 0 1px;
+
+  @apply lit rounded-lg text-muted hover:bg-raised hover:text-text disabled:opacity-60;
 }
 
 @utility chip {
-  @apply rounded-full border border-line px-3 py-1 text-sm text-muted transition-colors hover:border-control hover:text-text disabled:opacity-60 aria-pressed:border-brand aria-pressed:text-text;
+  --ring: 0 0 0 0;
+
+  @apply lit rounded-full border border-line px-3 py-1 text-sm text-muted not-disabled:not-aria-disabled:hover:border-brand/45 hover:text-text disabled:opacity-60 aria-pressed:border-brand aria-pressed:bg-brand/15 aria-pressed:text-text;
 }
 
 /* The options of a row of the side panel. They take room only while the pointer or the keyboard is in
@@ -201,9 +278,14 @@ select {
   @apply grid w-11.5 place-items-center text-muted transition-colors duration-100 hover:bg-line hover:text-text;
 }
 
-/* A server of the home page. The bright border says which one the pointer or the keyboard is on. */
+/* A server of the home page. Its border says which one the pointer or the keyboard is on, but not while
+   the pointer is on one of its buttons, which does something else. */
 @utility server-card {
-  @apply relative overflow-hidden rounded-2xl bg-raised outline-2 outline-transparent transition-[outline-color] duration-150 ease-out hover:outline-brand has-[.whole-card:focus-visible]:outline-brand;
+  @apply relative overflow-hidden rounded-2xl bg-raised outline-2 outline-transparent transition-[outline-color] duration-150 ease-out has-[.whole-card:focus-visible]:outline-brand;
+
+  &:hover:not(:has(button:not(.whole-card):hover)) {
+    outline-color: color-mix(in oklab, var(--color-brand), transparent 55%);
+  }
 }
 
 /* The name of a server is a button, and it covers its card. What goes over it needs `z-10`. */
@@ -211,40 +293,14 @@ select {
   @apply text-left wrap-anywhere after:absolute after:inset-0 focus-visible:outline-none!;
 }
 
-/* What matters most in a page is cut as a gem: two bright faces over the color, and light from above */
+/* What matters most in a page has the main color */
 @utility btn-brand {
+  --rest:
+    inset 0 1px 0 color-mix(in oklab, var(--facet), transparent 82%),
+    inset 0 -1px 0 rgb(0 0 0 / 0.16), var(--glow);
+
   color: var(--on-fill);
-  background:
-    linear-gradient(
-      112deg,
-      transparent 24%,
-      color-mix(in oklab, var(--facet), transparent 84%) 24% 46%,
-      transparent 46% 68%,
-      color-mix(in oklab, var(--facet), transparent 90%) 68% 78%,
-      transparent 78%
-    ),
-    linear-gradient(var(--fill-top), var(--fill-bottom));
-  box-shadow:
-    inset 0 1px 0 color-mix(in oklab, var(--facet), transparent 55%),
-    inset 0 -2px 0 rgb(0 0 0 / 0.22),
-    var(--glow);
-
-  transition-property: box-shadow, scale;
-
-  /* Under the pointer, its border lights up and it comes a little nearer */
-  @media (hover: hover) and (pointer: fine) {
-    &:not(:disabled, [aria-disabled="true"]):hover {
-      box-shadow:
-        inset 0 1px 0 color-mix(in oklab, var(--facet), transparent 30%),
-        inset 0 -2px 0 rgb(0 0 0 / 0.22),
-        0 0 0 2px color-mix(in oklab, var(--color-brand), transparent 30%),
-        var(--glow);
-    }
-
-    &:not(:disabled, [aria-disabled="true"], :active):hover {
-      scale: var(--nearer);
-    }
-  }
+  background-image: linear-gradient(var(--fill-top), var(--fill-bottom));
 }
 
 /* The panel and the title bar are one surface, with the light of the main color in their corner. The
@@ -431,10 +487,6 @@ dialog[open]::backdrop {
 
 /* Windows and Linux have an option to turn the motion off. What fades still fades. */
 @media (prefers-reduced-motion: reduce) {
-  :root {
-    --nearer: 1;
-  }
-
   @keyframes appear {
     from {
       opacity: 0;
@@ -476,8 +528,6 @@ dialog[open]::backdrop {
 /* The user can turn the motion of the app off. What goes on without an end stays still and whole, as
    with the option of the system. */
 :root[data-motion="off"] {
-  --nearer: 1;
-
   *,
   ::before,
   ::after,

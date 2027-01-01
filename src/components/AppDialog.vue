@@ -2,7 +2,8 @@
 import { onBeforeUnmount, onMounted, useId, useTemplateRef } from "vue";
 import TitleBar from "./TitleBar.vue";
 
-defineProps<{ title: string }>();
+/** While it is locked, Escape does not close it. */
+const { isLocked } = defineProps<{ title: string; isLocked?: boolean }>();
 const emit = defineEmits<{ close: [] }>();
 
 const dialog = useTemplateRef("dialog");
@@ -20,6 +21,7 @@ onBeforeUnmount(() => dialog.value?.close());
     ref="dialog"
     :aria-labelledby="titleId"
     class="size-full max-h-none max-w-none grid-rows-[auto_minmax(0,1fr)] bg-transparent text-text outline-none backdrop:bg-black/60 open:grid"
+    @cancel="isLocked && $event.preventDefault()"
     @close="emit('close')"
   >
     <div class="row-start-2 grid min-h-0 place-items-center p-4">

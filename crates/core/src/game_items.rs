@@ -65,16 +65,26 @@ pub enum GameStone {
     Amethyst,
     Emerald,
     Diamond,
-    Cherry,
+    Lapis,
+    Redstone,
+    Gold,
     Copper,
+    Iron,
+    Netherite,
+    Cherry,
 }
 
 impl GameStone {
     fn texture(self) -> &'static str {
         match self {
-            Self::Amethyst => "block/amethyst_cluster",
+            Self::Amethyst => "item/amethyst_shard",
             Self::Emerald => "item/emerald",
             Self::Diamond => "item/diamond",
+            Self::Lapis => "item/lapis_lazuli",
+            Self::Redstone => "item/redstone",
+            Self::Gold => "item/gold_ingot",
+            Self::Iron => "item/iron_ingot",
+            Self::Netherite => "item/netherite_ingot",
             Self::Cherry => "block/cherry_sapling",
             Self::Copper => "item/copper_ingot",
         }

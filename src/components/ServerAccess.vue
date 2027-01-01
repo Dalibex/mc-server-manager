@@ -140,7 +140,7 @@ async function addWritten(list: ListName) {
             <span class="break-all">{{ name }}</span>
             <button
               type="button"
-              class="grid size-7 place-items-center rounded-md text-muted hover:bg-line hover:text-text disabled:opacity-60"
+              class="btn-quiet grid size-7 place-items-center hover:bg-line"
               :disabled="!canChangeList(list) || isBusy"
               :aria-label="t('access.remove', { name })"
               @click="removeName(list, name)"

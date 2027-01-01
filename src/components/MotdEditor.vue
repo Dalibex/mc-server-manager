@@ -107,7 +107,7 @@ function input() {
         :key="code"
         ref="buttons"
         type="button"
-        class="flex h-8 min-w-8 items-center justify-center rounded-lg bg-line text-sm hover:bg-line/70 disabled:opacity-60"
+        class="relief flex h-8 min-w-8 items-center justify-center rounded-lg bg-line text-sm"
         :class="{ 'px-2': !hex }"
         :tabindex="index === active ? 0 : -1"
         :aria-label="hex ? t(label) : undefined"
@@ -138,7 +138,7 @@ function input() {
         v-for="symbol in MOTD_SYMBOLS"
         :key="symbol"
         type="button"
-        class="grid size-8 place-items-center rounded-lg bg-line hover:bg-line/70 disabled:opacity-60"
+        class="relief grid size-8 place-items-center rounded-lg bg-line"
         :disabled="disabled"
         @click="insert(symbol, insertSymbol)"
       >

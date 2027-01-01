@@ -83,7 +83,7 @@ function restoreWidth() {
   >
     <div class="flex items-center gap-2" :class="{ 'flex-col-reverse': isCollapsed }">
       <PanelButton
-        class="rounded-lg py-2 transition-colors hover:bg-raised"
+        class="btn-quiet py-2 text-text"
         :class="{ 'bg-brand/15!': isHome }"
         :text="t('home.title')"
         :is-collapsed="isCollapsed"
@@ -101,7 +101,7 @@ function restoreWidth() {
       </PanelButton>
       <button
         type="button"
-        class="grid size-8 shrink-0 place-items-center rounded-lg text-muted transition-colors hover:bg-raised hover:text-text"
+        class="btn-quiet grid size-8 shrink-0 place-items-center"
         :aria-expanded="!isCollapsed"
         :aria-label="t(isCollapsed ? 'panel.open' : 'panel.collapse')"
         :title="t(isCollapsed ? 'panel.open' : 'panel.collapse')"

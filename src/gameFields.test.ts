@@ -1,5 +1,5 @@
 import { expect, test } from "vitest";
-import { EXPLAINED_TEXTS, fieldsOf, isValid } from "./gameFields";
+import { EXPLAINED_TEXTS, fieldsOf, isNew, isValid } from "./gameFields";
 import { LANGUAGES } from "./languages";
 
 test("shows only the options of the file, and the strange ones at the end", () => {
@@ -46,4 +46,12 @@ test("explains every option in every language", () => {
     const missing = EXPLAINED_TEXTS.filter((key) => !texts[key] || !texts[`${key}-text`]);
     expect(missing).toEqual([]);
   }
+});
+
+test("knows a server that has never started", () => {
+  expect(isNew({ "server-port": "25565", motd: "Test" })).toBe(true);
+  expect(isNew({})).toBe(true);
+  expect(isNew({ "server-port": "25565", "level-name": "world" })).toBe(false);
+  // Somebody left it empty, and the game uses its usual name
+  expect(isNew({ "level-name": "" })).toBe(false);
 });

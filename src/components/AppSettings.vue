@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed, shallowRef } from "vue";
 import { useI18n } from "vue-i18n";
-import type { Preferences } from "../api";
+import { openLink, type Preferences } from "../api";
 import { useErrorText } from "../errors";
 import { isLanguage, LANGUAGES } from "../languages";
 import { changePreferences, preferences } from "../preferences";
@@ -30,6 +30,15 @@ async function change(changes: Partial<Preferences>) {
   }
 }
 
+async function openAuthor() {
+  error.value = null;
+  try {
+    await openLink("author");
+  } catch (reason) {
+    error.value = errorText(reason);
+  }
+}
+
 const themes = computed(() =>
   (["system", "dark", "light"] as const).map((value) => ({ value, text: t(`app.themes.${value}`) })),
 );
@@ -49,7 +58,7 @@ const updatesText = computed(() =>
 
 <template>
   <PanelButton
-    class="rounded-lg py-2 text-muted transition-colors hover:bg-raised hover:text-text"
+    class="btn-quiet py-2"
     :text="t('app.settings')"
     :is-collapsed="isCollapsed"
     @click="isOpen = true"
@@ -65,7 +74,7 @@ const updatesText = computed(() =>
     <circle cx="6" cy="11.500" r="1.900" fill="none" stroke="currentColor" stroke-width="1.700" />
   </PanelButton>
   <AppDialog v-if="isOpen" :title="t('app.settings')" @close="isOpen = false">
-    <div class="mt-3 grid gap-5">
+    <div class="mt-1 grid gap-4">
       <ChoiceGroup
         :chosen="preferences.theme"
         :label="t('app.theme')"
@@ -79,39 +88,53 @@ const updatesText = computed(() =>
         :options="languages"
         @choose="change({ language: $event })"
       />
-      <SettingCheck
-        :is-on="preferences.animations"
-        :text="t('app.animations')"
-        :save="(animations) => change({ animations })"
-      />
-      <SettingCheck
-        :is-on="preferences.effects"
-        :text="t('app.effects')"
-        :save="(effects) => change({ effects })"
-      />
-      <SettingCheck
-        v-if="isWindows"
-        :is-on="preferences.hardwareAcceleration"
-        :text="t('app.hardwareAcceleration')"
-        :note="t('app.hardwareAccelerationText')"
-        :save="(hardwareAcceleration) => change({ hardwareAcceleration })"
-      />
-      <SettingCheck
-        :is-on="preferences.stayInTray"
-        :text="t('app.stayInTray')"
-        :note="t('app.stayInTrayText')"
-        :save="(stayInTray) => change({ stayInTray })"
-      />
-      <SettingCheck
-        :is-on="preferences.findUpdates"
-        :text="t('app.findUpdates')"
-        :note="updatesText"
-        :save="(findUpdates) => change({ findUpdates })"
-      />
-      <p v-if="version" class="text-sm">{{ t("app.version", { version }) }}</p>
+      <div
+        class="divide-y divide-line rounded-xl bg-base *:min-h-14 *:items-center *:px-4 *:py-1 [&_input]:mt-0"
+      >
+        <SettingCheck
+          :is-on="preferences.animations"
+          :text="t('app.animations')"
+          :save="(animations) => change({ animations })"
+        />
+        <SettingCheck
+          :is-on="preferences.effects"
+          :text="t('app.effects')"
+          :save="(effects) => change({ effects })"
+        />
+        <SettingCheck
+          v-if="isWindows"
+          :is-on="preferences.hardwareAcceleration"
+          :text="t('app.hardwareAcceleration')"
+          :note="t('app.hardwareAccelerationText')"
+          :save="(hardwareAcceleration) => change({ hardwareAcceleration })"
+        />
+        <SettingCheck
+          :is-on="preferences.stayInTray"
+          :text="t('app.stayInTray')"
+          :note="t('app.stayInTrayText')"
+          :save="(stayInTray) => change({ stayInTray })"
+        />
+        <SettingCheck
+          :is-on="preferences.findUpdates"
+          :text="t('app.findUpdates')"
+          :note="updatesText"
+          :save="(findUpdates) => change({ findUpdates })"
+        />
+      </div>
       <p v-if="error" role="alert" class="text-warn">{{ t("app.error") }}: {{ error }}</p>
     </div>
     <template #actions>
+      <p class="mr-auto flex items-center gap-3 text-sm text-muted">
+        <span v-if="version">{{ t("app.version", { version }) }}</span>
+        <button
+          type="button"
+          class="rounded underline underline-offset-2 hover:text-brand"
+          title="github.com/Dalibex"
+          @click="openAuthor"
+        >
+          {{ t("app.madeBy") }}
+        </button>
+      </p>
       <button type="button" class="btn" autofocus @click="isOpen = false">
         {{ t("app.close") }}
       </button>

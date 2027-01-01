@@ -168,7 +168,7 @@ function askToRemove(group: ServerGroup) {
     <button
       v-if="servers.length && !isCollapsed"
       type="button"
-      class="flex h-8 shrink-0 items-center gap-1.5 rounded-lg px-2 text-sm text-muted transition-colors hover:bg-raised hover:text-text"
+      class="btn-quiet flex h-8 shrink-0 items-center gap-1.5 px-2 text-sm"
       @click="question = { kind: 'new', server: null }"
     >
       <svg
