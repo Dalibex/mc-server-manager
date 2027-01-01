@@ -59,5 +59,8 @@ export function useTaskTexts() {
     return t(`tasks.notDone.${day}`, { ...when, reason });
   }
 
-  return { whenText, whatText, resultText };
+  /** An hour inside a sentence, such as "at 5:00". */
+  const atText = (date: Date) => withHour("tasks.at", date);
+
+  return { whenText, whatText, resultText, atText };
 }

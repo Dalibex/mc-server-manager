@@ -6,13 +6,18 @@ import { useBackups } from "./useBackups";
 vi.mock("@tauri-apps/api/core", () => ({ invoke: vi.fn() }));
 vi.mock("./windowVisible", () => ({ isWindowVisible: async () => true }));
 
-beforeEach(() => void vi.useFakeTimers());
+const options = (everyMinutes: number | null) =>
+  ({ settings: { backups: { everyMinutes, keep: 10 } } }) as api.LaunchOptions;
+beforeEach(() => {
+  vi.useFakeTimers();
+  vi.spyOn(api, "launchOptions").mockResolvedValue(options(null));
+});
 afterEach(() => void vi.useRealTimers());
 
 function open() {
   const state = shallowRef({ work: null, result: null } as api.ServerState);
   const scope = effectScope();
-  const backups = scope.run(() =>
+  const { backups, areAutomatic } = scope.run(() =>
     useBackups(
       () => ({ path: "one" }) as api.Server,
       () => state.value,
@@ -23,7 +28,7 @@ function open() {
     await nextTick();
     await vi.advanceTimersByTimeAsync(0);
   };
-  return { backups, change, close: () => scope.stop() };
+  return { backups, areAutomatic, change, close: () => scope.stop() };
 }
 
 test("looks again when a backup ends, and sometimes for the ones of other programs", async () => {
@@ -54,4 +59,25 @@ test("an error is not the same as no backups", async () => {
   await vi.advanceTimersByTimeAsync(0);
   expect(backups.value).toBeNull();
   close();
+});
+
+test("knows whether the app creates the backups by itself", async () => {
+  vi.spyOn(api, "listBackups").mockResolvedValue([]);
+  const read = vi.mocked(api.launchOptions).mockResolvedValue(options(60));
+  read.mockClear();
+  const first = open();
+  await vi.advanceTimersByTimeAsync(61_000);
+  expect([first.areAutomatic.value, read.mock.calls.length]).toEqual([true, 1]);
+  first.close();
+  read.mockResolvedValue(options(null));
+  const second = open();
+  await vi.advanceTimersByTimeAsync(0);
+  expect(second.areAutomatic.value).toBe(false);
+  second.close();
+  // Without an answer, an old backup needs attention
+  read.mockRejectedValue("code:denied");
+  const third = open();
+  await vi.advanceTimersByTimeAsync(0);
+  expect([third.areAutomatic.value, third.backups.value]).toEqual([false, []]);
+  third.close();
 });

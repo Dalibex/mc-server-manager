@@ -1,9 +1,10 @@
 import { afterEach, expect, test, vi } from "vitest";
 import { createSSRApp, shallowRef, type Component } from "vue";
 import { renderToString } from "vue/server-renderer";
-import type { Backup, Server, ServerState } from "./api";
+import type { Backup, CrashReport, Server, ServerState } from "./api";
 import PlayersNow from "./components/PlayersNow.vue";
 import ServerBackups from "./components/ServerBackups.vue";
+import ServerCrash from "./components/ServerCrash.vue";
 import ServerHealth from "./components/ServerHealth.vue";
 import { i18n } from "./i18n";
 import type { Inside } from "./playersNow";
@@ -11,7 +12,8 @@ import type { useBackUp } from "./useBackUp";
 
 vi.hoisted(() => vi.stubGlobal("localStorage", { getItem: () => null }));
 vi.mock("@tauri-apps/api/core", () => ({ invoke: vi.fn(async () => new ArrayBuffer(0)) }));
-vi.mock("./useBackups", () => ({ useBackups: () => backups }));
+vi.mock("./useBackups", () => ({ useBackups: () => ({ backups, areAutomatic }) }));
+vi.mock("./useCrashReport", () => ({ useCrashReport: () => report }));
 /** Why the last backup could not begin, because nobody can press a button here. */
 const startError = vi.hoisted(() => ({ text: null as string | null }));
 vi.mock("./useBackUp", async (load) => {
@@ -25,8 +27,13 @@ vi.mock("./useBackUp", async (load) => {
 
 /** The ones that the core would give. */
 const backups = shallowRef<readonly Backup[] | null>();
+const areAutomatic = shallowRef(false);
+const report = shallowRef<CrashReport | null>(null);
 
-afterEach(() => void (startError.text = null));
+afterEach(() => {
+  startError.text = null;
+  areAutomatic.value = false;
+});
 
 const NOW = 10 * 3_600_000;
 const minutesAgo = (minutes: number) => NOW / 1000 - minutes * 60;
@@ -56,6 +63,7 @@ const running = {
   error: null,
   work: null,
   result: null,
+  recovered: null,
 } as unknown as ServerState;
 const delays = (recent: number, sinceStart = recent, longestMs = 2500) => ({
   delays: { recent, longestMs, sinceStart },
@@ -111,6 +119,71 @@ test("the card of a server that needs attention", async () => {
   );
   expect(await health({}, "en")).toBe(
     "The last checked backup is from 12 days ago No lag since it finished opening. Back up now",
+  );
+  areAutomatic.value = true;
+  expect(await health({}, "es")).toBe(
+    "Va bien Sin tirones desde que terminó de abrir. La última copia comprobada es de hace 12 días. Hacer copia ahora",
+  );
+});
+
+test("the card of a server that the app has started again", async () => {
+  const now = new Date(2026, 11, 31, 10).getTime();
+  backups.value = [{ ...own(48), modified: now / 1000 - 48 * 60 }];
+  const closedAt = (day: number, hour: number, times = 1) => ({
+    recovered: { closed: new Date(2026, 11, day, hour, 12).getTime() / 1000, times, lines: "one" },
+  });
+  const title = "Se cerró solo y la app lo volvió a encender";
+  const rest =
+    "Sin tirones desde que terminó de abrir. La última copia comprobada es de hace 48 minutos. Ver por qué Entendido Hacer copia ahora";
+  expect(await health(closedAt(31, 3), "es", { now })).toBe(`${title} Hoy a las 3:12. ${rest}`);
+  expect(await health(closedAt(30, 1, 3), "es", { now })).toBe(
+    `${title} Ayer a la 1:12. Van 3 veces seguidas. ${rest}`,
+  );
+  expect(await health(closedAt(28, 3), "es", { now })).toBe(
+    `${title} El 28 dic 2026 a las 3:12. ${rest}`,
+  );
+  expect(await health(closedAt(31, 3, 2), "en", { now })).toBe(
+    "It closed by itself, and the app started it again Today at 3:12 AM. That makes 2 times in a row. No lag since it finished opening. The last checked backup is from 48 minutes ago. See why OK Back up now",
+  );
+  // Another problem can be the title
+  expect(await health({ ...closedAt(31, 3), savingIsOff: true }, "es", { now })).toBe(
+    `Ya no guarda solo ${title}. Hoy a las 3:12. Escribe save-on en su consola para que vuelva a guardar solo. ${rest}`,
+  );
+});
+
+test("the explanation says whether the server is open again", async () => {
+  report.value = {
+    cause: { kind: "outOfMemory" },
+    closed: NOW / 1000,
+    ran: 3600,
+    saved: null,
+    mayHaveLostChanges: true,
+    text: "report",
+  };
+  const props = { server, lines: "the last lines", busy: false, willStart: false };
+  const again = "La app ya lo ha vuelto a encender.";
+  const off = await textOf(ServerCrash, props, "es");
+  expect(off).toMatch(/^El server se ha quedado sin memoria .* Dale más memoria .* the last lines$/);
+  expect(off).not.toContain(again);
+  const open = await textOf(ServerCrash, { ...props, isOpenAgain: true }, "es");
+  expect(open).toMatch(/^El server se ha quedado sin memoria .* Dale más memoria .* the last lines$/);
+  expect(open).toContain(again);
+  expect(open).toContain("Copiar informe");
+  // The rest is still true without the report
+  report.value = null;
+  expect(await textOf(ServerCrash, { ...props, isOpenAgain: true }, "es")).toMatch(
+    /^El server se ha cerrado solo La app ya lo ha vuelto a encender\./,
+  );
+});
+
+test("a server that does not save says what to do", async () => {
+  backups.value = [own(48)];
+  const off = { savingIsOff: true, delays: null } as const;
+  expect(await health(off, "en")).toBe(
+    "It does not save by itself any more Write save-on in its console, so that it saves by itself again. The last checked backup is from 48 minutes ago. Back up now",
+  );
+  expect(await health({ ...off, control: "none" }, "es")).toBe(
+    `Ya no guarda solo Apágalo y vuelve a encenderlo para que guarde solo, porque la app no tiene su consola. La última copia comprobada es de hace 48 minutos. Hacer copia ahora ${NO_COMMANDS}`,
   );
 });
 

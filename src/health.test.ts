@@ -19,6 +19,7 @@ const running: ServerState = {
   work: null,
   result: null,
   willStart: false,
+  recovered: null,
 };
 const stopped: ServerState = { ...running, state: "stopped", reason: null, delays: null };
 const backup = (fileName: string, daysAgo: number) =>
@@ -39,6 +40,7 @@ const look = (state: ServerState, more: Partial<Parameters<typeof healthOf>[0]> 
     hasFailed: false,
     hasWorld: true,
     cannotBackUp: false,
+    hasAutomaticBackups: false,
     ...more,
   });
 const names = (health: Health | null) =>
@@ -101,6 +103,38 @@ test("the most important thing is the title, and the others go under it", () => 
     "tray.backupFailed",
     "health.noDelays",
     "health.backup",
+  ]);
+});
+
+const recovered = { closed: NOW - 3600, times: 1, lines: "the last lines" };
+
+test("a server that the app has started again is not doing well", () => {
+  expect(names(look({ ...running, recovered }))).toEqual([
+    "bad",
+    "warning.recovered",
+    "health.noDelays",
+    "health.backup",
+  ]);
+  // It matters more than what happens now, except a world that nobody saves
+  const slow = { ...running, ...delays(5), recovered };
+  expect(names(look(slow, { backups: [] }))?.slice(0, 4)).toEqual([
+    "bad",
+    "warning.recovered",
+    "health.slow",
+    "health.noBackup",
+  ]);
+  const off = look({ ...slow, savingIsOff: true });
+  expect(off?.title.name).toBe("warning.savingIsOff");
+  expect(off?.others.map(({ name }) => name)).toEqual(["warning.recovered", "health.slow"]);
+});
+
+test("also says that it closed by itself while it starts or does not answer", () => {
+  const starting: ServerState = { ...running, state: "starting", recovered };
+  expect(names(look(starting, { backups: [] }))).toEqual(["bad", "warning.recovered"]);
+  expect(names(look(starting, { cannotBackUp: true }))).toEqual([
+    "bad",
+    "warning.recovered",
+    "health.cannotBackUp",
   ]);
 });
 
@@ -199,9 +233,9 @@ test("only a backup that the app has checked proves that there is one", () => {
   expect(older?.facts).toHaveLength(2);
 });
 
-test("an old backup needs attention if the server has run since then", () => {
-  const old = backup("mcsm-auto-1.zip", 12);
-  expect(look(running, { backups: [backup("mcsm-auto-1.zip", 7)] })?.mood).toBe("good");
+test("an old backup needs attention if the server ran long after it", () => {
+  const old = backup("mcsm-manual-1.zip", 12);
+  expect(look(running, { backups: [backup("mcsm-manual-1.zip", 7)] })?.mood).toBe("good");
   const health = look(running, { backups: [old] });
   expect(health?.mood).toBe("bad");
   expect(health?.title).toEqual({ name: "health.oldBackup", time: old.modified * 1000 });
@@ -209,8 +243,33 @@ test("an old backup needs attention if the server has run since then", () => {
 
   const closed = (daysAgo: number) => ({ backups: [old], closed: (NOW - daysAgo * DAY) * 1000 });
   expect(names(look(stopped, closed(2)))).toEqual(["bad", "health.oldBackup"]);
-  expect(look(stopped, closed(12.1))).toBeNull();
+  expect(look(stopped, closed(6)), "it ran for six days more").toBeNull();
   expect(look(stopped, { backups: [old] }), "nobody knows when it closed").toBeNull();
+});
+
+test("a server that closed a minute after its backup has a good one for ever", () => {
+  for (const daysAgo of [8, 300]) {
+    const last = { ...own, modified: NOW - daysAgo * DAY };
+    const closed = (last.modified + 60) * 1000;
+    expect(look(stopped, { backups: [last], closed }), `${daysAgo} days`).toBeNull();
+  }
+});
+
+test("with automatic backups, the age of the last one is only a fact", () => {
+  // They count minutes with players, so nobody has played for that long
+  const last = backup("mcsm-auto-1.zip", 12);
+  expect(look(running, { backups: [last], hasAutomaticBackups: true })).toEqual({
+    mood: "good",
+    title: { name: "health.good" },
+    others: [],
+    facts: [{ name: "health.noDelays" }, { name: "health.backup", time: last.modified * 1000 }],
+  });
+});
+
+test("without a console, the way to save again is another start", () => {
+  const off = { ...running, savingIsOff: true };
+  expect(look(off)?.facts[0].name).toBe("health.turnSavingOn");
+  expect(look({ ...off, control: "none" })?.facts[0].name).toBe("health.restartToSave");
 });
 
 test("a stopped server only says what needs attention about its backups", () => {

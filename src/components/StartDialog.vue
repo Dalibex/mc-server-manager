@@ -59,6 +59,8 @@ const text = computed(() => {
         needed: gigabytes(problem.neededMb),
         free: gigabytes(problem.freeMb),
       });
+    case "unprotected":
+      return t("start.unprotected", { reason: problem.reason });
     default: {
       const unknown: never = problem;
       return unknown;

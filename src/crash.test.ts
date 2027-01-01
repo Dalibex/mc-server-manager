@@ -114,6 +114,18 @@ test("a mod that uses the game of the players may have blocks, so the advice has
   expect([title, other]).toEqual(["someClientMod", "someClientMod"]);
 });
 
+test("does not say to start a server that the app has already started", () => {
+  const unknown: CrashCause = { kind: "unknown", description: null };
+  expect([crashTextsOf(unknown).step, crashTextsOf(unknown).place]).toEqual(["unknown", "backups"]);
+  const { title, step, place } = crashTextsOf(unknown, true);
+  expect([title, step, place]).toEqual(["unknown", "ifAgain", null]);
+  const described = crashTextsOf({ ...unknown, description: "Ticking entity" }, true);
+  expect([described.text, described.step]).toEqual(["described", "ifAgain"]);
+  const memory: CrashCause = { kind: "outOfMemory" };
+  expect(crashTextsOf(memory, true)).toEqual(crashTextsOf(memory));
+  for (const { crash } of [en, es]) expect(crash.step).toHaveProperty("ifAgain");
+});
+
 test("only talks about 64 bits when Java can be the reason", () => {
   expect(crashTextsOf({ kind: "noFreeMemory", mayNeed64Bits: true }).step).toBe("noFreeMemory64");
   expect(crashTextsOf({ kind: "noFreeMemory", mayNeed64Bits: false }).step).toBe("noFreeMemory");

@@ -443,6 +443,7 @@ mod tests {
             service: None,
             data: Some(name.into()),
             problem: None,
+            log4shell: Default::default(),
         }
     }
 
@@ -460,6 +461,7 @@ mod tests {
             work: None,
             result: None,
             will_start: false,
+            recovered: None,
         }
     }
 

@@ -1,13 +1,16 @@
 <script setup lang="ts">
 import { computed, nextTick, shallowRef, useId, useTemplateRef, watch } from "vue";
 import { useI18n } from "vue-i18n";
-import type { Server, ServerState } from "../api";
-import { agoText } from "../day";
+import { forgetRecovery, type Server, type ServerState } from "../api";
+import type { CrashPlace } from "../crash";
+import { agoText, dayOf } from "../day";
 import { useWorkErrorText } from "../errors";
 import { healthOf, type Sentence } from "../health";
+import { useTaskTexts } from "../taskTexts";
 import { useBackUp } from "../useBackUp";
 import { useBackups } from "../useBackups";
 import BackUpButton from "./BackUpButton.vue";
+import ServerCrash from "./ServerCrash.vue";
 import WarningSign from "./WarningSign.vue";
 
 /** Says at once whether the server is doing well, or what needs attention. */
@@ -25,10 +28,13 @@ const emit = defineEmits<{
   changed: [];
   /** The card has gone with the focus in it. */
   gone: [];
+  /** The user can do something about a failure in another tab. */
+  go: [tab: Exclude<CrashPlace, "mods">];
 }>();
-const { t, locale } = useI18n();
+const { t, d, locale } = useI18n();
+const { atText } = useTaskTexts();
 const id = useId();
-const backups = useBackups(
+const { backups, areAutomatic } = useBackups(
   () => server,
   () => state,
 );
@@ -61,6 +67,7 @@ const health = computed(() =>
         hasFailed,
         hasWorld,
         cannotBackUp: error.value !== null,
+        hasAutomaticBackups: areAutomatic.value === true,
       }),
 );
 /** The question stays until the user answers it, although the server closes meanwhile. */
@@ -77,10 +84,34 @@ function dismiss() {
   error.value = null;
 }
 
+/** The user wants to know why the server closed by itself before the app started it again. */
+const isExplained = shallowRef(false);
+/** This button goes too when the app has forgotten it. */
+async function forget() {
+  button.value?.focus();
+  isExplained.value = false;
+  await forgetRecovery(server);
+  emit("changed");
+}
+/** When the server closed by itself, and how many times in a row if there are several. */
+const recoveredText = computed(() => {
+  if (!state.recovered) return "";
+  const { closed, times } = state.recovered;
+  const time = closed * 1000;
+  const values = { at: atText(new Date(time)), date: d(time, "day") };
+  const when = t(`health.closed.${dayOf(time, now)}`, values);
+  return times > 1 ? `${when} ${t("health.timesInARow", { times })}` : when;
+});
+
 function textOf(sentence: Sentence) {
   const { name } = sentence;
   if ("time" in sentence) return t(name, { time: agoText(sentence.time, now, locale.value) });
   return "count" in sentence ? t(name, sentence.count) : t(name);
+}
+/** Under the title, the date goes with its own problem. */
+function lineOf(sentence: Sentence) {
+  const text = textOf(sentence);
+  return sentence.name === "warning.recovered" ? `${text}. ${recoveredText.value}` : text;
 }
 const facts = computed(() => health.value?.facts.map(textOf).join(" "));
 </script>
@@ -119,10 +150,24 @@ const facts = computed(() => health.value?.facts.map(textOf).join(" "));
         >
           <span role="status">{{ textOf(health.title) }}</span>
         </h3>
+        <p v-if="health.title.name === 'warning.recovered'" class="text-sm text-muted">
+          {{ recoveredText }}
+        </p>
         <ul v-if="health.others.length">
-          <li v-for="other in health.others" :key="other.name">{{ textOf(other) }}</li>
+          <li v-for="other in health.others" :key="other.name">{{ lineOf(other) }}</li>
         </ul>
         <p v-if="facts" class="text-sm text-muted">{{ facts }}</p>
+        <div v-if="state.recovered" class="mt-3 flex flex-wrap gap-3">
+          <button
+            type="button"
+            class="btn"
+            :aria-expanded="isExplained"
+            @click="isExplained = !isExplained"
+          >
+            {{ t("crash.why") }}
+          </button>
+          <button type="button" class="btn" @click="forget">{{ t("work.dismiss") }}</button>
+        </div>
       </div>
     </div>
     <BackUpButton
@@ -139,4 +184,14 @@ const facts = computed(() => health.value?.facts.map(textOf).join(" "));
       <button type="button" class="btn" @click="dismiss">{{ t("work.dismiss") }}</button>
     </div>
   </section>
+  <ServerCrash
+    v-if="state.recovered && isExplained"
+    :key="state.recovered.closed"
+    :server="server"
+    :lines="state.recovered.lines"
+    :busy="false"
+    :will-start="state.willStart"
+    is-open-again
+    @go="emit('go', $event)"
+  />
 </template>

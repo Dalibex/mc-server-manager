@@ -150,6 +150,9 @@ watch(finishedDownloads, load);
         </p>
         <JavaDownload v-if="!options.java" :needed="options.neededJava" />
       </div>
+      <p v-if="server.log4shell === 'closed'" class="text-sm text-muted">
+        {{ t("log4shell.closed", { version: server.minecraftVersion }) }}
+      </p>
 
       <details :open="isAdvancedOpen" @toggle="noticeToggle">
         <summary class="cursor-pointer text-sm text-muted hover:text-text">

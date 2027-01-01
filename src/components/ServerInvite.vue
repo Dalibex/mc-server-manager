@@ -26,6 +26,7 @@ const {
   shown,
   reachText,
   step,
+  canBeOld,
   hasResult,
   publicAddress,
   isIpv6,
@@ -62,14 +63,19 @@ const reach = computed(() => {
 });
 
 const outsideText = computed(() =>
-  t(OUTSIDE_TEXTS[step.value], { option: t("game.options.enable-status") }),
+  t(OUTSIDE_TEXTS[step.value], {
+    option: t("game.options.enable-status"),
+    only: addresses.value?.only,
+  }),
 );
 const outsideColor = computed(() => {
   if (step.value === "answers") return "text-text";
-  const isBad = ["another", "silent", "silentIpv6"].includes(step.value);
-  return isBad ? "text-warn" : "text-muted";
+  return canBeOld.value ? "text-warn" : "text-muted";
 });
-const isSilent = computed(() => step.value === "silent" || step.value === "silentIpv6");
+/** Adds the advice only if the page explains Hamachi. */
+function withHamachi(text: string, advice: "better" | "instead") {
+  return shown.value.includes("hamachi") ? `${t(text)} ${t(`invite.hamachi.${advice}`)}` : t(text);
+}
 
 const homes = computed(() => addresses.value?.homes ?? []);
 const hamachiSteps = computed(() => [
@@ -164,7 +170,7 @@ async function openHamachi() {
               {{ t("invite.outside.title") }}
             </h3>
             <p :id="`${id}-step`" role="status" :class="outsideColor">{{ outsideText }}</p>
-            <p v-if="isSilent" class="text-muted">{{ t("invite.outside.silentNote") }}</p>
+            <p v-if="canBeOld" class="text-muted">{{ t("invite.outside.oldNote") }}</p>
             <p v-if="addresses?.vpn" :id="`${id}-vpn`" class="text-warn">{{ t("invite.vpn") }}</p>
           </div>
           <p v-if="failure" role="alert" class="text-sm wrap-anywhere text-warn select-text">
@@ -172,7 +178,9 @@ async function openHamachi() {
           </p>
           <template v-if="publicAddress">
             <CopyAddress :address="publicAddress" />
-            <p v-if="isIpv6" class="text-sm text-warn">{{ t("invite.outside.ipv6") }}</p>
+            <p v-if="isIpv6" class="text-sm text-warn">
+              {{ withHamachi("invite.outside.ipv6", "better") }}
+            </p>
             <p v-else class="text-sm text-muted">{{ t("invite.outside.change") }}</p>
           </template>
           <!-- It stays there also when it cannot do anything, because the focus would be lost -->
@@ -217,12 +225,14 @@ async function openHamachi() {
         <div>
           <h3 :id="`${id}-router`" class="font-medium">{{ t("invite.router.title") }}</h3>
           <p class="text-sm text-muted">
-            {{ t(isIpv6 ? "invite.router.ipv6" : "invite.router.text") }}
+            {{ isIpv6 ? withHamachi("invite.router.ipv6", "better") : t("invite.router.text") }}
           </p>
         </div>
         <template v-if="!isIpv6">
           <InviteSteps :steps="routerSteps" />
-          <p class="text-sm text-muted">{{ t("invite.router.sharedAddress") }}</p>
+          <p class="text-sm text-muted">
+            {{ withHamachi("invite.router.sharedAddress", "instead") }}
+          </p>
         </template>
       </section>
     </template>

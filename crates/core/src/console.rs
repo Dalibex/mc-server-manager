@@ -2,7 +2,7 @@
 
 use std::{
     collections::VecDeque,
-    fs::{self, File},
+    fs::File,
     io::{self, BufRead, BufReader, Read, Seek, SeekFrom},
     path::{Path, PathBuf},
     process::{Child, Command, Stdio},
@@ -30,9 +30,27 @@ const FILE_BYTES: u64 = 256 * 1024;
 const WARM_UP: Duration = Duration::from_secs(60);
 /// How long a delay counts as a recent one. The texts of the interface say this time.
 const RECENT: Duration = Duration::from_secs(10 * 60);
-/// After a longer delay, the computer has slept. By default, the game ends itself if it hangs for
-/// this long.
+/// After a longer delay, the computer has slept, so its length says nothing. By default, the game ends
+/// itself if it hangs for this long.
 const LONGEST_DELAY_MS: u64 = 60_000;
+
+/// What the game says about its own saves.
+pub const SAVES_OFF: [&str; 5] = [
+    "Automatic saving is now disabled",
+    "Saving is already turned off",
+    // Before Minecraft 1.13
+    "Turned off world auto-saving",
+    "Disabled level saving",
+    "Disabling level saving",
+];
+pub const SAVES_ON: [&str; 4] = [
+    "Automatic saving is now enabled",
+    // Before Minecraft 1.13
+    "Turned on world auto-saving",
+    "Enabled level saving",
+    "Enabling level saving",
+];
+pub const SAVES_ALREADY_ON: &str = "Saving is already turned on";
 
 /// The last lines of one console. Each line has a number, so that the interface asks only for
 /// the new ones.
@@ -51,11 +69,16 @@ pub struct Log {
     pub is_closed: bool,
     /// When the server said that players can join.
     opened: Option<Instant>,
-    /// When the game said each time that it was late, and how many milliseconds, in the last minutes.
-    /// Their lines can be gone.
+    /// When the game said each time that it was late, in the last minutes, and how many milliseconds,
+    /// or zero if the computer has slept. Their lines can be gone.
     recent_delays: VecDeque<(Instant, u64)>,
     all_delays: u32,
+    /// Since when the server does not save by itself.
+    saves_off: Option<Instant>,
 }
+
+/// A program that copies the world also turns the saves off, and it needs some time.
+const LONG_WITHOUT_SAVES: Duration = Duration::from_secs(if cfg!(test) { 3 } else { 10 * 60 });
 
 /// How many times the game has said that it cannot keep up. It says it when it is two seconds late,
 /// and at most once every 15 seconds.
@@ -64,7 +87,7 @@ pub struct Log {
 pub struct Delays {
     /// In the last 10 minutes.
     pub recent: u32,
-    /// The longest of the recent ones.
+    /// The longest of the recent ones, except when the computer has slept.
     pub longest_ms: u64,
     pub since_start: u32,
 }
@@ -97,6 +120,7 @@ impl Default for Log {
             opened: None,
             recent_delays: VecDeque::new(),
             all_delays: 0,
+            saves_off: None,
         }
     }
 }
@@ -108,23 +132,33 @@ impl Log {
 
     /// `now` is when the line arrived.
     pub(crate) fn push_at(&mut self, line: &str, now: Instant) {
+        let line = without_colors(line);
+        if is_noise(&line) {
+            return;
+        }
         if self.lines.len() == LINES {
             self.lines.pop_front();
             self.first += 1;
         }
-        let line = without_colors(line);
         let says = |start| message(&line).is_some_and(|text| text.starts_with(start));
         self.has_opened_rcon |= says(RCON_IS_OPEN);
         self.has_loaded |= says(LOADED);
         if has_opened(&line) {
             self.opened.get_or_insert(now);
         } else if let Some(ms) = delay_of(&line)
-            && ms <= LONGEST_DELAY_MS
             && self.has_warmed_up(now)
         {
+            let length = if ms <= LONGEST_DELAY_MS { ms } else { 0 };
             self.recent_delays.retain(|(time, _)| is_recent(*time, now));
-            self.recent_delays.push_back((now, ms));
+            self.recent_delays.push_back((now, length));
             self.all_delays = self.all_delays.saturating_add(1);
+        }
+        match saves_in(&line) {
+            Some(true) => self.saves_off = None,
+            Some(false) => {
+                self.saves_off.get_or_insert(now);
+            }
+            None => {}
         }
         self.lines.push_back(line);
     }
@@ -145,6 +179,12 @@ impl Log {
             longest_ms: recent.into_iter().max().unwrap_or_default(),
             since_start: self.all_delays,
         })
+    }
+
+    /// Whether the server does not save by itself since some minutes ago, because somebody told it so.
+    pub fn saves_are_off(&self, now: Instant) -> bool {
+        self.saves_off
+            .is_some_and(|time| now.saturating_duration_since(time) >= LONG_WITHOUT_SAVES)
     }
 
     fn has_warmed_up(&self, now: Instant) -> bool {
@@ -170,26 +210,64 @@ impl Log {
         self.lines.iter().map(String::as_str)
     }
 
-    /// Whether the server has written one of the messages from that number on. Before a message
-    /// there are brackets, and a player cannot write in the same place.
+    /// Whether the server has written something that begins with one of the messages, from that number
+    /// on. Before a message there are brackets, and a player cannot write in the same place.
     pub fn has_message_since(&self, number: u64, messages: &[&str]) -> bool {
+        self.messages_since(number)
+            .any(|text| messages.iter().any(|one| text.starts_with(one)))
+    }
+
+    /// The same, for messages with nothing more. Without account check, the name of a player can have
+    /// any words, and the server writes it at the beginning when they come in.
+    pub fn has_whole_message_since(&self, number: u64, messages: &[&str]) -> bool {
+        self.messages_since(number)
+            .any(|text| messages.contains(&text.trim_end_matches('.')))
+    }
+
+    fn messages_since(&self, number: u64) -> impl Iterator<Item = &str> {
         let skipped = usize::try_from(number.saturating_sub(self.first)).unwrap_or(usize::MAX);
-        let mut lines = self.lines.iter().skip(skipped);
-        lines.any(|line| {
-            message(line).is_some_and(|text| messages.iter().any(|one| text.starts_with(one)))
-        })
+        let lines = self.lines.iter().skip(skipped);
+        lines.filter_map(|line| message(line))
     }
 }
 
 /// What the server says in a line, without the brackets before it.
 pub fn message(line: &str) -> Option<&str> {
-    line.split_once("]: ").map(|(_, message)| message)
+    old_message(line).or_else(|| line.split_once("]: ").map(|(_, message)| message))
+}
+
+/// Before 1.7, a line is `2013-06-28 12:00:00 [INFO] message`. Until 1.2, the answer to a command
+/// also says who wrote it.
+fn old_message(line: &str) -> Option<&str> {
+    const DATE: &[u8] = b"0000-00-00 00:00:00 ";
+    let (date, rest) = line.split_at_checked(DATE.len())?;
+    let is_date = date.bytes().zip(DATE).all(|(letter, shape)| match shape {
+        b'0' => letter.is_ascii_digit(),
+        _ => letter == *shape,
+    });
+    let (level, message) = rest.strip_prefix('[')?.split_once("] ")?;
+    let is_level = level.bytes().all(|letter| letter.is_ascii_uppercase());
+    (is_date && is_level).then(|| message.strip_prefix("CONSOLE: ").unwrap_or(message))
+}
+
+/// A command that the user writes begins with something else.
+fn is_of_server(line: &str) -> bool {
+    line.starts_with('[') || old_message(line).is_some()
+}
+
+/// What a server from before 1.7 says each time that the app asks for its status. For a player, it
+/// has a name in the place of the address.
+fn is_noise(line: &str) -> bool {
+    old_message(line).is_some_and(|text| {
+        text == "Reached end of stream for /127.0.0.1"
+            || (text.starts_with("/127.0.0.1:") && text.ends_with(" lost connection"))
+    })
 }
 
 /// Whether a line of the server is `Done (12.345s)! For help, type "help"`, which it writes when
 /// players can join.
 fn has_opened(line: &str) -> bool {
-    line.starts_with('[')
+    is_of_server(line)
         && message(line).is_some_and(|text| text.starts_with("Done (") && text.contains("For help"))
 }
 
@@ -201,6 +279,10 @@ fn has_opened(line: &str) -> bool {
 /// Other warnings begin with the name of a player or of a boat, which can have any words, so the
 /// whole message has to be right.
 fn delay_of(line: &str) -> Option<u64> {
+    // Before 1.7, it does not say how long
+    if old_message(line).is_some_and(|text| text.starts_with("Can't keep up!")) {
+        return Some(0);
+    }
     const NEW: &str = "Can't keep up! Is the server overloaded? Running ";
     const OLD: &str =
         "Can't keep up! Did the system time change, or is the server overloaded? Running ";
@@ -214,6 +296,23 @@ fn delay_of(line: &str) -> Option<u64> {
     let is_number = |text: &str| !text.is_empty() && text.bytes().all(|byte| byte.is_ascii_digit());
     let is_right = before.contains("WARN") && is_number(time) && is_number(ticks);
     is_right.then(|| time.parse().ok())?
+}
+
+/// Whether the server saves by itself from this line on, if the line says it. For a command that
+/// somebody writes in the game, the line is `[Ana: Automatic saving is now disabled]`. The chat has the
+/// name in another place, and a name has no brackets.
+fn saves_in(line: &str) -> Option<bool> {
+    let text = message(line).filter(|_| is_of_server(line))?;
+    let of_somebody = text
+        .strip_prefix('[')
+        .and_then(|text| text.strip_suffix(']')?.split_once(": "))
+        .filter(|(name, _)| !name.contains(['[', ']']));
+    let text = of_somebody.map_or(text, |(_, text)| text);
+    let is_one_of = |messages: &[&str]| messages.iter().any(|one| text.starts_with(one));
+    if is_one_of(&SAVES_OFF) {
+        return Some(false);
+    }
+    (is_one_of(&SAVES_ON) || is_one_of(&[SAVES_ALREADY_ON])).then_some(true)
 }
 
 fn is_recent(time: Instant, now: Instant) -> bool {
@@ -276,11 +375,11 @@ impl Drop for DockerLog {
     }
 }
 
-/// The `logs/latest.log` file of a server that another program started, or that is closed.
+/// The file with the log of a server that another program started, or that is closed.
 #[derive(Debug)]
 pub struct LogFile {
-    file: PathBuf,
-    /// The beginning of the file. The server writes another file each time that it starts.
+    data: PathBuf,
+    /// The beginning of the file. Since 1.7, the server writes another file each time that it starts.
     start: Vec<u8>,
     offset: u64,
     unfinished: Vec<u8>,
@@ -290,7 +389,7 @@ pub struct LogFile {
 impl LogFile {
     pub fn new(data: &Path) -> Self {
         Self {
-            file: data.join("logs/latest.log"),
+            data: data.to_owned(),
             start: Vec::new(),
             offset: 0,
             unfinished: Vec::new(),
@@ -300,12 +399,17 @@ impl LogFile {
 
     /// Reads what the server has written since the last time.
     pub fn update(&mut self) -> io::Result<()> {
-        let mut file = match fs::metadata(&self.file) {
-            Err(error) if error.kind() == io::ErrorKind::NotFound => return Ok(()),
-            // A pipe would wait for ever
-            Ok(metadata) if !metadata.is_file() => return Ok(()),
-            _ => File::open(&self.file)?,
+        // The second one is from before 1.7, and stays there after an update
+        let names = ["logs/latest.log", "server.log"];
+        let mut files = names.map(|name| self.data.join(name)).into_iter();
+        let Some(path) = files.find(|file| file.exists()) else {
+            return Ok(());
         };
+        // A pipe would wait for ever
+        if !path.is_file() {
+            return Ok(());
+        }
+        let mut file = File::open(path)?;
         let length = file.metadata()?.len();
         let mut start = Vec::new();
         file.by_ref().take(200).read_to_end(&mut start)?;
@@ -373,6 +477,69 @@ mod tests {
     };
 
     use super::*;
+
+    #[test]
+    fn knows_when_an_old_server_opens_saves_and_goes_late() {
+        const DATE: &str = "2027-01-01 00:36:42";
+        assert!(has_opened(&format!(
+            "{DATE} [INFO] Done (2,546s)! For help, type \"help\""
+        )));
+        assert!(!has_opened(&format!(
+            "{DATE} [INFO] <Ana> Done (1s)! For help"
+        )));
+        let saves = |text: &str| saves_in(&format!("{DATE} [INFO] {text}"));
+        assert_eq!(saves("Turned off world auto-saving"), Some(false));
+        assert_eq!(saves("CONSOLE: Enabling level saving.."), Some(true));
+        assert_eq!(saves("<Ana> Turned off world auto-saving"), None);
+        // It does not say how long
+        let late = "Can't keep up! Did the system time change, or is the server overloaded?";
+        assert_eq!(delay_of(&format!("{DATE} [WARNING] {late}")), Some(0));
+        assert_eq!(delay_of(&format!("{DATE} [INFO] <Ana> {late}")), None);
+    }
+
+    #[test]
+    fn understands_the_lines_of_an_old_server() {
+        let mut log = Log::default();
+        let says = |line: &str, message: &str| {
+            let mut log = Log::default();
+            log.push(line);
+            log.has_message_since(0, &[message])
+        };
+        assert!(says(
+            "2027-01-01 00:36:35 [INFO] Done (2,546s)! For help",
+            "Done ("
+        ));
+        assert!(says(
+            "2027-01-01 00:36:42 [INFO] CONSOLE: Save complete.",
+            "Save complete"
+        ));
+        assert!(says(
+            "[00:36:42] [Server thread/INFO]: Saved the world",
+            "Saved the world"
+        ));
+        // A player cannot speak for the server
+        for line in [
+            "2027-01-01 00:36:42 [INFO] <Ana> ]: Saved the world",
+            "2027-01-01 00:36:42 [INFO] <Ana> [INFO] Saved the world",
+            "2027-01-01 00:36:42 [INFO] <Ana> CONSOLE: Saved the world",
+            "ñandú 2027-01-01 00:36 [INFO] Saved the world",
+        ] {
+            assert!(!says(line, "Saved the world"), "{line}");
+        }
+
+        let mut named = Log::default();
+        named.push("[00:36:42] [Server thread/INFO]: Saved the world[/1.2.3.4:5] logged in");
+        assert!(!named.has_whole_message_since(0, &["Saved the world"]));
+        named.push("2027-01-01 00:36:42 [INFO] CONSOLE: Save complete.");
+        assert!(named.has_whole_message_since(0, &["Saved the world", "Save complete"]));
+
+        log.push("2027-01-01 00:36:42 [SEVERE] Reached end of stream for /127.0.0.1");
+        log.push("2027-01-01 00:36:42 [INFO] /127.0.0.1:56584 lost connection");
+        assert_eq!(log.iter().count(), 0);
+        log.push("2027-01-01 00:36:42 [SEVERE] Reached end of stream for /192.168.1.5");
+        log.push("2027-01-01 00:36:42 [INFO] Ana lost connection: disconnect.quitting");
+        assert_eq!(log.iter().count(), 2);
+    }
 
     #[test]
     fn gives_only_the_new_lines() {
@@ -464,7 +631,7 @@ mod tests {
     }
 
     #[test]
-    fn a_long_delay_counts_except_the_one_of_a_computer_that_slept() {
+    fn the_delay_of_a_computer_that_slept_is_not_a_long_one() {
         let start = Instant::now();
         let after = |seconds| start + Duration::from_secs(seconds);
         let mut log = open_log(start);
@@ -482,7 +649,65 @@ mod tests {
         log.push_at(&DELAY.replace("2345", "60001"), after(900));
         log.push_at(&DELAY.replace("2345", "28800000"), after(930));
         assert_eq!(longest(&log, after(930)), 60_000);
-        assert_eq!(counts(&log, after(930)), Some((1, 4)));
+        // The players noticed them anyway
+        assert_eq!(counts(&log, after(930)), Some((3, 6)));
+        assert_eq!(longest(&log, after(1500)), 0);
+        assert_eq!(counts(&log, after(1500)), Some((2, 6)));
+    }
+
+    #[test]
+    fn notices_that_somebody_turned_the_saves_off() {
+        const OFF: &str = "[12:00:00] [Server thread/INFO]: Automatic saving is now disabled";
+        const ON: &str = "[12:00:00] [Server thread/INFO]: Automatic saving is now enabled";
+        let start = Instant::now();
+        let after = |seconds| start + Duration::from_secs(seconds);
+        let mut log = Log::default();
+        assert!(!log.saves_are_off(after(1000)));
+        log.push_at(OFF, after(1000));
+        assert!(!log.saves_are_off(after(1000)));
+        assert!(!log.saves_are_off(after(1002)), "a copy needs some time");
+        assert!(log.saves_are_off(after(1003)));
+        // Another order does not make it recent
+        let again = "[12:00:00] [Server thread/INFO]: Saving is already turned off";
+        log.push_at(again, after(1010));
+        assert!(log.saves_are_off(after(1010)));
+        log.push_at(ON, after(1011));
+        assert!(!log.saves_are_off(after(5000)));
+
+        for off in [
+            // An operator in the game, and a script
+            "[12:00:00] [Server thread/INFO]: [Ana: Automatic saving is now disabled]",
+            "[12:00:00 INFO]: [Rcon: Automatic saving is now disabled]",
+            "[12:00:00] [Server thread/INFO]: Turned off world auto-saving",
+        ] {
+            let mut log = Log::default();
+            log.push_at(off, start);
+            assert!(log.saves_are_off(after(3)), "{off}");
+            // Nobody in the chat can turn them on again
+            for chat in [
+                "[12:00:00] [Server thread/INFO]: <Ana> Automatic saving is now enabled",
+                "[12:00:00] [Server thread/INFO]: [Ana] Automatic saving is now enabled",
+                "[12:00:00] [Server thread/INFO]: [Admin] Ana: Automatic saving is now enabled]",
+                "> say ]: Automatic saving is now enabled",
+            ] {
+                log.push_at(chat, start);
+                assert!(log.saves_are_off(after(3)), "{chat}");
+            }
+            log.push_at(
+                "[12:00:00 INFO]: [Leo: Automatic saving is now enabled]",
+                start,
+            );
+            assert!(!log.saves_are_off(after(3)));
+        }
+        let mut log = Log::default();
+        for chat in [
+            "[12:00:00] [Server thread/INFO]: <Ana> Automatic saving is now disabled",
+            "[12:00:00] [Server thread/INFO]: [Ana] [x: Automatic saving is now disabled]",
+            "> say ]: Automatic saving is now disabled",
+        ] {
+            log.push_at(chat, start);
+            assert!(!log.saves_are_off(after(1000)), "{chat}");
+        }
     }
 
     #[test]

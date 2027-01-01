@@ -21,9 +21,11 @@ mod java;
 mod java_download;
 pub mod json_file;
 mod launch;
+mod log4shell;
 mod manager;
 mod network;
 mod new_server;
+mod old_games;
 mod open;
 mod options;
 mod ping;
@@ -64,8 +66,9 @@ pub use launch::{
     BackupSettings, LaunchChanges, LaunchOptions, LaunchSettings, Memory, MemorySource, Proposal,
     accept_eula, launch_options, propose, save_settings,
 };
+pub use log4shell::Log4Shell;
 pub use manager::{
-    ChatTexts, Closing, Control, Manager, NeedsApp, ServerState, Shutdown, StartProblem,
+    ChatTexts, Closing, Control, Manager, NeedsApp, Recovered, ServerState, Shutdown, StartProblem,
     StartRequest, WantedStart, WorkKind, WorkResult, WorkState,
 };
 pub use network::Listens;

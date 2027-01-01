@@ -37,6 +37,8 @@ const LONGEST_WAIT: i64 = 3 * 60 * MINUTE;
 const WARNING_LASTS: i64 = 3 * MINUTE;
 /// The computer needs a moment to free the port and the files of a server that has just closed.
 const PAUSE: Duration = Duration::from_secs(10);
+/// Docker or the disk can be slow for a moment, so one bad answer does not cancel a restart.
+const LONGEST_REFUSAL: Duration = Duration::from_secs(5 * 60);
 /// A server that runs for this time works, so the next failure is another one.
 const GOOD_RUN: Duration = Duration::from_secs(30 * 60);
 
@@ -92,6 +94,8 @@ pub(super) struct Restart {
     time: i64,
     /// Why the server is still open.
     why: Outcome,
+    /// Since when the app could not start the server again, in the last looks.
+    refused: Option<Instant>,
     next_look: Instant,
     stage: Stage,
 }
@@ -137,6 +141,8 @@ enum CrashStage {
     Starting,
     /// The app has started it.
     Open,
+    /// The app could not start it, so the window asks the user. The count goes on.
+    Asking,
     /// It has closed too many times.
     GivenUp,
 }
@@ -182,7 +188,7 @@ impl OnTime {
         }
         let tries = self.crashes.get(server).map_or(0, |crash| crash.tries);
         let crash = Crash {
-            tries: if child.started.elapsed().is_ok_and(|ran| ran < GOOD_RUN) {
+            tries: if child.started.elapsed().map_or(true, |ran| ran < GOOD_RUN) {
                 tries
             } else {
                 0
@@ -191,6 +197,13 @@ impl OnTime {
             stage: CrashStage::Closed,
         };
         self.crashes.insert(server.to_owned(), crash);
+    }
+
+    /// How many times in a row a server that the app starts again has closed by itself.
+    pub(super) fn crashes_in_a_row(&self, server: &Path) -> u32 {
+        // A server that fails while it closes for a restart does not count for the limit
+        let crash = self.crashes.get(server);
+        crash.map_or(1, |crash| crash.tries.max(1))
     }
 
     pub(super) fn forget_crashes(&mut self, server: &Path) {
@@ -212,14 +225,19 @@ impl Restart {
 
 impl Crash {
     fn will_start(&self) -> bool {
-        !matches!(self.stage, CrashStage::Open | CrashStage::GivenUp)
+        match self.stage {
+            CrashStage::Closed | CrashStage::Pause(_) | CrashStage::Starting => true,
+            CrashStage::Open | CrashStage::Asking | CrashStage::GivenUp => false,
+        }
     }
 
     fn is_due(&self, now: Instant) -> bool {
         match self.stage {
             CrashStage::Closed => true,
             CrashStage::Pause(end) => end <= now,
-            CrashStage::Starting | CrashStage::Open | CrashStage::GivenUp => false,
+            CrashStage::Starting | CrashStage::Open | CrashStage::Asking | CrashStage::GivenUp => {
+                false
+            }
         }
     }
 }
@@ -315,10 +333,24 @@ impl Manager {
         self.tasks(server)
     }
 
+    /// The user does not want the start that is about to happen. Returns whether there was one.
+    pub(super) fn cancel_start(&self, server: &Server) -> bool {
+        let mut known = lock(&self.servers);
+        if !known.on_time.will_start(&server.path) {
+            return false;
+        }
+        known.on_time.forget_crashes(&server.path);
+        let restart = known.on_time.restarts.remove_entry(&server.path);
+        drop(known);
+        self.cancel(restart, &Outcome::Stopped);
+        true
+    }
+
     /// The user has stopped a server, so nothing starts it again.
     pub(super) fn leave_off(&self, server: &Server) {
         let mut known = lock(&self.servers);
         known.on_time.forget_crashes(&server.path);
+        known.recoveries.remove(&server.path);
         let restart = known.on_time.restarts.remove_entry(&server.path);
         drop(known);
         self.cancel(restart, &Outcome::Stopped);
@@ -395,7 +427,10 @@ impl Manager {
                 .or_else(|| self.go_on_after_crash(server, &servers, state, outside));
             stuck.extend(request.map(|request| WantedStart {
                 server: server.path.clone(),
-                request,
+                request: StartRequest {
+                    is_retry: true,
+                    ..request
+                },
             }));
         }
         stuck
@@ -529,6 +564,7 @@ impl Manager {
                 time: task.time,
                 tasks: vec![task],
                 why: Outcome::ServerOff,
+                refused: None,
                 next_look: outside.instant,
                 stage: Stage::Waiting,
             };
@@ -672,20 +708,18 @@ impl Manager {
         if outside.now - restart.time >= LONGEST_WAIT {
             return Next::End(restart.why.clone());
         }
-        let later = |why| {
-            Next::Look(Restart {
-                why,
-                next_look: outside.instant + LOOK_AGAIN,
-                stage: Stage::Waiting,
-                ..restart.clone()
-            })
+        let later = |why| Restart {
+            why,
+            refused: None,
+            next_look: outside.instant + LOOK_AGAIN,
+            ..restart.clone()
         };
         if !is_open(&state.status) {
-            return later(Outcome::ServerOff);
+            return Next::Look(later(Outcome::ServerOff));
         }
         // Nobody knows when it ends, so a warning would be false
         if state.work.is_some() {
-            return later(Outcome::Busy);
+            return Next::Look(later(Outcome::Busy));
         }
         // Of several tasks, one that does not wait is enough
         let waits_for_players = restart.tasks.iter().all(|one| one.waits_for_players);
@@ -698,15 +732,22 @@ impl Manager {
         };
         let players = has_players.map_or(Outcome::HiddenPlayers, |_| Outcome::Players);
         if waits_for_players && has_players != Some(false) {
-            return later(players);
+            return Next::Look(later(players));
         }
         if !(outside.can_start)(server) {
-            return Next::End(Outcome::CannotStart);
+            let since = restart.refused.unwrap_or(outside.instant);
+            if outside.instant.saturating_duration_since(since) >= LONGEST_REFUSAL {
+                return Next::End(Outcome::CannotStart);
+            }
+            return Next::Look(Restart {
+                refused: Some(since),
+                ..later(Outcome::CannotStart)
+            });
         }
         if has_players != Some(false) {
             // The computer slept when the warning had to arrive, or a backup came after it
             self.warn(server, MINUTE, false, outside);
-            return later(players);
+            return Next::Look(later(players));
         }
         let waiting = restart.clone();
         let closing = Restart {
@@ -835,7 +876,11 @@ impl Manager {
                 if known.on_time.crashes.get(path) != Some(&starting) {
                     return None;
                 }
-                known.on_time.crashes.remove(path);
+                let asking = Crash {
+                    stage: CrashStage::Asking,
+                    ..starting
+                };
+                known.on_time.crashes.insert(path.clone(), asking);
                 // The app must not end before the window asks
                 known.failed_alone_at = Some(Instant::now());
                 Some(request)
@@ -902,7 +947,7 @@ mod tests {
 
     use crate::{
         manager::{
-            Closing, NeedsApp, WorkKind, is_complete,
+            Closing, NeedsApp, Recovered, WorkKind, is_complete,
             tests::{World, docker_world, keep_busy},
         },
         status::tests::{Answers, until},
@@ -998,7 +1043,7 @@ mod tests {
                     let problem = self.problem.borrow().clone();
                     if problem.is_none() {
                         let port = request.port.unwrap_or(self.world.port);
-                        self.world.spawn(&self.manager, port);
+                        self.world.spawn_for(&self.manager, port, request);
                     }
                     Ok(problem)
                 },
@@ -1052,6 +1097,17 @@ mod tests {
 
         fn will_start(&self) -> bool {
             self.world.first(&self.manager).will_start
+        }
+
+        fn recovered(&self) -> Option<Recovered> {
+            self.world.first(&self.manager).recovered
+        }
+
+        /// The app starts the server again after it has closed by itself.
+        fn recover(&self, moment: i64) {
+            self.look(moment);
+            self.look(moment + PAUSE);
+            until(|| self.status() == Status::Running);
         }
 
         /// The server closes by itself.
@@ -1543,6 +1599,151 @@ mod tests {
     }
 
     #[test]
+    fn a_server_that_starts_again_remembers_its_last_failure() {
+        let scene = Scene::new();
+        let manager = &scene.manager;
+        let server = scene.server();
+        start_again(&scene, 2);
+        scene.open();
+        assert_eq!(scene.recovered(), None);
+        scene.play("crash");
+        scene.wait_until_closed();
+        assert_eq!(scene.recovered(), None, "the status says it");
+        scene.recover(0);
+        let first = scene.recovered().unwrap();
+        assert_eq!(first.times, 1);
+        assert!(first.lines.contains("Encountered an unexpected exception"));
+        assert!(super::super::seconds_since_1970().abs_diff(first.closed) < 60);
+        let report = manager.crash_report(server).unwrap();
+        assert!(report.text.contains("Encountered an unexpected exception"));
+
+        // The last one counts
+        scene.crash();
+        assert_eq!(scene.recovered(), None);
+        scene.recover(100);
+        let second = scene.recovered().unwrap();
+        assert_eq!(second.times, 2);
+        assert!(!second.lines.contains("exception"), "{}", second.lines);
+        let report = manager.crash_report(server).unwrap();
+        assert!(!report.text.contains("exception"));
+
+        // The user reads it, and the count of the starts goes on
+        manager.forget_recovery(server);
+        assert_eq!(scene.recovered(), None);
+        assert_eq!(manager.crash_report(server), None);
+        assert_eq!(scene.status(), Status::Running);
+        scene.crash();
+        scene.look(200);
+        assert!(manager.tasks(server).unwrap().has_given_up);
+        assert!(manager.crash_report(server).is_some());
+    }
+
+    #[test]
+    fn what_the_user_does_forgets_an_old_failure() {
+        let scene = Scene::new();
+        let manager = &scene.manager;
+        let server = scene.server();
+        start_again(&scene, 5);
+        let fail = |moment| {
+            scene.open();
+            scene.crash();
+            scene.recover(moment);
+            assert!(scene.recovered().is_some());
+        };
+        for (number, order) in [Manager::stop as fn(&Manager, &Server) -> _, Manager::kill]
+            .into_iter()
+            .enumerate()
+        {
+            fail(number as i64 * 100);
+            order(manager, server).unwrap();
+            assert_eq!(scene.recovered(), None);
+            scene.wait_until_closed();
+        }
+        // Somebody closes it in the game, and then the user starts it
+        fail(200);
+        scene.play("stop");
+        scene.wait_until_closed();
+        assert_eq!(scene.status(), Status::Stopped(None));
+        assert_eq!(scene.recovered(), None);
+        assert_eq!(manager.crash_report(server), None);
+        scene.open();
+        assert_eq!(scene.recovered(), None);
+        // The user is faster than the app
+        scene.crash();
+        scene.look(300);
+        scene.open();
+        scene.look(300 + PAUSE);
+        assert_eq!(scene.recovered(), None);
+        assert_eq!(manager.crash_report(server), None);
+    }
+
+    #[test]
+    fn only_an_answer_of_the_user_to_a_blocked_start_forgets_a_failure() {
+        for (is_retry, times) in [(true, Some(1)), (false, None)] {
+            let scene = Scene::new();
+            start_again(&scene, 3);
+            scene.open();
+            scene.crash();
+            scene.look(0);
+            *scene.problem.borrow_mut() = Some(StartProblem::AlreadyRunning);
+            let wanted = scene.look(PAUSE).pop().unwrap();
+            // The page tries it again by itself, or asks the user
+            let text = serde_json::to_string(&wanted.request).unwrap();
+            let request = StartRequest {
+                is_retry,
+                ..serde_json::from_str(&text).unwrap()
+            };
+            let port = scene.world.port;
+            scene.world.spawn_for(&scene.manager, port, &request);
+            assert_eq!(scene.recovered().map(|recovered| recovered.times), times);
+        }
+    }
+
+    #[test]
+    fn a_restart_of_a_task_does_not_hide_a_failure() {
+        let scene = Scene::new();
+        scene.add(restart(0, false));
+        start_again(&scene, 3);
+        scene.open();
+        scene.crash();
+        scene.recover(-30 * MINUTE);
+        let before = scene.recovered();
+        assert!(before.is_some());
+        scene.look(-MINUTE);
+        scene.look(0);
+        scene.wait_until_closed();
+        scene.look(5);
+        until(|| scene.status() == Status::Running);
+        assert_eq!(scene.starts.borrow().len(), 2);
+        assert_eq!(scene.recovered(), before);
+    }
+
+    #[test]
+    fn a_new_save_does_not_look_like_the_last_one_before_a_failure() {
+        let scene = Scene::new();
+        start_again(&scene, 3);
+        let world = scene.server().path.join("world");
+        std::fs::create_dir(&world).unwrap();
+        // The app cannot read it, so its date is the one of the file
+        let level = std::fs::File::create(world.join("level.dat")).unwrap();
+        let hour = Duration::from_secs(3600);
+        let saved = || {
+            let report = scene.manager.crash_report(scene.server());
+            report.unwrap().saved
+        };
+        scene.open();
+        scene.crash();
+        scene.recover(0);
+        level.set_modified(SystemTime::now() - hour).unwrap();
+        assert!(saved().is_some());
+        level.set_modified(SystemTime::now() + hour).unwrap();
+        assert_eq!(saved(), None);
+        // A server that is off has not saved anything since then
+        scene.crash();
+        assert!(saved().is_some());
+    }
+
+    #[test]
     fn a_long_run_begins_the_count_again() {
         let scene = Scene::new();
         start_again(&scene, 1);
@@ -1784,12 +1985,59 @@ mod tests {
         let id = scene.add(restart(0, false));
         scene.open();
         scene.can_start.set(false);
-        scene.look(-MINUTE);
-        scene.look(0);
+        for minute in -1..5 {
+            scene.look(minute * MINUTE);
+        }
+        assert!(scene.state(&id).now.is_some(), "it insists");
+        scene.look(5 * MINUTE);
         assert_eq!(scene.outcome(&id), Some(Outcome::CannotStart));
-        scene.look(MINUTE);
+        scene.can_start.set(true);
+        scene.look(6 * MINUTE);
         assert_eq!(scene.status(), Status::Running);
         assert_eq!(scene.commands(), [""; 0]);
+    }
+
+    #[test]
+    fn a_slow_answer_does_not_lose_the_restart_of_a_day() {
+        let scene = Scene::new();
+        let id = scene.add(restart(0, false));
+        scene.open();
+        scene.look(-MINUTE);
+        // Docker needs a moment, for example
+        scene.can_start.set(false);
+        scene.look(0);
+        scene.can_start.set(true);
+        scene.look(MINUTE);
+        scene.wait_until_closed();
+        scene.look(MINUTE + 5);
+        assert_eq!(scene.outcome(&id), Some(Outcome::Done));
+    }
+
+    #[test]
+    fn the_page_does_not_skip_the_limit_of_starts() {
+        let scene = Scene::new();
+        start_again(&scene, 2);
+        scene.open();
+        let mut opened = 0;
+        for round in 0..6 {
+            scene.crash();
+            scene.look(round * 60);
+            // Something keeps the port for some seconds after each failure
+            *scene.problem.borrow_mut() = Some(StartProblem::AlreadyRunning);
+            let Some(wanted) = scene.look(round * 60 + PAUSE).pop() else {
+                break;
+            };
+            assert_eq!(scene.manager.needs_app(), None, "the page has the question");
+            // The page tries it again by itself, and by then the port is free
+            let text = serde_json::to_string(&wanted.request).unwrap();
+            let request = serde_json::from_str(&text).unwrap();
+            let _ = scene.manager.start(scene.server(), &[], &request);
+            scene.open();
+            opened += 1;
+        }
+        assert_eq!(opened, 2);
+        let tasks = scene.manager.tasks(scene.server()).unwrap();
+        assert!(tasks.has_given_up);
     }
 
     #[test]
@@ -1802,16 +2050,16 @@ mod tests {
             version: "21".into(),
             major: 21,
         });
-        assert!(is_complete(folder, &options));
+        assert!(is_complete(&world.servers[0], &options));
         std::fs::write(folder.join("eula.txt"), "eula=false").unwrap();
-        assert!(!is_complete(folder, &options));
+        assert!(!is_complete(&world.servers[0], &options));
         assert!(!Manager::default().can_start_again(&world.servers[0]));
         std::fs::write(folder.join("eula.txt"), "eula=true").unwrap();
         std::fs::remove_file(folder.join("server.jar")).unwrap();
-        assert!(!is_complete(folder, &options));
+        assert!(!is_complete(&world.servers[0], &options));
         std::fs::write(folder.join("server.jar"), "").unwrap();
         options.java = None;
-        assert!(!is_complete(folder, &options));
+        assert!(!is_complete(&world.servers[0], &options));
 
         // A copy of the folder has the same project, and Docker would stop the original
         let (_root, servers, docker, manager) = docker_world();
@@ -1843,25 +2091,110 @@ mod tests {
         scene.wait_until_closed();
         scene.look(day(0) + 5);
 
-        // It is already closed
-        begin(day(1));
+        let orders = [Manager::stop as fn(&Manager, &Server) -> _, Manager::kill];
+        for (number, order) in orders.into_iter().enumerate() {
+            // It is already closed
+            let day = day(number as i64 + 1);
+            begin(day);
+            scene.wait_until_closed();
+            assert!(scene.will_start());
+            order(&scene.manager, scene.server()).unwrap();
+            assert!(!scene.will_start());
+            assert_eq!(scene.outcome(&id), Some(Outcome::Stopped));
+            scene.look(day + 5);
+
+            // It has closed by itself
+            scene.open();
+            scene.crash();
+            scene.look(day + 20);
+            assert!(scene.will_start());
+            order(&scene.manager, scene.server()).unwrap();
+            assert!(!scene.will_start());
+            scene.look(day + 20 + PAUSE);
+            assert!(scene.starts.borrow().is_empty());
+            let again = order(&scene.manager, scene.server());
+            assert!(again.is_err(), "nothing waits");
+        }
+    }
+
+    #[test]
+    fn nothing_starts_a_server_while_the_user_stops_it() {
+        let scene = Scene::new();
+        let first = scene.add(restart(0, false));
+        start_again(&scene, 3);
+        let manager = &scene.manager;
+        let server = scene.server();
+        let request = StartRequest {
+            is_automatic: true,
+            ..Default::default()
+        };
+        scene.open();
+        scene.look(-MINUTE);
+        scene.look(0);
         scene.wait_until_closed();
         assert!(scene.will_start());
-        scene.manager.stop(scene.server()).unwrap();
-        assert!(!scene.will_start());
-        assert_eq!(scene.outcome(&id), Some(Outcome::Stopped));
-        scene.look(day(1) + 5);
+        let stopped = manager.turn_off(server, || {
+            // The app was already looking at the servers for the start
+            let start = lock(&manager.servers).can_start_for(&server.path, &request);
+            assert!(start.is_err());
+            manager.begin_stop(server)
+        });
+        stopped.unwrap();
 
-        // It has closed by itself
+        // It closes by itself in the middle
         scene.open();
-        scene.crash();
-        scene.look(day(1) + 20);
-        assert!(scene.will_start());
-        scene.manager.stop(scene.server()).unwrap();
+        let stopped = manager.turn_off(server, || {
+            scene.crash();
+            assert!(scene.will_start());
+            manager.begin_stop(server)
+        });
+        stopped.unwrap();
         assert!(!scene.will_start());
-        scene.look(day(1) + 20 + PAUSE);
-        assert!(scene.starts.borrow().is_empty());
-        assert!(scene.manager.stop(scene.server()).is_err(), "nothing waits");
+
+        // A backup does not let it stop, and the restart still waits for the players
+        scene.players.store(1, Ordering::SeqCst);
+        let id = scene.add(restart(0, true));
+        let day = 24 * 60 * MINUTE;
+        scene.open();
+        scene.look(day - MINUTE);
+        let hold = keep_busy(manager, server, WorkKind::Backup);
+        manager.delete_task(server, &first).unwrap();
+        scene.look(day);
+        assert!(manager.stop(server).is_err());
+        assert!(matches!(
+            scene.state(&id).now,
+            Some(Progress::Waiting { .. })
+        ));
+        drop(hold);
+    }
+
+    #[test]
+    fn a_container_that_cannot_be_killed_does_not_start_again() {
+        for (state, is_closed) in [
+            ("exited\tExited (0) 1 second ago", true),
+            ("running\tUp 1 minute (healthy)", false),
+        ] {
+            let (_root, servers, docker, manager) = docker_world();
+            let server = &servers[0];
+            let restart = Restart {
+                tasks: Vec::new(),
+                time: HOUR_OF_TASK,
+                why: Outcome::ServerOff,
+                refused: None,
+                next_look: Instant::now(),
+                stage: Stage::Closing {
+                    port: None,
+                    was_child: false,
+                },
+            };
+            let restarts = HashMap::from([(server.path.clone(), restart)]);
+            lock(&manager.servers).on_time.restarts = restarts;
+            // The app has not looked since then
+            docker.answer(state);
+            docker.write("error.txt", "container mc is not running\n");
+            assert_eq!(manager.kill(server).is_ok(), is_closed, "{state}");
+            assert!(!lock(&manager.servers).on_time.will_start(&server.path));
+        }
     }
 
     #[test]

@@ -91,6 +91,7 @@
     "when": "It closed on {date}, after running for {time}.",
     "saved": "The world was last saved on {date}.",
     "lost": "The latest changes may be lost.",
+    "openAgain": "The app has already started it again. Stop it before you change its mods or restore a backup.",
     "title": {
       "failedMod": "The mod {name} failed",
       "guessedMod": "The mod {name} seems to have failed",
@@ -161,7 +162,8 @@
       "worldInUse": "Close the other server or the game that uses it. If you do not find any, restart the computer.",
       "noFreeMemory64": "Close other programs, or give it less memory in the settings. If that does not help, its Java may be a 32-bit one: choose a 64-bit one.",
       "newJava": "Choose an older Java in the settings.",
-      "someClientMod": "Try without the mods that you added lately. Back up the world first: without a mod, its blocks and items are lost."
+      "someClientMod": "Try without the mods that you added lately. Back up the world first: without a mod, its blocks and items are lost.",
+      "ifAgain": "If it happens again, copy the report and ask for help."
     },
     "place": {
       "mods": "Open mods folder",
@@ -206,6 +208,7 @@
   "warning": {
     "action": "The last action failed",
     "docker": "Docker gave an error",
+    "recovered": "It closed by itself, and the app started it again",
     "savingIsOff": "It does not save by itself any more"
   },
   "kill": {
@@ -234,7 +237,13 @@
     "lowMemory": "The server can use up to {needed} of memory, and {free} are free now. The computer can become very slow.",
     "anyway": "Start anyway",
     "busy": "A backup or a restore is in progress. Wait until it ends.",
-    "worldInUse": "{name} has the same world and is running. Two servers at once damage a world."
+    "worldInUse": "{name} has the same world and is running. Two servers at once damage a world.",
+    "unprotected": "This version has a security hole (Log4Shell) that lets a player control your computer. The app could not put the protection of Mojang in the folder of the server, so it has not started it: {reason}"
+  },
+  "log4shell": {
+    "unknown": "The app does not know which version of Minecraft this server uses. The ones from 1.7 to 1.16.5 have a security hole (Log4Shell) that lets a player control your computer. If it is one of them, use the last version of its loader, and look on its site that it fixes this.",
+    "open": "Minecraft {version} has a security hole (Log4Shell) that lets a player control your computer. In a server with mods or plugins, only its loader can close it: use its last version for Minecraft {version}, and look on its site that it fixes this.",
+    "closed": "Minecraft {version} has a security hole (Log4Shell). The app always starts it with the protection of Mojang. If you start it without the app, it has none."
   },
   "launch": {
     "title": "Start options",
@@ -462,7 +471,7 @@
       "busy": "the server was busy, for example with a backup",
       "stopped": "you stopped the server before",
       "needsAnswer": "the server stopped, and it needs an answer from you to start",
-      "cannotStart": "the app could not start it again",
+      "cannotStart": "the app would not be able to start it again, so it left it on",
       "unreadable": "the app could not read the file gestor.json of the server"
     },
     "until": "until {time} | until {time}",
@@ -602,13 +611,20 @@
     "oldBackup": "The last checked backup is from {time}",
     "cannotBackUp": "The backup could not begin",
     "turnSavingOn": "Write save-on in its console, so that it saves by itself again.",
+    "restartToSave": "Stop it and start it again, so that it saves by itself, because the app does not have its console.",
     "noDelays": "No lag since it finished opening.",
     "oldDelays": "No lag in the last 10 minutes. Before that, it fell behind {n} time. | No lag in the last 10 minutes. Before that, it fell behind {n} times.",
     "delays": "It has fallen behind {n} time in the last 10 minutes. | It has fallen behind {n} times in the last 10 minutes.",
     "longDelay": "It fell {n} seconds behind at once in the last 10 minutes.",
     "backup": "The last checked backup is from {time}.",
     "newerBackup": "There is a newer one from {time} by another program, and the app has not checked it.",
-    "otherBackup": "There is a backup from {time}, but the app does not know whether it is complete."
+    "otherBackup": "There is a backup from {time}, but the app does not know whether it is complete.",
+    "closed": {
+      "today": "Today {at}.",
+      "yesterday": "Yesterday {at}.",
+      "earlier": "On {date} {at}."
+    },
+    "timesInARow": "That makes {times} times in a row."
   },
   "playing": {
     "title": "Playing now",
@@ -887,15 +903,18 @@
       "ask": "To check it, the app asks two services on the internet: Cloudflare tells it your public address, and mcstatus.io looks whether the server answers there. Both receive that address, and mcstatus.io also receives the port.",
       "checking": "Checking. It can take some seconds.",
       "answers": "The server answers from outside. This is the address for your friends.",
-      "another": "A server answers at that address, but it does not look like this one: its version, its message or its maximum of players is different. The router may send the port to another computer.",
-      "unsure": "A server answers at that address, but the app could not confirm that it is this one. Check again.",
+      "another": "A server answers at that address, but it does not look like this one, because it has another version. The port may lead to another computer.",
+      "unsure": "A server answers at that address, but the app does not know whether it is this one: it could not compare them, or its message or its maximum of players is different. Ask a friend to try to join.",
       "silent": "The server does not answer from outside. Use Hamachi or open the port in the router. If the port is already open, the firewall of this computer may block it.",
+      "silentRouter": "The server does not answer from outside. Open the port in the router. If it is already open, the firewall of this computer may block it.",
+      "silentFirewall": "The server does not answer from outside. The firewall of this computer may block it.",
       "silentIpv6": "The server does not answer from outside. Use Hamachi. The firewall of this computer may also block it.",
-      "silentNote": "If you have just changed something, wait a minute: mcstatus.io repeats its last answer during that time.",
+      "silentOnly": "The server does not answer from outside, because this internet connection uses IPv6 and it only accepts players at {only}.",
+      "oldNote": "If you have just changed something, wait a minute: mcstatus.io repeats its last answer during that time.",
       "hidden": "This server hides itself from the server list of the game, so nobody can check whether it answers. To check it, turn on its option \"{option}\" and restart it.",
       "unchecked": "The app could not reach the service that checks it, so it does not know whether the server answers from outside. Try again in a while.",
       "noInternet": "The app could not connect, so it does not know whether the server answers from outside. Check your internet connection and try again.",
-      "ipv6": "It is an IPv6 address. It only works for the friends who have IPv6 too, and it can change often. Hamachi is a better choice.",
+      "ipv6": "It is an IPv6 address. It only works for the friends who have IPv6 too, and it can change often.",
       "change": "This address can change. If your friends cannot join any more, check it here again."
     },
     "hamachi": {
@@ -906,12 +925,14 @@
       "network": "Create a network in Hamachi, and give its name and password to your friends.",
       "address": "Give them the address that Hamachi shows for this computer.",
       "addressAndPort": "Give them the address that Hamachi shows for this computer, with :{port} at the end.",
-      "yours": "Give them the address of this computer in Hamachi, which is below."
+      "yours": "Give them the address of this computer in Hamachi, which is below.",
+      "better": "It is better to use Hamachi.",
+      "instead": "In that case, use Hamachi."
     },
     "router": {
       "title": "Or opening the port in the router",
       "text": "This way, your friends do not have to install anything.",
-      "ipv6": "Your internet connection uses IPv6, and the steps to open the port in the router are for IPv4. Use Hamachi.",
+      "ipv6": "Your internet connection uses IPv6, and the steps to open the port in the router are for IPv4.",
       "enter": "Enter your router: write {router} in the browser. The password is usually on a sticker on the router.",
       "enterUsual": "Enter your router from the browser. It is usually at 192.168.1.1, and the password is usually on a sticker on the router.",
       "find": "Look for \"Port forwarding\" or \"Virtual servers\".",
@@ -920,7 +941,7 @@
       "addComputer": "Add the port of the server, TCP, to {computer}, which is this computer.",
       "addUnknown": "Add the port of the server, TCP, to the address of this computer in your network.",
       "check": "Come back here and check again whether the server answers from outside.",
-      "sharedAddress": "With some internet companies this never works, because several homes share the same address (CG-NAT). In that case, use Hamachi."
+      "sharedAddress": "With some internet companies this never works, because several homes share the same address (CG-NAT)."
     },
     "access": {
       "title": "Who can join",
@@ -958,7 +979,8 @@
     "brokenFile": "The Compose file has an error.",
     "twoServers": "The Compose file has more than one Minecraft server, and the app does not know which one to change. Open it and change it yourself.",
     "fileChanged": "The file has changed outside the app. Look at the new values and save again.",
-    "notSafe": "The app cannot make this change in the file without risk. Open it and change it yourself."
+    "notSafe": "The app cannot make this change in the file without risk. Open it and change it yourself.",
+    "savesLate": "This version of Minecraft does not say when it has written the whole world, and the backup could be damaged. Stop the server, and then create the backup."
   },
   "stopToChangeFolder": "Stop the servers of the app to change the folder.",
   "javaOptions": {
@@ -1055,7 +1077,7 @@
   "update": {
     "install": "Install {version}",
     "text": "There is a new version of the app. To install it, the app closes for some seconds and opens again.",
-    "busy": "There is a new version of the app. To install it, stop the servers and save your changes first.",
+    "busy": "There is a new version of the app. To install it, wait until the app ends what it is doing, stop the servers and save your changes.",
     "installing": "Updating the app",
     "installingText": "Version {version} is being installed. The app closes and opens again by itself.",
     "failed": "The app could not update"
@@ -1131,9 +1153,14 @@
       "taken": "There is already a folder with that name."
     },
     "newest": "{version} (the newest)",
-    "otherVersion": "Another",
+    "releases": "Normal",
+    "snapshots": "Snapshots",
+    "searchVersion": "Search for a version",
     "versionList": "All the versions",
-    "oldVersions": "The ones before 1.18.1 are not here: they have a security hole (Log4Shell) that lets a player control your computer.",
+    "found": "{n} version | {n} versions",
+    "noVersion": "No version matches. Mojang has servers from 1.2.5.",
+    "otherKind": "There is none here, but there is in “{kind}”.",
+    "snapshotNote": "Snapshots are test versions: they can fail or damage the world, and your friends need the same one.",
     "askingVersions": "Asking Mojang for the versions",
     "port": "Port",
     "portFree": "It is free.",

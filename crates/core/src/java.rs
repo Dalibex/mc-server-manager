@@ -42,6 +42,19 @@ pub fn to_download(needed: Option<u32>) -> u32 {
 /// The oldest Java that a version of Minecraft accepts.
 /// <https://minecraft.wiki/w/Tutorial:Update_Java>
 pub fn needed_by(minecraft: &str) -> Option<u32> {
+    if let Some((year, week)) = minecraft.split_once('w') {
+        // A test version, such as `24w14a`. The app does not know the ones before 2022.
+        let when = (
+            year.parse::<u32>().ok()?,
+            week.get(..2)?.parse::<u32>().ok()?,
+        );
+        return match when {
+            (..22, _) => None,
+            (22 | 23, _) | (24, ..14) => Some(17),
+            (24 | 25, _) => Some(21),
+            _ => Some(25),
+        };
+    }
     let mut numbers = minecraft
         .split(['.', '-', ' '])
         .map(|number| number.parse::<u32>().ok());
@@ -206,7 +219,15 @@ mod tests {
             ("1.21", Some(21)),
             ("26.3", Some(25)),
             ("26.3-pre1", Some(25)),
-            ("24w14a", None),
+            ("22w03a", Some(17)),
+            ("22w13oneblockatatime", Some(17)),
+            ("24w13a", Some(17)),
+            ("24w14a", Some(21)),
+            ("25w14craftmine", Some(21)),
+            ("26w14a", Some(25)),
+            ("26.5-snapshot-1", Some(25)),
+            ("20w45a", None),
+            ("world", None),
         ] {
             assert_eq!(needed_by(minecraft), java, "{minecraft}");
         }

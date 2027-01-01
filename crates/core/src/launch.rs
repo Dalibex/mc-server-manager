@@ -15,6 +15,7 @@ use crate::{
     files,
     java::{self, Java},
     json_file,
+    log4shell::Fix,
     port::free_port,
     properties,
     version::numbers,
@@ -111,7 +112,7 @@ pub enum MemorySource {
 
 /// What Java has to run in the folder of the server.
 #[derive(Debug, PartialEq, Eq)]
-enum Program {
+pub enum Program {
     /// Forge and NeoForge list their arguments in a file.
     ArgsFile(String),
     Jar(String),
@@ -211,12 +212,19 @@ pub fn memory_of_computer() -> io::Result<(u32, u32)> {
     ))
 }
 
+/// Before 1.3, the game has no argument for the port, and only reads the one in its file.
+pub fn takes_a_port(server: &Server) -> bool {
+    let version = server.minecraft_version.as_deref();
+    version.is_none_or(|version| numbers(version)[..] >= [1, 3][..])
+}
+
 /// The arguments for Java, or nothing if the folder has no server that the app can start.
 pub fn arguments(
-    folder: &Path,
+    server: &Server,
     options: &LaunchOptions,
     port: Option<u16>,
 ) -> Option<Vec<OsString>> {
+    let folder = &server.path;
     let program = find_program(folder)?;
     let mut arguments: Vec<String> = Vec::new();
     let has_file = matches!(program, Program::ArgsFile(_)) && folder.join(JVM_ARGS_FILE).is_file();
@@ -234,7 +242,11 @@ pub fn arguments(
     }
     // The app reads the console as UTF-8
     arguments.extend(["file", "stdout", "stderr"].map(|name| format!("-D{name}.encoding=UTF-8")));
+    // Java uses the last value, and stops reading options at a `-jar` of the user
+    let fix = Fix::for_server(server).map(Fix::argument);
+    arguments.extend(fix.clone());
     arguments.extend(split(&options.settings.extra_args));
+    arguments.extend(fix);
     match program {
         Program::ArgsFile(file) => arguments.push(format!("@{file}")),
         Program::Jar(jar) => arguments.extend(["-jar".to_owned(), jar]),
@@ -257,7 +269,8 @@ pub fn accept_eula(folder: &Path) -> io::Result<()> {
     files::replace(&folder.join("eula.txt"), "eula=true\n")
 }
 
-fn find_program(folder: &Path) -> Option<Program> {
+/// What the app starts in the folder of a server, if there is something.
+pub fn find_program(folder: &Path) -> Option<Program> {
     let file = if cfg!(windows) {
         "win_args.txt"
     } else {
@@ -432,17 +445,45 @@ mod tests {
         (root, server)
     }
 
-    /// The memory, and the arguments without the ones of the console.
+    const NO_LOOKUPS: &str = "-Dlog4j2.formatMsgNoLookups=true";
+
+    /// The memory, and the arguments without the ones of every server.
     fn plan(server: &Server, settings: LaunchSettings) -> (Memory, String) {
         let options = choose(server, settings, vec![java(21), java(26)], 32_000);
         assert_eq!(options.java, Some(java(21)));
-        let arguments = arguments(&server.path, &options, None).unwrap();
+        let arguments = arguments(server, &options, None).unwrap();
         let arguments: Vec<_> = arguments
             .iter()
             .map(|argument| argument.to_str().unwrap())
-            .filter(|argument| !argument.contains(".encoding="))
+            .filter(|argument| !argument.contains(".encoding=") && *argument != NO_LOOKUPS)
             .collect();
         (options.memory, arguments.join(" "))
+    }
+
+    #[test]
+    fn an_option_of_the_user_does_not_open_the_log4shell_hole() {
+        // Without a version, the option does no harm
+        for files in [
+            &[("versions/1.17.1/a", ""), ("server.jar", "")][..],
+            &[("server.jar", "")],
+        ] {
+            let (_root, server) = server(files);
+            for extra in ["-Dlog4j2.formatMsgNoLookups=false", "-jar server.jar nogui"] {
+                let settings = LaunchSettings {
+                    extra_args: extra.into(),
+                    ..Default::default()
+                };
+                let options = choose(&server, settings, vec![java(21)], 32_000);
+                let arguments = arguments(&server, &options, None).unwrap();
+                let places = |text: &str| {
+                    let mut all = arguments.iter();
+                    (all.position(|one| one == text), all.any(|one| one == text))
+                };
+                let (first, has_another) = places(NO_LOOKUPS);
+                let user = places(extra.split(' ').next().unwrap()).0;
+                assert!(first < user && has_another, "{arguments:?}");
+            }
+        }
     }
 
     const FORGE_FOLDER: &str = "libraries/net/minecraftforge/forge/1.20.1-47.4.20";

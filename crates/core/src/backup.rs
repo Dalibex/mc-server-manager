@@ -18,7 +18,7 @@ use serde::Serialize;
 use zip::{CompressionMethod, ZipArchive, ZipWriter, write::SimpleFileOptions};
 
 /// What a backup contains besides the world.
-const SETTINGS: [&str; 9] = [
+const SETTINGS: [&str; 13] = [
     "config",
     "defaultconfigs",
     "datapacks",
@@ -28,6 +28,11 @@ const SETTINGS: [&str; 9] = [
     "ops.json",
     "banned-players.json",
     "banned-ips.json",
+    // Before 1.7.6
+    "white-list.txt",
+    "ops.txt",
+    "banned-players.txt",
+    "banned-ips.txt",
 ];
 /// The running server locks this file, and creates it again when it is missing.
 const LOCK_FILE: &str = "session.lock";

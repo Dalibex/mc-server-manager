@@ -1,49 +1,44 @@
 <script setup lang="ts">
 import { computed, shallowRef, useId, watch } from "vue";
 import { useI18n } from "vue-i18n";
-import { crashReport, openMods, type CrashReport, type Server } from "../api";
+import { openMods, type Server } from "../api";
 import { crashTextsOf, type CrashPlace } from "../crash";
 import { useErrorText } from "../errors";
 import { durationText } from "../usage";
+import { useCrashReport } from "../useCrashReport";
 
 /** Why a server closed by itself, and what the user can do. */
-const { server, lines, busy } = defineProps<{
+const { server, lines, busy, willStart, isOpenAgain } = defineProps<{
   server: Server;
   /** The last ones of its console. */
   lines: string;
   /** An action of the user is in progress. */
   busy: boolean;
+  /** The app is about to start it. */
+  willStart: boolean;
+  /** The app has already started it. */
+  isOpenAgain?: boolean;
 }>();
 const emit = defineEmits<{ go: [tab: Exclude<CrashPlace, "mods">] }>();
 const { t, d } = useI18n();
 const errorText = useErrorText();
 const id = useId();
 
-const report = shallowRef<CrashReport | null>(null);
+const report = useCrashReport({
+  server: () => server,
+  lines: () => lines,
+  busy: () => busy,
+  willStart: () => willStart,
+});
 /** What happened with the last button. */
 const isCopied = shallowRef(false);
 const error = shallowRef<string | null>(null);
-
-/** An answer can arrive after the one of a later question. */
-let lastTurn = 0;
-async function load() {
-  const turn = ++lastTurn;
-  // Without a report, the last lines are still there
-  const found = await crashReport(server).catch(() => null);
-  if (!found || turn !== lastTurn) return;
-  report.value = found;
-  isCopied.value = false;
-}
-// A start can fail before the page sees it, and then the lines can be the same ones
 watch(
-  () => [lines, busy],
-  () => {
-    if (!busy) void load();
-  },
-  { immediate: true },
+  () => report.value?.text,
+  () => (isCopied.value = false),
 );
 
-const texts = computed(() => (report.value ? crashTextsOf(report.value.cause) : null));
+const texts = computed(() => (report.value ? crashTextsOf(report.value.cause, isOpenAgain) : null));
 const cause = computed(() => report.value?.cause);
 const mods = computed(() =>
   cause.value?.kind === "mods" || cause.value?.kind === "clientMod" ? cause.value.mods : [],
@@ -124,6 +119,7 @@ async function copy(text: string) {
         </p>
         <p v-if="savedText" class="text-sm text-muted">{{ savedText }}</p>
       </template>
+      <p v-if="isOpenAgain">{{ t("crash.openAgain") }}</p>
     </div>
     <div v-if="report && texts" class="grid gap-3">
       <div class="grid gap-1">

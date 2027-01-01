@@ -7,6 +7,8 @@ use std::{
 use serde::Serialize;
 use serde_json::Value;
 
+use crate::version::numbers;
+
 const LIMIT: Duration = Duration::from_millis(500);
 
 /// A server with many mods lists all of them in its answer.
@@ -18,6 +20,29 @@ pub struct Players {
     pub max: u32,
     /// The server gives only some names, and its owner can hide them.
     pub names: Vec<String>,
+}
+
+/// How a version of the game asks a server for its status.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub enum Question {
+    /// Until 1.3
+    Byte,
+    /// From 1.4 to 1.6
+    Bytes,
+    #[default]
+    Packet,
+}
+
+impl Question {
+    /// A server that gets the question of another version fills its console with errors.
+    pub fn of(version: Option<&str>) -> Self {
+        let version = version.map(numbers).unwrap_or_default();
+        match version[..] {
+            [1, ..4, ..] => Self::Byte,
+            [1, 4..7, ..] => Self::Bytes,
+            _ => Self::Packet,
+        }
+    }
 }
 
 /// Asks for the status, as the server list of the game does. The error means that there is no
@@ -48,6 +73,72 @@ pub fn status(address: SocketAddr) -> io::Result<Value> {
     }
     // Some servers send an answer that is not complete, and players can still join
     Ok(serde_json::from_slice(&answer).unwrap_or_default())
+}
+
+/// Asks a server from before 1.7. It does not say the names of the players.
+/// <https://minecraft.wiki/w/Java_Edition_protocol/Server_List_Ping>
+pub fn ask_old(address: SocketAddr, question: Question) -> io::Result<Players> {
+    let mut message = vec![0xfe];
+    if question != Question::Byte {
+        // 1.6 waits for the rest, which has the host and the port. The ones before do not read it.
+        let host = old_text("localhost");
+        let length = host.len() as u16 + 5;
+        message.extend([1, 0xfa]);
+        message.extend(old_text("MC|PingHost"));
+        message.extend(length.to_be_bytes());
+        message.push(78);
+        message.extend(host);
+        message.extend(u32::from(address.port()).to_be_bytes());
+    }
+    let mut stream = TcpStream::connect_timeout(&address, LIMIT)?;
+    stream.set_write_timeout(Some(LIMIT))?;
+    stream.write_all(&message)?;
+
+    // The answer is packet 255, the number of letters, and the text
+    let mut stream = Limited {
+        stream,
+        deadline: Instant::now() + LIMIT,
+    };
+    let mut start = [0; 3];
+    stream.read_exact(&mut start)?;
+    let [packet, length @ ..] = start;
+    if packet != 0xff {
+        return Err(io::ErrorKind::InvalidData.into());
+    }
+    let mut text = vec![0; usize::from(u16::from_be_bytes(length)) * 2];
+    stream.read_exact(&mut text)?;
+    let (letters, _) = text.as_chunks();
+    let letters = letters.iter().map(|pair| u16::from_be_bytes(*pair));
+    let text: String = char::decode_utf16(letters)
+        .map(|letter| letter.unwrap_or(char::REPLACEMENT_CHARACTER))
+        .collect();
+    read_old_players(&text).ok_or_else(|| io::ErrorKind::InvalidData.into())
+}
+
+/// A length in letters, and the text with two bytes for each one.
+fn old_text(text: &str) -> Vec<u8> {
+    let letters: Vec<u16> = text.encode_utf16().collect();
+    let length = letters.len() as u16;
+    let all = std::iter::once(length).chain(letters);
+    all.flat_map(u16::to_be_bytes).collect()
+}
+
+/// The two last parts are the players inside and the most that fit. The message of the server goes
+/// before them, and it can have any sign.
+fn read_old_players(answer: &str) -> Option<Players> {
+    let end = if answer.starts_with("§1\0") {
+        '\0'
+    } else {
+        '§'
+    };
+    let mut parts = answer.rsplit(end);
+    let max = parts.next()?.parse().ok()?;
+    let online = parts.next()?.parse().ok()?;
+    Some(Players {
+        online,
+        max,
+        names: Vec::new(),
+    })
 }
 
 pub fn port_is_open(address: SocketAddr) -> bool {
@@ -143,6 +234,54 @@ mod tests {
         let start = Instant::now();
         assert!(ask(address).is_err());
         assert!(start.elapsed() < Duration::from_secs(5));
+    }
+
+    #[test]
+    fn asks_an_old_server_as_its_game_did() {
+        // What the real servers answered
+        let new = |parts: [&str; 6]| parts.join("\0");
+        for (version, answer, players) in [
+            ("1.2.5", "A Minecraft Server§0§20".into(), (0, 20)),
+            ("1.3.2", "§1 § and more§3§8".into(), (3, 8)),
+            (
+                "1.4.7",
+                new(["§1", "51", "1.4.7", "A Minecraft Server", "2", "20"]),
+                (2, 20),
+            ),
+            (
+                "1.6.4",
+                new(["§1", "78", "1.6.4", "A § Server", "0", "20"]),
+                (0, 20),
+            ),
+        ] {
+            let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+            let address = listener.local_addr().unwrap();
+            let server = thread::spawn(move || {
+                let (mut stream, _) = listener.accept().unwrap();
+                let mut asked = vec![0; 64];
+                let length = stream.read(&mut asked).unwrap();
+                stream.write_all(&[0xff]).unwrap();
+                stream.write_all(&old_text(&answer)).unwrap();
+                asked[..length].to_vec()
+            });
+            let found = ask_old(address, Question::of(Some(version))).unwrap();
+            assert_eq!((found.online, found.max), players, "{version}");
+            let asked = server.join().unwrap();
+            let port = address.port().to_be_bytes();
+            if players.1 == 8 || version == "1.2.5" {
+                assert_eq!(asked, [0xfe]);
+            } else {
+                assert_eq!(asked[..3], [0xfe, 1, 0xfa]);
+                // The rest of the message: 7 bytes and two for each letter of the host
+                assert_eq!(asked[27..30], [0, 25, 78]);
+                assert_eq!(asked[asked.len() - 2..], port);
+            }
+        }
+        assert_eq!(Question::of(Some("1.7.2")), Question::Packet);
+        assert_eq!(Question::of(Some("26.4.1")), Question::Packet);
+        assert_eq!(Question::of(None), Question::Packet);
+        assert_eq!(read_old_players("§1\0"), None);
+        assert_eq!(read_old_players("hello"), None);
     }
 
     #[test]

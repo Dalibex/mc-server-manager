@@ -101,7 +101,9 @@ export function useStart({ servers, states, refresh }: Options) {
       const problem = await startServer(server, servers.value, request);
       forgetQuestion(server);
       if (!problem) return;
-      questions.value = [...questions.value, { server, request, problem }];
+      // From here on, it is the user who starts it
+      const { isRetry: _, ...asked } = request;
+      questions.value = [...questions.value, { server, request: asked, problem }];
       problemCount.value++;
     });
 

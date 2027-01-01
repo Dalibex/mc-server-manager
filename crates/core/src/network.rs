@@ -299,16 +299,19 @@ fn names_hamachi(name: &str) -> bool {
 }
 
 /// Reads the folder that Linux has for each adapter. Only a device has a `device` there. A bridge can
-/// be over a real card, or belong to Docker, and then no router is behind it.
+/// be over a real card, or belong to Docker, and then no router is behind it. A VLAN is always over
+/// another adapter, and some routers need one.
 #[cfg(any(test, not(windows)))]
 fn kind_on_linux(folder: &std::path::Path) -> Kind {
     let text = |file: &str| std::fs::read_to_string(folder.join(file)).unwrap_or_default();
-    let is_network = text("type").trim() == "1" && !text("uevent").contains("DEVTYPE=wwan");
+    let uevent = text("uevent");
+    let is_a = |name: &str| uevent.lines().any(|line| line == format!("DEVTYPE={name}"));
+    let is_network = text("type").trim() == "1" && !is_a("wwan");
     let has = |name: &str| folder.join(name).exists();
     match (has("device"), is_network) {
         (true, true) => Kind::Home,
         (true, false) => Kind::Device,
-        (false, true) if has("bridge") || has("bonding") => Kind::Home,
+        (false, true) if has("bridge") || has("bonding") || is_a("vlan") => Kind::Home,
         (false, _) => Kind::Virtual,
     }
 }
@@ -456,6 +459,8 @@ pub(crate) mod tests {
             ("wwan0", &["device"], "1\n", "DEVTYPE=wwan\n", Kind::Device),
             ("br0", &["bridge"], "1\n", "DEVTYPE=bridge\n", Kind::Home),
             ("bond0", &["bonding"], "1\n", "DEVTYPE=bond\n", Kind::Home),
+            ("eth0.6", &[], "1\n", "DEVTYPE=vlan\n", Kind::Home),
+            ("macvlan0", &[], "1\n", "DEVTYPE=macvlan\n", Kind::Virtual),
             ("veth1", &[], "1\n", "", Kind::Virtual),
             ("tun0", &[], "65534\n", "", Kind::Virtual),
             ("wg0", &[], "65534\n", "DEVTYPE=wireguard\n", Kind::Virtual),

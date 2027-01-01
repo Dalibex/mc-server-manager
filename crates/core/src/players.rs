@@ -234,11 +234,16 @@ pub fn without_messages(mut players: Players) -> Players {
     let names = &players.names;
     let are_names = names
         .iter()
-        .all(|name| name == HIDDEN_NAME || is_name(name));
+        .all(|name| name == HIDDEN_NAME || is_name_in_game(name));
     if !are_names || usize::try_from(players.online).is_ok_and(|online| names.len() > online) {
         players.names.clear();
     }
     players
+}
+
+/// What the game itself accepts. Without an account, a name can have more than letters.
+fn is_name_in_game(text: &str) -> bool {
+    (1..=16).contains(&text.len()) && text.bytes().all(|byte| byte.is_ascii_graphic())
 }
 
 /// With the Geyser plugin, some names start with a dot or a star.
@@ -459,6 +464,10 @@ mod tests {
         };
         assert_eq!(names(3, &["Ana", ".Leo_1"]), ["Ana", ".Leo_1"]);
         assert_eq!(names(2, &["Ana", HIDDEN_NAME]), ["Ana", HIDDEN_NAME]);
+        // Some servers accept other names, and the game shows them
+        assert_eq!(names(3, &["Ana", "Leo-1", "[VIP]Zoe"]).len(), 3);
+        assert!(names(3, &["Name_of_17_lettrs", "Ana"]).is_empty());
+        assert!(names(3, &["Iñaki", "Ana"]).is_empty());
         assert!(names(3, &["Welcome to my server", "Ana"]).is_empty());
         assert!(names(3, &["", "Ana"]).is_empty());
         assert!(names(3, &["§aShop"]).is_empty());

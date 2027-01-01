@@ -13,6 +13,9 @@ export interface Server {
   /** The folder with the world, if the app can reach it. */
   data: string | null;
   problem: string | null;
+  /** Who closes the Log4Shell hole, if this version has it: the app, or only its loader. It is unknown
+   * when the app does not know the version. */
+  log4shell: "none" | "unknown" | "closed" | "open";
 }
 
 export type Reason =
@@ -53,8 +56,8 @@ export type ServerState = Status & {
    * or the server has just opened. */
   delays: { recent: number; longestMs: number; sinceStart: number } | null;
   visits: readonly Visit[];
-  /** A running server does not write its world by itself since a backup. It stays after the user has
-   * read why. */
+  /** A running server does not write its world by itself, since a backup or because somebody told it
+   * so. It stays after the user has read why. */
   savingIsOff: boolean;
   /** What Docker said when the last action failed. */
   error: string | null;
@@ -64,6 +67,9 @@ export type ServerState = Status & {
   result: { kind: WorkKind; error: WorkError | null; time: number } | null;
   /** The app is about to start it again by itself, unless the user stops it. */
   willStart: boolean;
+  /** It closed by itself and the app has started it again, until the user says that they know it.
+   * The date is in seconds since 1970, and the lines are the last ones of its console. */
+  recovered: { closed: number; times: number; lines: string } | null;
 };
 
 /** A player who is inside. */
@@ -157,6 +163,8 @@ export interface StartRequest {
   port?: number;
   allowLowMemory?: boolean;
   allowHiddenJava?: boolean;
+  /** The page tries again a start of the core, and the user has not said anything yet. */
+  isRetry?: boolean;
 }
 
 /** What the user has to solve before the server can start. */
@@ -171,7 +179,8 @@ export type StartProblem =
       control: ServerState["control"];
       freePort: number | null;
     }
-  | { kind: "lowMemory"; neededMb: number; freeMb: number };
+  | { kind: "lowMemory"; neededMb: number; freeMb: number }
+  | { kind: "unprotected"; reason: string };
 
 /** What the user chooses for the whole app. */
 export interface Preferences {
@@ -231,12 +240,13 @@ export const createServersFolder = (place: FolderOffer["place"]) =>
 /** Looks for the servers in the folder that the user chose. */
 export const listServers = () => invoke<Server[]>("list_servers");
 
+/** From the newest one to the oldest one. */
 export interface GameVersions {
-  newest: string;
-  /** The newest one of the family before it, such as 1.21.11 when the newest one is 26.4.1. */
-  previous: string | null;
-  /** From the newest one to the oldest one. */
-  all: readonly string[];
+  releases: readonly string[];
+  /** The test versions. */
+  snapshots: readonly string[];
+  /** The ones with the Log4Shell hole, which the app closes when it starts the server. */
+  protected: readonly string[];
 }
 
 export type NameProblem =
@@ -634,7 +644,7 @@ export interface CrashReport {
   text: string;
 }
 
-/** Why a server closed by itself. It is null if it did not, or if it is open again. */
+/** Why a server closed by itself. It is null if it did not, or if the user has opened it again. */
 export const crashReport = (server: Server) =>
   invoke<CrashReport | null>("crash_report", { server: server.path });
 
@@ -666,8 +676,7 @@ export const invitation = (server: Server) =>
   invoke<Invitation>("invitation", { server: server.path });
 
 export interface Outside {
-  /** `another` is a server that does not look like this one, and `unsure` one that nobody could
-   * compare. With `unchecked`, a service failed, and nobody knows whether the server answers. */
+  /** `another` is a server with another version, and `unsure` one that may be this one or not. With `unchecked`, a service failed, and nobody knows whether the server answers. */
   result:
     | "answers"
     | "another"
@@ -734,6 +743,10 @@ export const deleteBackup = (server: Server, fileName: string) =>
   invoke<void>("delete_backup", { server: server.path, fileName });
 
 export const forgetResult = (server: Server) => invoke<void>("forget_result", { server: server.path });
+
+/** The user knows that the app has started the server again. */
+export const forgetRecovery = (server: Server) =>
+  invoke<void>("forget_recovery", { server: server.path });
 
 /** Ends the process without saving the world. */
 export const killServer = (server: Server) => invoke<void>("kill_server", { server: server.path });
