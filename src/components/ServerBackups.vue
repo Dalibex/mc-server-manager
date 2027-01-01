@@ -3,6 +3,7 @@ import { computed, onMounted, shallowRef, watch } from "vue";
 import { useI18n } from "vue-i18n";
 import * as api from "../api";
 import { useWorkErrorText } from "../errors";
+import { isBefore } from "../gameVersions";
 import { useGigabytes } from "../gigabytes";
 import { changeLaunchSettings, readLaunchOptions, saveFailure } from "../launchSettings";
 import { useBackUp } from "../useBackUp";
@@ -173,6 +174,10 @@ watch(
           {{ t("backups.needed", { size: size(needed) }, settings.backups.keep) }}
         </p>
         <p class="text-sm text-muted">{{ t("backups.automaticText") }}</p>
+        <!-- While it runs, the game does not say when it has written the whole world -->
+        <p v-if="isBefore(server.minecraftVersion, 5)" class="text-sm text-muted">
+          {{ t("backups.automaticAtTheEnd") }}
+        </p>
         <p v-if="hasOtherProgram" class="text-sm text-warn">{{ t("backups.otherProgram") }}</p>
       </div>
 

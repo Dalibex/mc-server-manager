@@ -5,6 +5,18 @@ pub fn numbers(text: &str) -> Vec<u64> {
         .collect()
 }
 
+/// Whether a version is from before another one. Nobody knows it of `LATEST`, which a Compose file can
+/// have, or without a version.
+pub fn is_before(version: Option<&str>, limit: &[u64]) -> Option<bool> {
+    let numbers = numbers(version?);
+    (!numbers.is_empty()).then(|| numbers[..] < *limit)
+}
+
+/// Before 1.5, the game does not say when it has written the whole world.
+pub fn saves_late(version: Option<&str>) -> bool {
+    is_before(version, &[1, 5]) == Some(true)
+}
+
 /// The version of the game in the name of the file of a loader, such as `forge-1.12.2-14.23.5.jar`.
 pub fn in_file_name(file: &str) -> Option<String> {
     let name = file.strip_suffix(".jar")?;

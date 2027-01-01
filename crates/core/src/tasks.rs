@@ -382,6 +382,9 @@ struct Saved {
     last_look: Option<i64>,
     /// By the folder of the server and the `id` of the task.
     runs: HashMap<PathBuf, HashMap<String, Run>>,
+    /// The containers that the app stopped only to start them again, until it has done it. Each one
+    /// has the `id` and the hour of its tasks.
+    owed: HashMap<PathBuf, Vec<(String, i64)>>,
 }
 
 impl TaskLog {
@@ -404,6 +407,7 @@ impl TaskLog {
         // JSON has no way to write the name of a folder that is not text
         let runs = &mut saved.runs;
         runs.retain(|server, runs| server.to_str().is_some() && !runs.is_empty());
+        saved.owed.retain(|server, _| server.to_str().is_some());
         json_file::replace(file, serde_json::to_vec(&saved)?)
     }
 
@@ -459,6 +463,37 @@ impl TaskLog {
             runs.insert(id.to_owned(), Run { time, outcome });
         }
         // The app goes on without the file
+        let _ = self.save();
+    }
+
+    /// Notes that the app owes a start to a server. If the computer shuts down before it, nobody else
+    /// does it: Docker leaves closed what somebody stopped.
+    ///
+    /// It only notes it in memory, because the caller has a lock. `save` has to come after it.
+    pub fn owe_start(&self, server: &Path, tasks: Vec<(String, i64)>) {
+        self.known().saved.owed.insert(server.to_owned(), tasks);
+    }
+
+    pub fn owed_start(&self, server: &Path) -> Option<Vec<(String, i64)>> {
+        self.known().saved.owed.get(server).cloned()
+    }
+
+    /// The server has started, or somebody wants it closed.
+    pub fn settle_start(&self, server: &Path) {
+        let was_owed = self.known().saved.owed.remove(server).is_some();
+        if was_owed {
+            let _ = self.save();
+        }
+    }
+
+    /// Another server can have this folder later.
+    pub fn forget_server(&self, server: &Path) {
+        {
+            let mut known = self.known();
+            known.saved.runs.remove(server);
+            known.saved.owed.remove(server);
+            known.running.retain(|(one, _)| one != server);
+        }
         let _ = self.save();
     }
 

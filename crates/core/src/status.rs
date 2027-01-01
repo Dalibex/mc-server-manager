@@ -691,6 +691,27 @@ pub(crate) mod tests {
 
         /// The text is short, so that its length is one byte.
         fn with_text(listener: &TcpListener, text: impl Fn() -> String + Send + 'static) -> Self {
+            Self::each(listener, move |stream| answer(stream, &text()))
+        }
+
+        /// As a server of Minecraft 1.4.7 with a player.
+        pub(crate) fn of_1_4(listener: &TcpListener) -> Self {
+            Self::each(listener, |mut stream| {
+                stream.set_nonblocking(false)?;
+                // All of it, or the end of this stream would take the answer with it
+                let _ = stream.read(&mut [0; 256])?;
+                let text: Vec<u16> = "§1\x0051\x001.4.7\0A\x001\x0020".encode_utf16().collect();
+                let mut bytes = vec![0xff];
+                bytes.extend((text.len() as u16).to_be_bytes());
+                bytes.extend(text.into_iter().flat_map(u16::to_be_bytes));
+                stream.write_all(&bytes)
+            })
+        }
+
+        fn each(
+            listener: &TcpListener,
+            reply: impl Fn(TcpStream) -> io::Result<()> + Send + 'static,
+        ) -> Self {
             let listener = listener.try_clone().unwrap();
             listener.set_nonblocking(true).unwrap();
             let (stop, stopped) = mpsc::channel();
@@ -698,7 +719,7 @@ pub(crate) mod tests {
                 while stopped.try_recv().is_err() {
                     if let Ok((stream, _)) = listener.accept() {
                         // Another test can look whether this port is free
-                        let _ = answer(stream, &text());
+                        let _ = reply(stream);
                     }
                     thread::sleep(Duration::from_millis(5));
                 }

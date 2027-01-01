@@ -56,7 +56,7 @@ Without a folder for the servers, the app offers to create `Minecraft Servers` i
 
 - **The folder goes to the trash of the system**, whole, so the user can take it back. The app never deletes a server for good. On Windows, the trash deletes what does not fit in it, so the app looks at its size first and refuses. On Linux, `gio` does it, and says before whether that disk has a trash.
 - **The user writes the exact name**, as in GitHub. Until then, the button is off.
-- **Only a server that is off.** Nobody can start it or begin a backup meanwhile. With Docker closed, the app does not know whether it is off, so it refuses.
+- **Only a server that is off.** Nobody can start it or begin a backup meanwhile, and the other servers go on as always. With Docker closed, the app does not know whether it is off, so it refuses.
 - **The containers go first, and the volumes stay.** Before that, the app makes sure that the trash can take the folder. It reads the Compose file again, and refuses if it has more than one server or another of its containers is open, because all of them would go. It also refuses if the world is in a volume, or if a container has a volume without a name, because only that container can lead to it.
 - **Nothing else goes with it.** If another server of the list is inside that folder, or has its world there, the app refuses.
 
@@ -66,7 +66,7 @@ The app checks the status of all servers every 2 seconds, and stops while its wi
 
 A server from before 1.7 answers other questions, one until 1.3 and another one until 1.6, and neither says the names of the players. The app asks each version in its own way, because the wrong question fills the console of the server with errors.
 
-Until 1.12, the game says that it has saved while another thread still writes the blocks. From 1.5, it says before it that they are written. Before 1.5 it never says it, so the app does not back up such a server while it runs: nobody could tell a good backup from a damaged one.
+Until 1.12, the game says that it has saved while another thread still writes the blocks. From 1.5, it says before it that they are written. Before 1.5 it never says it, so the app does not back up such a server while it runs: nobody could tell a good backup from a damaged one. Its automatic backup waits until the server closes.
 
 | Server | How the app finds it |
 | --- | --- |
@@ -292,7 +292,7 @@ A task restarts a server, writes a message in its chat or sends a command to its
 - **A restart never surprises the players.** It warns in the chat at the chosen minute and one minute before. If the computer slept at that moment, or a backup came after the warning, the app warns again and restarts a minute later. A new task also waits until nobody plays, for up to 3 hours. If the server does not say whether somebody plays, the app does as if somebody did.
 - **A restart is a stop and a start of the user**, with the same port, but it lives in the core, because the window can be closed. It only applies to a server that is running, and it waits for a backup. Before the stop, the app checks that the server could start again: its file, its Java, the EULA and the Compose file. If the answer is still no after 5 minutes, it leaves the server on. While the server closes, its page says that it will start again. The user can cancel that there, and a stop or the end of the process cancels it too. If the start needs an answer, the window opens with the question.
 - **The app can start again a server that closes by itself.** It is off by default. After an error, the game often closes as after `stop`, with the same exit code, so the app also looks for that error in the console. The app waits 10 seconds and tries up to 5 times in a row, 3 by default. A run of 30 minutes begins the count again, and so does a start of the user. It does nothing after a stop of the user, of a task, of the app or of the system, nor after the user ends the process. With Docker, the Compose file has its own option for that.
-- **Nothing begins while the app or the computer closes.** The app does not end by itself while a server is about to start again.
+- **Nothing begins while the app or the computer closes.** The app does not end by itself while a server is about to start again. If the computer shuts down in the middle of a restart with Docker, `tasks.json` remembers it, and the app starts the server when it opens again. Docker would not do it, because an order stopped that container.
 
 The tasks are in `gestor.json`, so they move with the folder of the server. Each part of the app reads that file again before it changes only its own part, and a task that only another version of the app understands stays there. How each task went is in `tasks.json`, in the folder of the app. When a task begins, that file already says that it was not done, in case the app does not reach its end.
 
@@ -315,7 +315,7 @@ The user chooses the theme and the language, or leaves both to the system. The i
 - **Green only says that something goes well**, such as a server that runs. It is not a color of the buttons, unless the user chooses emerald.
 - **The stone in the title bar belongs to Mojang**, so the app does not contain it. It comes from the Minecraft on the computer. Without the game, or with a version from before that stone, its place is empty.
 
-The settings live in the core. The page also keeps the last look in its own storage, only to paint the first frame with the right colors. The width of the side panel, and whether it is collapsed, live only there, because the core does not need them.
+The settings live in the core. What another version of the app wrote in `settings.json` stays there, and a group that this one cannot read does not take the others with it. The page also keeps the last look in its own storage, only to paint the first frame with the right colors. The width of the side panel, and whether it is collapsed, live only there, because the core does not need them.
 
 ## Motion
 

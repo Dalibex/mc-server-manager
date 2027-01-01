@@ -6,6 +6,7 @@ use std::{
 
 use mcsm_core::json_file;
 use serde::{Deserialize, Deserializer, Serialize, de::DeserializeOwned};
+use serde_json::{Map, Value};
 
 #[derive(Debug, Default, PartialEq, Serialize, Deserialize)]
 #[serde(default, rename_all = "camelCase")]
@@ -19,6 +20,9 @@ pub struct Settings {
     pub panel: PanelOrder,
     #[serde(flatten)]
     pub preferences: Preferences,
+    /// What another version of the app wrote. It stays in the file.
+    #[serde(flatten)]
+    pub other: Map<String, Value>,
 }
 
 /// How the user orders the servers in the side panel. Only the interface uses it, and no folder
@@ -26,9 +30,14 @@ pub struct Settings {
 #[derive(Debug, Default, PartialEq, Serialize, Deserialize)]
 #[serde(default, rename_all = "camelCase")]
 pub struct PanelOrder {
+    #[serde(deserialize_with = "known_ones")]
     pub groups: Vec<PanelGroup>,
     /// The folders of the servers without a group.
+    #[serde(deserialize_with = "known_ones")]
     pub loose: Vec<PathBuf>,
+    /// The same as in the settings. The interface does not send it back.
+    #[serde(flatten)]
+    pub other: Map<String, Value>,
 }
 
 /// Another version of the app can write one with other fields, and the user made it by hand.
@@ -39,7 +48,10 @@ pub struct PanelGroup {
     pub name: String,
     pub is_closed: bool,
     /// Their folders. Some can be missing now.
+    #[serde(deserialize_with = "known_ones")]
     pub servers: Vec<PathBuf>,
+    #[serde(flatten)]
+    pub other: Map<String, Value>,
 }
 
 /// What the user chooses for the whole app.
@@ -126,8 +138,21 @@ where
     T: Default + DeserializeOwned,
     D: Deserializer<'a>,
 {
-    let value = serde_json::Value::deserialize(from)?;
+    let value = Value::deserialize(from)?;
     Ok(serde_json::from_value(value).unwrap_or_default())
+}
+
+/// A strange one in a list does not take the others with it.
+fn known_ones<'a, T, D>(from: D) -> Result<Vec<T>, D::Error>
+where
+    T: DeserializeOwned,
+    D: Deserializer<'a>,
+{
+    let all: Vec<Value> = known_or_default(from)?;
+    Ok(all
+        .into_iter()
+        .filter_map(|one| serde_json::from_value(one).ok())
+        .collect())
 }
 
 /// Two commands can change the file at once, and each one keeps what the other wrote.
@@ -176,8 +201,10 @@ mod tests {
                     name: "Con amigos".into(),
                     is_closed: true,
                     servers: vec!["servers/a b".into()],
+                    other: Map::new(),
                 }],
                 loose: vec!["servers/ñ".into()],
+                other: Map::new(),
             },
             preferences: Preferences {
                 show_skins: false,
@@ -190,6 +217,7 @@ mod tests {
                 effects: false,
                 hardware_acceleration: false,
             },
+            other: Map::new(),
         };
         save(&file, &settings).unwrap();
         save(&file, &settings).unwrap();
@@ -276,8 +304,36 @@ mod tests {
             name: "Fabric".into(),
             is_closed: false,
             servers: vec!["a".into()],
+            other: Map::from_iter([("color".to_owned(), 1.into())]),
         };
         assert_eq!(group, expected);
+    }
+
+    #[test]
+    fn what_another_version_wrote_stays_after_a_change() {
+        let folder = tempfile::tempdir().unwrap();
+        let file = folder.path().join("settings.json");
+        let text = r#"{
+            "serversFolder": "servers",
+            "map": { "isOn": true },
+            "panel": {
+                "groups": [{ "id": 1, "name": "A", "servers": ["a"], "color": 1 }, { "id": "x" }],
+                "loose": ["b", 7],
+                "columns": 2
+            },
+            "theme": "dark"
+        }"#;
+        fs::write(&file, text).unwrap();
+        change(&file, |settings| settings.knows_tray = true).unwrap();
+        let after: Value = load(&file).unwrap();
+        assert_eq!(after["map"]["isOn"], true);
+        assert_eq!(after["panel"]["columns"], 2);
+        assert_eq!(after["theme"], "dark");
+        assert_eq!(after["knowsTray"], true);
+        // A strange group or server does not take the others with it
+        assert_eq!(after["panel"]["groups"].as_array().unwrap().len(), 1);
+        assert_eq!(after["panel"]["groups"][0]["color"], 1);
+        assert_eq!(after["panel"]["loose"], serde_json::json!(["b"]));
     }
 
     /// `src/api.ts` repeats this shape by hand.

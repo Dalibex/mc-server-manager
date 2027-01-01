@@ -24,8 +24,8 @@ use crate::{
 };
 
 use super::{
-    Control, Exit, Manager, Running, Runtime, ServerState, StartProblem, StartRequest, lock,
-    looks_closed,
+    Control, Exit, Manager, Running, Runtime, ServerState, StartProblem, StartRequest,
+    is_docker_closed, lock, looks_closed,
 };
 
 const MINUTE: i64 = 60;
@@ -39,11 +39,13 @@ const WARNING_LASTS: i64 = 3 * MINUTE;
 const PAUSE: Duration = Duration::from_secs(10);
 /// Docker or the disk can be slow for a moment, so one bad answer does not cancel a restart.
 const LONGEST_REFUSAL: Duration = Duration::from_secs(5 * 60);
+/// After this time, the app does not finish a restart that the computer cut when it shut down.
+const LONGEST_DEBT: i64 = 24 * 60 * MINUTE;
 /// A server that runs for this time works, so the next failure is another one.
 const GOOD_RUN: Duration = Duration::from_secs(30 * 60);
 
 /// What the app writes in the chat before a restart, in the language of the user.
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, Default)]
 pub struct ChatTexts {
     /// With `{minutes}` in the place of the number.
     pub restart_in: String,
@@ -83,6 +85,8 @@ pub(super) struct OnTime {
     warned: HashMap<PathBuf, i64>,
     /// When the app read the tasks for the last time, for the servers whose file cannot be read now.
     unread: HashMap<PathBuf, i64>,
+    /// When to look again whether the app owes a start to some server.
+    next_owed_look: Option<Instant>,
 }
 
 /// A restart, from the hour of its task until the server starts again.
@@ -335,6 +339,7 @@ impl Manager {
 
     /// The user does not want the start that is about to happen. Returns whether there was one.
     pub(super) fn cancel_start(&self, server: &Server) -> bool {
+        self.task_log.settle_start(&server.path);
         let mut known = lock(&self.servers);
         if !known.on_time.will_start(&server.path) {
             return false;
@@ -365,6 +370,7 @@ impl Manager {
             // Docker goes on without the app
             let is_done = restart.stage == Stage::Starting;
             let why = if is_done { &Outcome::Done } else { why };
+            self.task_log.settle_start(&server);
             self.finish(&server, &restart.tasks, why);
         }
     }
@@ -406,12 +412,22 @@ impl Manager {
         }
         let mut turns = self.turns(&servers, outside);
         let mut stuck = Vec::new();
+        // Docker can be closed for days, and each look asks it
+        let looks_for_owed = {
+            let next = &mut lock(&self.servers).on_time.next_owed_look;
+            let is_time = next.is_none_or(|next| next <= outside.instant);
+            if is_time {
+                *next = Some(outside.instant + LOOK_AGAIN);
+            }
+            is_time
+        };
         for server in &servers {
             let turns = turns.remove(&server.path).unwrap_or_default();
             let is_due = lock(&self.servers)
                 .on_time
                 .is_due(&server.path, outside.instant);
-            if turns.is_empty() && !is_due {
+            let owes = looks_for_owed && self.task_log.owed_start(&server.path).is_some();
+            if turns.is_empty() && !is_due && !owes {
                 continue;
             }
             // Another server can have needed a minute, and somebody can play here since then
@@ -419,6 +435,9 @@ impl Manager {
             let Some(state) = states.first() else {
                 continue;
             };
+            if owes {
+                self.take_up_restart(server, state, outside);
+            }
             for (task, turn) in turns {
                 self.take_turn(server, state, task, turn, outside);
             }
@@ -625,6 +644,62 @@ impl Manager {
         }
     }
 
+    /// Goes on with a restart that the end of the app cut in two, such as when the computer shut down.
+    fn take_up_restart(&self, server: &Server, state: &ServerState, outside: &Outside) {
+        let mut known = lock(&self.servers);
+        if known.is_shutting_down || known.exit != Exit::No {
+            return;
+        }
+        // Somebody can have stopped the server during the look, and that settles it
+        let Some(tasks) = self.task_log.owed_start(&server.path) else {
+            return;
+        };
+        if known.on_time.restarts.contains_key(&server.path) {
+            return;
+        }
+        // Later, the user can have closed it without the app
+        let is_old = |(_, time): &(String, i64)| outside.now - time > LONGEST_DEBT;
+        if tasks.iter().all(is_old) {
+            drop(known);
+            self.task_log.settle_start(&server.path);
+            return;
+        }
+        // With Docker closed, nobody knows yet whether the server is
+        if is_docker_closed(&state.status) || !is_settled(&state.status) {
+            return;
+        }
+        if !looks_closed(&state.status) {
+            drop(known);
+            self.task_log.settle_start(&server.path);
+            return;
+        }
+        let tasks: Vec<_> = tasks
+            .into_iter()
+            .map(|(id, time)| RestartTask {
+                id,
+                time,
+                warns: false,
+                waits_for_players: false,
+            })
+            .collect();
+        let restart = Restart {
+            time: tasks.first().map_or(outside.now, |task| task.time),
+            tasks: tasks.clone(),
+            why: Outcome::AppClosed,
+            refused: None,
+            next_look: outside.instant,
+            stage: Stage::Closing {
+                port: None,
+                was_child: false,
+            },
+        };
+        known.on_time.restarts.insert(server.path.clone(), restart);
+        drop(known);
+        for RestartTask { id, time, .. } in tasks {
+            self.task_log.begin(&server.path, &id, time);
+        }
+    }
+
     /// Returns how to start the server if it has closed and only the user can start it.
     fn go_on_with_restart(
         &self,
@@ -693,6 +768,7 @@ impl Manager {
                     known.failed_alone_at = Some(Instant::now());
                 }
                 drop(known);
+                self.task_log.settle_start(path);
                 self.finish(path, &restart.tasks, &outcome);
                 stuck
             }
@@ -785,15 +861,26 @@ impl Manager {
             // From here on, a change of the task does not cancel it, because nobody would start the
             // server again
             current.clone_from(&closing);
+            if server.runtime == Runtime::Docker {
+                // With the lock, so that nobody can cancel the restart before this
+                let tasks = closing.tasks.iter().map(|one| (one.id.clone(), one.time));
+                self.task_log.owe_start(path, tasks.collect());
+            }
         }
+        // The app goes on without the file
+        let _ = self.task_log.save();
         *restart = closing.clone();
         match self.begin_stop(server).map_err(failed) {
             Ok(()) => Next::Look(closing),
-            Err(Outcome::Busy) => Next::Look(Restart {
-                why: Outcome::Busy,
-                next_look: outside.instant + LOOK_AGAIN,
-                ..waiting
-            }),
+            Err(Outcome::Busy) => {
+                // The server is still open
+                self.task_log.settle_start(path);
+                Next::Look(Restart {
+                    why: Outcome::Busy,
+                    next_look: outside.instant + LOOK_AGAIN,
+                    ..waiting
+                })
+            }
             Err(outcome) => Next::End(outcome),
         }
     }
@@ -959,6 +1046,7 @@ mod tests {
     };
 
     use crate::{
+        docker::Docker,
         manager::{
             Closing, NeedsApp, Recovered, WorkKind, is_complete,
             tests::{World, docker_world, keep_busy},
@@ -2399,6 +2487,133 @@ mod tests {
         scene.shift.set(-20 * 60 * MINUTE);
         scene.look(10 + PAUSE);
         assert_eq!(scene.starts.borrow().len(), 2);
+    }
+
+    #[test]
+    fn a_restart_that_a_shutdown_cuts_goes_on_when_the_app_opens() {
+        let (root, servers, docker, manager) = docker_world();
+        let file = root.path().join("tasks.json");
+        manager.set_task_file(file.clone());
+        let task = Task {
+            id: String::new(),
+            is_on: true,
+            days: vec![4],
+            hour: 5,
+            minute: 0,
+            action: restart(0, false),
+        };
+        manager.save_task(&servers[0], &task).unwrap();
+        let look = |manager: &Manager, moment: i64| {
+            let texts = ChatTexts {
+                restart_in: String::new(),
+                restart_in_one: String::new(),
+                restart_waits: String::new(),
+            };
+            manager.run_tasks_in(&Outside {
+                now: HOUR_OF_TASK + moment,
+                instant: Instant::now() + Duration::from_secs(moment.unsigned_abs()),
+                clock: &|_| Some(0),
+                can_start: &|_| true,
+                texts: &texts,
+                start: &|server, servers, request| manager.start(server, servers, request),
+            });
+        };
+        look(&manager, -MINUTE);
+        look(&manager, 0);
+        until(|| docker.calls().contains("3600 mc"));
+        // The computer ends here, and Docker leaves the container closed
+        docker.answer("exited\tExited (0) 1 second ago");
+        drop(manager);
+
+        let open = || {
+            let manager = Manager {
+                docker: Docker::at(&docker.program()),
+                ..Manager::default()
+            };
+            manager.set_task_file(file.clone());
+            manager.check(&servers);
+            manager
+        };
+        // Docker needs more time than the app to open
+        let after = open();
+        docker.close(false);
+        look(&after, 60 * MINUTE);
+        assert!(!after.has_work() && !docker.calls().contains("--detach"));
+        docker.remove("closed.txt");
+        until(|| {
+            look(&after, 61 * MINUTE);
+            docker.calls().contains("--detach")
+        });
+        until(|| {
+            look(&after, 62 * MINUTE);
+            after.task_log.owed_start(&servers[0].path).is_none()
+        });
+        let state = after.tasks(&servers[0]).unwrap().tasks.remove(0);
+        assert_eq!(state.last.map(|run| run.outcome), Some(Outcome::Done));
+
+        // It happens only once
+        let times = || docker.calls().matches("--detach").count();
+        assert_eq!(times(), 1);
+        look(&open(), 90 * MINUTE);
+        assert_eq!(times(), 1);
+    }
+
+    #[test]
+    fn a_start_that_the_app_owes_ends_with_the_decision_of_somebody() {
+        let (root, servers, docker, _) = docker_world();
+        let file = root.path().join("tasks.json");
+        let path = &servers[0].path;
+        let open = || {
+            let manager = Manager {
+                docker: Docker::at(&docker.program()),
+                ..Manager::default()
+            };
+            manager.set_task_file(file.clone());
+            manager
+                .task_log
+                .owe_start(path, vec![("one".into(), seconds(SystemTime::now()))]);
+            manager.check(&servers);
+            manager
+        };
+        // Somebody has started it
+        let manager = open();
+        manager.run_tasks(SystemTime::now(), &ChatTexts::default());
+        assert_eq!(manager.task_log.owed_start(path), None);
+        // Somebody wants it closed, such as to delete it
+        let manager = open();
+        manager.cancel_start(&servers[0]);
+        assert_eq!(manager.task_log.owed_start(path), None);
+
+        docker.answer("exited\tExited (0) 1 minute ago");
+        let look = |manager: &Manager| {
+            let state = manager.check(&servers).remove(0);
+            let texts = ChatTexts::default();
+            let outside = Outside {
+                now: seconds(SystemTime::now()),
+                instant: Instant::now(),
+                clock: &|_| Some(0),
+                can_start: &|_| true,
+                texts: &texts,
+                start: &|_, _, _| panic!("nobody wants it"),
+            };
+            manager.take_up_restart(&servers[0], &state, &outside);
+            manager.needs_app()
+        };
+        // Somebody stops it, or the app closes, while the app looks at Docker
+        let manager = open();
+        manager.cancel_start(&servers[0]);
+        assert_eq!(look(&manager), None);
+        let manager = open();
+        manager.close_children();
+        assert_eq!(look(&manager), None);
+        assert_eq!(manager.closing(), Closing::Done);
+        // The computer was off for days
+        let manager = open();
+        let old = seconds(SystemTime::now()) - 2 * LONGEST_DEBT;
+        manager.task_log.owe_start(path, vec![("one".into(), old)]);
+        assert_eq!(look(&manager), None);
+        assert_eq!(manager.task_log.owed_start(path), None);
+        assert!(!docker.calls().contains("--detach"));
     }
 
     #[test]

@@ -14,7 +14,7 @@ use crate::{
     players,
     properties::{self, unescape},
     skins::{Account, is_account_name, plain_uuid},
-    version::numbers,
+    version::is_before,
 };
 
 const FILE: &str = "whitelist.json";
@@ -102,13 +102,15 @@ pub fn remove(data: &Path, name: &str) -> io::Result<()> {
     write(data, &entries)
 }
 
+/// Whether the lists of a version have only names, if its number says it.
+pub fn has_names(version: Option<&str>) -> Option<bool> {
+    is_before(version, &[1, 7, 6])
+}
+
 /// Before 1.7.6, the list has only names, and nobody has to look for an identifier. Without a version,
 /// the file that is there says it.
 pub fn is_of_names(data: &Path, version: Option<&str>) -> bool {
-    match version {
-        Some(version) => numbers(version)[..] < [1, 7, 6][..],
-        None => data.join(OLD_FILE).exists() && !data.join(FILE).exists(),
-    }
+    has_names(version).unwrap_or_else(|| data.join(OLD_FILE).exists() && !data.join(FILE).exists())
 }
 
 /// Adds a player to a list of names. The game writes them in small letters, and only finds those.

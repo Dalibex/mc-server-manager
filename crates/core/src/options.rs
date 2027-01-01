@@ -147,32 +147,32 @@ pub fn is_valid(key: &str, old: &str, value: &str) -> bool {
 }
 
 /// The names in the lists of players. A missing file is an empty list.
-pub fn player_lists(data: &Path) -> io::Result<PlayerLists> {
-    let names = |file: &str, players: Vec<Value>, old_file: &str| -> io::Result<Vec<String>> {
-        let mut names: Vec<_> = players
-            .iter()
-            .filter_map(|player| player["name"].as_str().map(str::to_owned))
-            .collect();
-        if !data.join(file).exists() {
-            names = old_names(&data.join(old_file))?;
-        }
+pub fn player_lists(data: &Path, version: Option<&str>) -> io::Result<PlayerLists> {
+    // A server that had a newer version still has its files, and does not read them
+    let has_old_ones = whitelist::has_names(version) == Some(true);
+    type Read = fn(&Path) -> io::Result<Vec<Value>>;
+    let names = |file: &str, read: Read, old_file: &str| -> io::Result<Vec<String>> {
+        let mut names = if has_old_ones || !data.join(file).exists() {
+            old_names(&data.join(old_file))?
+        } else {
+            read(data)?
+                .iter()
+                .filter_map(|player| player["name"].as_str().map(str::to_owned))
+                .collect()
+        };
         names.sort_by_key(|name| name.to_lowercase());
         Ok(names)
     };
     Ok(PlayerLists {
-        whitelist: names(
-            "whitelist.json",
-            whitelist::read(data)?,
-            whitelist::OLD_FILE,
-        )?,
+        whitelist: names("whitelist.json", whitelist::read, whitelist::OLD_FILE)?,
         operators: names(
             "ops.json",
-            json_file::load_list(&data.join("ops.json"))?,
+            |data| json_file::load_list(&data.join("ops.json")),
             "ops.txt",
         )?,
         banned: names(
             "banned-players.json",
-            json_file::load_list(&data.join("banned-players.json"))?,
+            |data| json_file::load_list(&data.join("banned-players.json")),
             "banned-players.txt",
         )?,
     })
@@ -391,13 +391,24 @@ mod tests {
         let text = r#"[{"uuid":"1","name":"zoe"},{"uuid":"2","name":"Ana","level":4}]"#;
         fs::write(data.path().join("ops.json"), text).unwrap();
         fs::write(data.path().join("ops.txt"), "Old").unwrap();
-        let lists = player_lists(data.path()).unwrap();
+        let lists = player_lists(data.path(), Some("1.21")).unwrap();
         assert_eq!(lists.operators, ["Ana", "zoe"]);
         assert!(lists.whitelist.is_empty());
         for damaged in ["", "[{", "{}"] {
             fs::write(data.path().join("whitelist.json"), damaged).unwrap();
-            let error = player_lists(data.path()).unwrap_err();
+            let error = player_lists(data.path(), None).unwrap_err();
             assert_eq!(error.to_string(), "code:damagedWhitelist", "{damaged:?}");
         }
+        // The Compose file of a server can have this, and it is not an old version
+        fs::write(data.path().join("whitelist.json"), text).unwrap();
+        for version in ["LATEST", "SNAPSHOT", "${VERSION}"] {
+            let lists = player_lists(data.path(), Some(version)).unwrap();
+            assert_eq!(lists.operators, ["Ana", "zoe"], "{version}");
+            assert_eq!(lists.whitelist, ["Ana", "zoe"], "{version}");
+        }
+        // After a change to an older version, the newer files are still there
+        let lists = player_lists(data.path(), Some("1.7.2")).unwrap();
+        assert_eq!(lists.operators, ["Old"]);
+        assert!(lists.whitelist.is_empty());
     }
 }

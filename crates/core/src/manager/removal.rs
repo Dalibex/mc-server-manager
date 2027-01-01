@@ -64,7 +64,7 @@ impl Manager {
         if name != server.name {
             return Err(refused("otherName"));
         }
-        // Until the end, nobody can start a server, or begin a backup
+        // Until the app has noted that it goes, nobody can start it or begin a backup
         let mut monitor = lock(&self.monitor);
         self.cancel_start(server);
         // Somebody can have changed its Compose file since the app found it, and with it the world
@@ -105,6 +105,8 @@ impl Manager {
             return Err(refused("holdsOther"));
         }
         let _removing = self.begin_removal(&server.path)?;
+        // The other servers do not have to wait for Docker and the trash
+        drop(monitor);
         if let Err(error) = self.take_away(server) {
             // The window can have closed since then, and it has to open again to say it
             lock(&self.servers).order_failed_at = Some(Instant::now());
@@ -116,6 +118,7 @@ impl Manager {
         let _ = self.save_play_hours();
         lock(&self.history).forget(&server.path);
         lock(&self.play_hours).forget(&server.path);
+        self.task_log.forget_server(&server.path);
         // The next saves are some minutes away. If these fail, those try again.
         let _ = self.save_usage();
         let _ = self.save_play_hours();
@@ -124,7 +127,8 @@ impl Manager {
 
     fn begin_removal(&self, folder: &Path) -> Result<Removing<'_>, WorkError> {
         let mut known = lock(&self.servers);
-        let is_busy = known.work.contains_key(folder)
+        let is_busy = known.removing.is_some()
+            || known.work.contains_key(folder)
             || known.jobs.contains_key(folder)
             || known.children.contains_key(folder)
             || known.stopping.contains_key(folder)
@@ -135,7 +139,7 @@ impl Manager {
         // A log that the app reads would hold the folder
         known.docker_logs.remove(folder);
         known.log_files.remove(folder);
-        known.is_removing = true;
+        known.removing = Some(folder.to_owned());
         Ok(Removing(&self.servers))
     }
 
@@ -196,7 +200,7 @@ struct Removing<'a>(&'a Mutex<Servers>);
 
 impl Drop for Removing<'_> {
     fn drop(&mut self) {
-        lock(self.0).is_removing = false;
+        lock(self.0).removing = None;
     }
 }
 
@@ -245,6 +249,7 @@ impl Servers {
         self.docker_logs.remove(folder);
         self.log_files.remove(folder);
         self.visits.remove(folder);
+        self.late_tries.remove(folder);
         self.warned.retain(|(one, _)| one != folder);
     }
 }
@@ -520,6 +525,49 @@ mod tests {
         assert!(!manager.has_work() && server.path.is_dir());
         manager.cancel_shutdown();
         manager.remove(&server, "One").unwrap();
+    }
+
+    #[test]
+    fn the_other_servers_do_not_wait_for_a_slow_trash() {
+        let root = tempfile::tempdir().unwrap();
+        let server = native(root.path(), "One");
+        let other = native(root.path(), "Other");
+        let manager = Manager {
+            trash: Trash {
+                takes: |_, _| true,
+                put: |folder| {
+                    // Not for ever, or a failure of the test would never end
+                    let start = Instant::now();
+                    while !folder.with_extension("go").exists() && start.elapsed().as_secs() < 10 {
+                        std::thread::sleep(std::time::Duration::from_millis(5));
+                    }
+                    fs::remove_dir_all(folder)
+                },
+            },
+            ..Manager::default()
+        };
+        let both = [server.clone(), other.clone()];
+        manager.check(&both);
+        std::thread::scope(|scope| {
+            let removal = scope.spawn(|| manager.remove(&server, "One"));
+            while !manager.has_work() {
+                std::thread::yield_now();
+            }
+            let states = manager.check(&both);
+            assert_eq!(states.len(), 2);
+            assert_eq!(states[0].status, Status::Stopped(None));
+            // Nothing begins on the one that goes
+            assert_eq!(code(manager.back_up(&server, false)), code(Err(busy())));
+            assert!(manager.delete_backup(&server, "a.zip").is_err());
+            assert!(lock(&manager.servers).begin_save(&server.path).is_none());
+            assert_eq!(code(manager.remove(&other, "Other")), code(Err(busy())));
+            assert!(lock(&manager.servers).begin_save(&other.path).is_some());
+            fs::write(root.path().join("One.go"), "").unwrap();
+            removal.join().unwrap().unwrap();
+        });
+        assert!(!server.path.exists() && !manager.has_work());
+        fs::write(root.path().join("Other.go"), "").unwrap();
+        manager.remove(&other, "Other").unwrap();
     }
 
     #[test]
