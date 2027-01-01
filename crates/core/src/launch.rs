@@ -159,10 +159,20 @@ pub fn change_file(
     change: impl FnOnce(&mut Map<String, Value>) -> io::Result<()>,
 ) -> io::Result<()> {
     let _changing = CHANGING.lock().unwrap_or_else(PoisonError::into_inner);
+    must_exist(folder)?;
     let path = folder.join(SETTINGS_FILE);
     let mut file = json_file::load(&path)?;
     change(&mut file)?;
     json_file::save(&path, &file)
+}
+
+/// Without this, a server that somebody deleted or renamed would come back as an empty folder.
+fn must_exist(folder: &Path) -> io::Result<()> {
+    if folder.is_dir() {
+        Ok(())
+    } else {
+        Err(io::ErrorKind::NotFound.into())
+    }
 }
 
 fn choose(
@@ -266,6 +276,7 @@ pub fn accepted_eula(folder: &Path) -> bool {
 
 /// Only after the user has accepted it: <https://aka.ms/MinecraftEULA>
 pub fn accept_eula(folder: &Path) -> io::Result<()> {
+    must_exist(folder)?;
     files::replace(&folder.join("eula.txt"), "eula=true\n")
 }
 
@@ -613,6 +624,15 @@ mod tests {
         assert_eq!(automatic.java, Some(java(26)));
         assert_eq!(automatic.memory.source, MemorySource::App);
         assert_eq!(automatic.memory.mb, 4096);
+    }
+
+    #[test]
+    fn a_server_that_is_gone_does_not_come_back_as_an_empty_folder() {
+        let root = tempfile::tempdir().unwrap();
+        let gone = root.path().join("Survival");
+        assert!(accept_eula(&gone).is_err());
+        assert!(change_file(&gone, |_| Ok(())).is_err());
+        assert!(!gone.exists());
     }
 
     #[test]

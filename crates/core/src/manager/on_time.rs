@@ -768,6 +768,11 @@ impl Manager {
         };
         {
             let mut known = lock(&self.servers);
+            // The looks before this can take a minute. Docker does not open again a container that
+            // somebody stopped, and after this the app could not start it.
+            if known.is_shutting_down || known.exit != Exit::No {
+                return Next::Look(waiting);
+            }
             // Somebody has stopped it since the look began, so it has to stay off
             if known.stopping.contains_key(path) {
                 return Next::End(Outcome::Stopped);
@@ -2264,7 +2269,8 @@ mod tests {
             scene.crash();
             scene.look(0);
             assert_eq!(scene.manager.needs_app(), Some(NeedsApp::Servers));
-            scene.manager.check(&scene.world.servers[left]);
+            // What the app does when the user chooses another folder, also an empty one
+            scene.manager.set_servers(&scene.world.servers[left]);
             scene.look(5);
             assert_eq!(scene.manager.needs_app(), None);
             scene.look(PAUSE);
@@ -2393,6 +2399,42 @@ mod tests {
         scene.shift.set(-20 * 60 * MINUTE);
         scene.look(10 + PAUSE);
         assert_eq!(scene.starts.borrow().len(), 2);
+    }
+
+    #[test]
+    fn a_shutdown_in_the_last_look_of_a_restart_does_not_stop_the_container() {
+        let (_root, servers, docker, manager) = docker_world();
+        let task = Task {
+            id: String::new(),
+            is_on: true,
+            days: vec![4],
+            hour: 5,
+            minute: 0,
+            action: restart(0, false),
+        };
+        manager.save_task(&servers[0], &task).unwrap();
+        let texts = ChatTexts {
+            restart_in: String::new(),
+            restart_in_one: String::new(),
+            restart_waits: String::new(),
+        };
+        let asked = Cell::new(false);
+        for moment in [-MINUTE, 0, 5] {
+            manager.run_tasks_in(&Outside {
+                now: HOUR_OF_TASK + moment,
+                instant: Instant::now(),
+                clock: &|_| Some(0),
+                can_start: &|_| {
+                    asked.set(true);
+                    drop(manager.begin_shutdown());
+                    true
+                },
+                texts: &texts,
+                start: &|_, _, _| panic!("nothing starts now"),
+            });
+        }
+        assert!(asked.get() && !manager.has_work());
+        assert!(!docker.calls().contains("stop"), "{}", docker.calls());
     }
 
     #[test]
