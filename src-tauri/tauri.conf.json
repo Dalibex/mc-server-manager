@@ -38,6 +38,7 @@
   },
   "bundle": {
     "active": true,
+    "copyright": "Made by Dalibex",
     "targets": [
       "nsis",
       "deb"

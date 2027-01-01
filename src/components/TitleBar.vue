@@ -19,15 +19,13 @@ const stone = useGameStone(() => preferences.value.accent);
   >
     <AppLogo class="h-8" />
     <p class="min-w-0 flex-1 truncate text-lg font-bold tracking-tight">MC Server Manager</p>
-    <!-- The amethyst grows on the border of the page, and the others are whole in the middle. Each
-         pixel of the game takes two. -->
+    <!-- Each pixel of the game takes two -->
     <img
       v-if="stone"
       :src="stone"
       alt=""
       draggable="false"
       class="mr-3 size-8 shrink-0 [image-rendering:pixelated]"
-      :class="{ 'self-end': preferences.accent === 'amethyst' }"
     />
     <div class="flex self-stretch" data-tauri-drag-region="false" @mousedown.prevent>
       <button

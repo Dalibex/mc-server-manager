@@ -311,7 +311,7 @@ The app looks for a new version on GitHub when it opens and once a day, and down
 
 The user chooses the theme and the language, or leaves both to the system. The interface uses only the color names of `src/style.css`, and each theme gives them values. Text has a contrast of 4.5 or more in both themes and with each main color. The console and the preview of the message are always dark, as in the game.
 
-- **The main color is a stone of the game**: amethyst, or another one that the user chooses. The grays take a little of it. The main buttons are cut as a gem. Under the pointer, their border lights up and they grow a little.
+- **The main color is a stone of the game**: amethyst, or another one that the user chooses. The grays take a little of it. The buttons have a little relief, and the border of all of them lights up under the pointer.
 - **Green only says that something goes well**, such as a server that runs. It is not a color of the buttons, unless the user chooses emerald.
 - **The stone in the title bar belongs to Mojang**, so the app does not contain it. It comes from the Minecraft on the computer. Without the game, or with a version from before that stone, its place is empty.
 

@@ -176,7 +176,7 @@ async function goTo(name: (typeof TABS)[number]) {
             <div class="flex min-w-0 items-center gap-4">
               <button
                 type="button"
-                class="group/icon relative grid size-18 shrink-0 place-items-center rounded-xl bg-line transition-colors not-disabled:hover:bg-line/70"
+                class="group/icon relative grid size-18 shrink-0 place-items-center rounded-xl bg-line not-disabled:relief"
                 :disabled="server.data === null"
                 :aria-label="t('icon.change')"
                 :title="server.data === null ? undefined : t('icon.change')"

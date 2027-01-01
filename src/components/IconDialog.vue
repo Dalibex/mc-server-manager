@@ -202,7 +202,7 @@ onMounted(async () => {
           v-for="loader in LOADERS"
           :key="loader"
           type="button"
-          class="grid size-14 place-items-center rounded-xl border border-line bg-raised transition-colors hover:border-control aria-pressed:border-2 aria-pressed:border-brand"
+          class="grid size-14 place-items-center rounded-xl border border-line bg-raised transition-colors hover:border-brand/45 aria-pressed:border-2 aria-pressed:border-brand"
           :aria-pressed="pick === `loader:${loader}`"
           :aria-label="nameOf(loader)"
           :title="nameOf(loader)"

@@ -143,6 +143,10 @@ export function fieldsOf(options: GameOptions): Field[] {
   return [...explained, ...other];
 }
 
+/** Whether the server has never started. The game writes all its options then, and every version has
+ * this one. Until then, the file only has what the app wrote for a new server. */
+export const isNew = (options: GameOptions) => options["level-name"] === undefined;
+
 /** Whether a value fits its field, with the rules of the box of the browser. */
 export function isValid({ control }: Pick<Field, "control">, value: string): boolean {
   if (control.kind === "memory") return dockerMemory(value) !== null;

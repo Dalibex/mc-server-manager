@@ -27,7 +27,7 @@ function choose(value: Value) {
       <label
         v-for="{ value, text } in options"
         :key="value"
-        class="cursor-pointer rounded-lg border border-transparent px-3 py-1.5 text-sm text-muted transition-colors hover:text-text has-checked:border-brand has-checked:bg-line has-checked:text-text has-focus-visible:outline-2 has-focus-visible:outline-offset-2 has-focus-visible:outline-brand"
+        class="cursor-pointer rounded-lg border border-transparent px-3 py-1.5 text-sm text-muted transition-colors hover:border-brand/45 hover:text-text has-checked:border-brand has-checked:bg-line has-checked:text-text has-focus-visible:outline-2 has-focus-visible:outline-offset-2 has-focus-visible:outline-brand"
       >
         <input
           ref="inputs"

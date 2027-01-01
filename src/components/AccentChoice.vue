@@ -3,7 +3,7 @@ import { useId, useTemplateRef } from "vue";
 import { useI18n } from "vue-i18n";
 import { ACCENTS, type Accent } from "../api";
 
-/** The main color of the app. Each one is a small stone in its own colors. */
+/** The main color of the app. Each one is a small block with the colors of its buttons. */
 const { chosen } = defineProps<{ chosen: Accent }>();
 const emit = defineEmits<{ choose: [accent: Accent] }>();
 const { t } = useI18n();
@@ -25,7 +25,7 @@ function choose(accent: Accent) {
       <label
         v-for="accent in ACCENTS"
         :key="accent"
-        class="grid size-9 cursor-pointer place-items-center rounded-lg border border-transparent transition-colors hover:bg-line has-checked:border-brand has-checked:bg-line has-focus-visible:outline-2 has-focus-visible:outline-offset-2 has-focus-visible:outline-brand"
+        class="grid size-9 cursor-pointer place-items-center rounded-lg border border-transparent transition-colors hover:border-brand/45 has-checked:border-brand has-checked:bg-line has-focus-visible:outline-2 has-focus-visible:outline-offset-2 has-focus-visible:outline-brand"
         :title="t(`app.accents.${accent}`)"
       >
         <input
@@ -38,7 +38,7 @@ function choose(accent: Accent) {
           :aria-label="t(`app.accents.${accent}`)"
           @change="choose(accent)"
         />
-        <svg viewBox="0 0 20 20" class="stone size-5" :data-accent="accent" aria-hidden="true">
+        <svg viewBox="0 0 20 20" class="size-5" :data-accent="accent" aria-hidden="true">
           <path class="top" d="M10 1 18 6 10 11 2 6Z" />
           <path class="left" d="M2 6l8 5v8l-8-5Z" />
           <path class="right" d="M18 6l-8 5v8l8-5Z" />
@@ -50,14 +50,14 @@ function choose(accent: Accent) {
 
 <style scoped>
 .top {
-  fill: color-mix(in oklab, var(--accent), var(--facet) 45%);
+  fill: color-mix(in oklab, var(--fill-top), var(--facet) 45%);
 }
 
 .left {
-  fill: var(--accent);
+  fill: var(--fill-top);
 }
 
 .right {
-  fill: color-mix(in oklab, var(--accent), black 30%);
+  fill: var(--fill-bottom);
 }
 </style>

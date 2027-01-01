@@ -93,7 +93,7 @@ async function tryAgain() {
           <label
             v-for="version in found"
             :key="version"
-            class="relative cursor-pointer rounded-lg border border-line px-2 py-1.5 text-center text-sm text-muted tabular-nums transition-colors hover:border-control hover:text-text has-checked:border-brand has-checked:bg-line has-checked:text-text has-focus-visible:outline-2 has-focus-visible:outline-brand"
+            class="relative cursor-pointer rounded-lg border border-line px-2 py-1.5 text-center text-sm text-muted tabular-nums transition-colors hover:border-brand/45 hover:text-text has-checked:border-brand has-checked:bg-line has-checked:text-text has-focus-visible:outline-2 has-focus-visible:outline-brand"
             :class="{ 'col-span-2': version === newest }"
           >
             <input

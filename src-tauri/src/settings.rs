@@ -83,8 +83,13 @@ pub enum Accent {
     Amethyst,
     Emerald,
     Diamond,
-    Cherry,
+    Lapis,
+    Redstone,
+    Gold,
     Copper,
+    Iron,
+    Netherite,
+    Cherry,
 }
 
 /// The code of a language, or `system`. Only the interface knows which ones there are, so a new one

@@ -1,5 +1,5 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 164 314">
-  <!-- The side of the installer: the icon of the app -->
+  <!-- The side of the installer: the icon of the app, and who makes it -->
   <defs>
     <linearGradient id="night" x1="0" y1="0" x2="1" y2="1">
       <stop offset="0" stop-color="#2e2a3d" />
@@ -23,4 +23,5 @@
       <path d="M512 196V512.1" stroke="#ffffff" />
     </g>
   </g>
+  <text x="82" y="296" fill="#9d97ad" font-family="Segoe UI, sans-serif" font-size="9.5" text-anchor="middle">Made by Dalibex</text>
 </svg>

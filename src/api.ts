@@ -184,7 +184,18 @@ export type StartProblem =
   | { kind: "unprotected"; reason: string };
 
 /** The main color of the app. `src/style.css` has the values of each one. */
-export const ACCENTS = ["amethyst", "emerald", "diamond", "cherry", "copper"] as const;
+export const ACCENTS = [
+  "amethyst",
+  "emerald",
+  "diamond",
+  "lapis",
+  "redstone",
+  "gold",
+  "copper",
+  "iron",
+  "netherite",
+  "cherry",
+] as const;
 export type Accent = (typeof ACCENTS)[number];
 
 /** What the user chooses for the whole app. */
@@ -668,7 +679,7 @@ export const openFolder = (server: Server) =>
   invoke<void>("open_folder", { server: server.path });
 
 /** Opens a page in the browser of the user. The core knows its address. */
-export const openLink = (link: "hamachi") => invoke<void>("open_link", { link });
+export const openLink = (link: "hamachi" | "author") => invoke<void>("open_link", { link });
 
 /** Opens the page of the router, the one of the first network in the invitation. */
 export const openRouter = (server: Server) =>
