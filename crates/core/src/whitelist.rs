@@ -102,9 +102,13 @@ pub fn remove(data: &Path, name: &str) -> io::Result<()> {
     write(data, &entries)
 }
 
-/// Before 1.7.6, the list has only names, and nobody has to look for an identifier.
-pub fn is_of_names(version: Option<&str>) -> bool {
-    version.is_some_and(|version| numbers(version)[..] < [1, 7, 6][..])
+/// Before 1.7.6, the list has only names, and nobody has to look for an identifier. Without a version,
+/// the file that is there says it.
+pub fn is_of_names(data: &Path, version: Option<&str>) -> bool {
+    match version {
+        Some(version) => numbers(version)[..] < [1, 7, 6][..],
+        None => data.join(OLD_FILE).exists() && !data.join(FILE).exists(),
+    }
 }
 
 /// Adds a player to a list of names. The game writes them in small letters, and only finds those.
@@ -255,9 +259,12 @@ mod tests {
             (Some("26.4.1"), false),
             (None, false),
         ] {
-            assert_eq!(is_of_names(version), is_old, "{version:?}");
+            let data = Data::new("");
+            assert_eq!(is_of_names(data.0.path(), version), is_old, "{version:?}");
         }
         let data = Data::new("");
+        data.write(OLD_FILE, "");
+        assert!(is_of_names(data.0.path(), None));
         let list = || fs::read_to_string(data.0.path().join(OLD_FILE)).unwrap();
         add_name(data.0.path(), "Notch").unwrap();
         add_name(data.0.path(), "jeb_").unwrap();

@@ -15,8 +15,9 @@ export interface ConsoleLine {
 const LIMIT = 2000;
 
 /** The game gives these names to RCON and to its own console: `[Rcon] hi`, `[Rcon: Set the time to
- * 1000]`, `* Server waves`. A program that is not the app gets the same name through RCON. */
-const MINE = /^(?:\[[^\]]*\] ?)+: (?:\[Not Secure\] )?(?:\[(?:Rcon|Server)(?:\]|: )|\* (?:Rcon|Server) )/;
+ * 1000]`, `* Server waves`. From Minecraft 26.3, the second one begins with `System chat: `. A program
+ * that is not the app gets the same name through RCON. */
+const MINE = /^(?:\[[^\]]*\] ?)+: (?:\[Not Secure\] |System chat: )?(?:\[(?:Rcon|Server)(?:\]|: )|\* (?:Rcon|Server) )/;
 
 export function kindOf(text: string): ConsoleLine["kind"] {
   if (text.startsWith("> ")) return "command";

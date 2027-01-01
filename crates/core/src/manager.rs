@@ -1159,7 +1159,7 @@ impl Manager {
     ) -> io::Result<()> {
         let found = {
             let _closed = self.keep_closed(server)?;
-            if whitelist::is_of_names(server.minecraft_version.as_deref()) {
+            if whitelist::is_of_names(&server.path, server.minecraft_version.as_deref()) {
                 return whitelist::add_name(&server.path, name);
             }
             whitelist::find(&server.path, name, &date_in_name(seconds_since_1970())[..8])?
@@ -1177,7 +1177,7 @@ impl Manager {
     /// Only for a closed server without Docker.
     pub fn remove_from_whitelist(&self, server: &Server, name: &str) -> io::Result<()> {
         let _closed = self.keep_closed(server)?;
-        if whitelist::is_of_names(server.minecraft_version.as_deref()) {
+        if whitelist::is_of_names(&server.path, server.minecraft_version.as_deref()) {
             return whitelist::remove_name(&server.path, name);
         }
         whitelist::remove(&server.path, name)

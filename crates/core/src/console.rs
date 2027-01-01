@@ -231,9 +231,13 @@ impl Log {
     }
 }
 
-/// What the server says in a line, without the brackets before it.
+/// What the server says in a line, without the brackets before it. From Minecraft 26.3, it also says
+/// that the message is not of a player.
 pub fn message(line: &str) -> Option<&str> {
-    old_message(line).or_else(|| line.split_once("]: ").map(|(_, message)| message))
+    old_message(line).or_else(|| {
+        let (_, message) = line.split_once("]: ")?;
+        Some(message.strip_prefix("System chat: ").unwrap_or(message))
+    })
 }
 
 /// Before 1.7, a line is `2013-06-28 12:00:00 [INFO] message`. Until 1.2, the answer to a command
@@ -250,9 +254,14 @@ fn old_message(line: &str) -> Option<&str> {
     (is_date && is_level).then(|| message.strip_prefix("CONSOLE: ").unwrap_or(message))
 }
 
+/// Whether a server from before 1.7 wrote the line.
+pub fn is_old(line: &str) -> bool {
+    old_message(line).is_some()
+}
+
 /// A command that the user writes begins with something else.
-fn is_of_server(line: &str) -> bool {
-    line.starts_with('[') || old_message(line).is_some()
+pub fn is_of_server(line: &str) -> bool {
+    line.starts_with('[') || is_old(line)
 }
 
 /// What a server from before 1.7 says each time that the app asks for its status. For a player, it
@@ -539,6 +548,27 @@ mod tests {
         log.push("2027-01-01 00:36:42 [SEVERE] Reached end of stream for /192.168.1.5");
         log.push("2027-01-01 00:36:42 [INFO] Ana lost connection: disconnect.quitting");
         assert_eq!(log.iter().count(), 2);
+    }
+
+    #[test]
+    fn understands_the_answers_of_every_version() {
+        const SAVED: [&str; 1] = ["Saved the game"];
+        let says = |line: &str| {
+            let mut log = Log::default();
+            log.push(line);
+            log.has_message_since(0, &SAVED)
+        };
+        // The second one is from Minecraft 26.3
+        assert!(says("[12:00:00] [Server thread/INFO]: Saved the game"));
+        assert!(says(
+            "[12:00:00] [Server thread/INFO]: System chat: Saved the game"
+        ));
+        for line in [
+            "[12:00:00] [Server thread/INFO]: <Ana> System chat: Saved the game",
+            "[12:00:00] [Server thread/INFO]: [Not Secure] [Server] System chat: Saved the game",
+        ] {
+            assert!(!says(line), "{line}");
+        }
     }
 
     #[test]

@@ -175,6 +175,12 @@ fn native_loader(path: &Path) -> (Loader, Option<String>) {
     let named = jar.and_then(version::in_file_name);
     let starts =
         |names: &[&str]| jar.is_some_and(|jar| names.iter().any(|name| jar.starts_with(name)));
+    if starts(&["paper", "purpur", "folia"]) {
+        return (Loader::Paper, named.or(own));
+    }
+    if starts(&["spigot", "craftbukkit"]) {
+        return (Loader::Unknown, named.or(own));
+    }
     let is_forge = starts(&["forge-", "minecraftforge-"]);
     // Forge names its folder "<minecraft>-<forge>"
     let folder = loader_version(path, FORGE);
@@ -186,16 +192,15 @@ fn native_loader(path: &Path) -> (Loader, Option<String>) {
         let version = named.or(minecraft);
         return (Loader::Forge, version.or_else(|| old_file_of_mojang(path)));
     }
-    if agrees(&own) && loader_version(path, NEOFORGE).is_some() {
-        return (Loader::NeoForge, own);
-    }
-    if starts(&["paper", "purpur", "folia"]) {
-        return (Loader::Paper, named.or(own));
+    // Before its first start, nothing else says the version
+    let is_possible = own.is_none() || agrees(&own);
+    if is_possible && loader_version(path, NEOFORGE).is_some() {
+        return (Loader::NeoForge, named.or(own));
     }
     let has_fabric = || {
         path.join(".fabric").is_dir() || path.join("libraries/net/fabricmc/fabric-loader").is_dir()
     };
-    if starts(&["fabric-server", "quilt-server"]) || (agrees(&own) && has_fabric()) {
+    if starts(&["fabric-server", "quilt-server"]) || (is_possible && has_fabric()) {
         let version = named.or(own).or_else(|| old_file_of_mojang(path));
         return (Loader::Fabric, version);
     }
@@ -450,6 +455,10 @@ mod tests {
             ("versions/1.21.1/a", 0),
         ];
         assert_eq!(of(&hybrid), is(Loader::NeoForge, "1.21.1", Log4Shell::None));
+        let hybrid = [hybrid[0], hybrid[1]];
+        assert_eq!(of(&hybrid), is(Loader::NeoForge, "1.21.1", Log4Shell::None));
+        let renamed = [("fabric-1.16.5.jar", 5), (".fabric/a", 0)];
+        assert_eq!(of(&renamed), is(Loader::Fabric, "1.16.5", Log4Shell::Open));
         let left = [("spigot-1.16.5.jar", 5), (".fabric/a", 0)];
         assert_eq!(of(&left), is(Loader::Unknown, "1.16.5", Log4Shell::Open));
         // The name of the file says more than what another loader or version left here

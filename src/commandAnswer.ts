@@ -6,6 +6,8 @@ export const ANSWER_MS = 1500;
 /** What a player writes also comes from the main thread: `<Ana> hi`, `[Not Secure] <Ana> hi`. */
 const CHAT = /^(?:\[Not Secure\] )?<[^>]+> /;
 const NEWS = /^\S+ (?:joined|left) the game$/;
+/** From Minecraft 26.3, what the game says begins with this. */
+const OF_THE_GAME = "System chat: ";
 
 /**
  * Finds the answer of a command in the text of the server. It is a guess: a message that the game
@@ -26,7 +28,8 @@ export function answerIn(
     .slice(0, end === -1 ? undefined : end)
     .flatMap(({ text, kind }) => {
       if (kind === "mine") return [];
-      const message = /^(?:\[[^\]]*\] ?)*\[Server thread\/\w+\](?: ?\[[^\]]*\])*: (.*)$/.exec(text)?.[1];
+      const line = /^(?:\[[^\]]*\] ?)*\[Server thread\/\w+\](?: ?\[[^\]]*\])*: (.*)$/.exec(text)?.[1];
+      const message = line?.startsWith(OF_THE_GAME) ? line.slice(OF_THE_GAME.length) : line;
       return !message || CHAT.test(message) || NEWS.test(message) ? [] : [message];
     })
     .join("\n");

@@ -20,6 +20,7 @@ test("knows the lines that come from the commands of the user", () => {
     "[12:00:00] [Server thread/INFO]: [Server] hello",
     "[12:00:00 INFO]: [Not Secure] [Server] hello",
     "[12:00:00] [Server thread/INFO]: [Rcon: Set the time to 1000]",
+    "[11:07:45] [Server thread/INFO]: System chat: [Rcon: Set minecraft:overworld to 1000 tick(s)]",
     "[12:00:00] [Server thread/INFO]: [Not Secure] * Rcon waves",
   ];
   expect(mine.map(kindOf)).toEqual(mine.map(() => "mine"));

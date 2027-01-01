@@ -536,7 +536,13 @@ impl Manager {
                 self.begin_restart(server, task, outside);
             }
             (Action::Message { text }, Turn::Now(time)) => {
-                self.send_alone(server, state, &chat(text.trim()), &task.id, time);
+                self.send_alone(
+                    server,
+                    state,
+                    &chat(text.trim(), server.minecraft_version.as_deref()),
+                    &task.id,
+                    time,
+                );
             }
             (Action::Command { command }, Turn::Now(time)) => {
                 self.send_alone(server, state, &command, &task.id, time);
@@ -588,7 +594,9 @@ impl Manager {
         if waits_for_players {
             text = format!("{text} {}", outside.texts.restart_waits);
         }
-        if let Ok(Some(line)) = self.prepare(server, &chat(&text)) {
+        if let Ok(Some(line)) =
+            self.prepare(server, &chat(&text, server.minecraft_version.as_deref()))
+        {
             thread::spawn(move || line.send());
         }
         let warned = &mut lock(&self.servers).on_time.warned;

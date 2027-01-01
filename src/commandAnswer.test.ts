@@ -20,6 +20,16 @@ test("finds the answer of a command between the other lines", () => {
   expect(answerIn(log, "tps")).toBe("");
 });
 
+test("reads the lines of Minecraft 26.3, which say that they are not of a player", () => {
+  const log = lines(
+    "> list",
+    "[12:00:01] [Server thread/INFO]: System chat: Leo joined the game",
+    "[12:00:01] [Server thread/INFO]: System chat: There are 1 of a max of 20 players online: Leo",
+    "[12:00:01] [Server thread/INFO]: [Not Secure] <Leo> hi",
+  );
+  expect(answerIn(log, "list")).toBe("There are 1 of a max of 20 players online: Leo");
+});
+
 test("reads the lines of Forge, which have more brackets", () => {
   const log = lines(
     "> seed",
