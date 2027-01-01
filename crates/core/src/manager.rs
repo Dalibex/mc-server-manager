@@ -31,8 +31,10 @@ use crate::{
     process::hide_window,
     properties,
     rcon::Rcon,
+    skins::{Account, Skins},
     status::{Checked, Monitor, Reason, Status, Usage, same_folder, started},
     talk::{SLOW_COMMAND, Talk, WorkError},
+    whitelist::{self, Found},
 };
 
 /// The pause between two measures while nobody looks at the server.
@@ -807,17 +809,60 @@ impl Manager {
         server: &Server,
         changes: &BTreeMap<String, String>,
     ) -> io::Result<()> {
-        let mut monitor = lock(&self.monitor);
-        let (_, states) = self.look(&mut monitor, server);
-        let status = states.first().map(|state| &state.status);
-        let is_busy = lock(&self.servers).work.contains_key(&server.path);
-        if server.runtime != Runtime::Native
-            || !matches!(status, Some(Status::Stopped(_)))
-            || is_busy
-        {
+        let _closed = self.keep_closed(server)?;
+        options::write(&server.path, changes)
+    }
+
+    /// Checks that a server without Docker is closed, and that nobody else uses its folder. Nobody
+    /// can start it from the app until the caller drops the guard.
+    fn keep_closed(&self, server: &Server) -> io::Result<MutexGuard<'_, Monitor>> {
+        if server.runtime != Runtime::Native {
             return Err(io::ErrorKind::ResourceBusy.into());
         }
-        options::write(&server.path, changes)
+        let mut monitor = lock(&self.monitor);
+        let (servers, states) = self.look(&mut monitor, server);
+        let is_off = |status: &Status| matches!(status, Status::Stopped(_));
+        let is_closed = states.first().is_some_and(|state| is_off(&state.status));
+        let is_busy = lock(&self.servers).work.contains_key(&server.path);
+        if !is_closed || is_busy {
+            return Err(io::ErrorKind::ResourceBusy.into());
+        }
+        if same_world(server, &servers, &states, is_off).is_some() {
+            return Err(io::Error::other("code:folderInUse"));
+        }
+        Ok(monitor)
+    }
+
+    /// Adds a player to the whitelist of a closed server without Docker. It can ask Mojang for the
+    /// identifier, which takes seconds.
+    pub fn add_to_whitelist(&self, server: &Server, name: &str, skins: &Skins) -> io::Result<()> {
+        self.add_to_whitelist_with(server, name, |name| skins.account(name))
+    }
+
+    fn add_to_whitelist_with(
+        &self,
+        server: &Server,
+        name: &str,
+        ask: impl FnOnce(&str) -> io::Result<Account>,
+    ) -> io::Result<()> {
+        let found = {
+            let _closed = self.keep_closed(server)?;
+            whitelist::find(&server.path, name, &date_in_name(seconds_since_1970())[..8])?
+        };
+        let account = match found {
+            Found::Listed => return Ok(()),
+            Found::Known(account) => account,
+            Found::Unknown => ask(name)?,
+        };
+        // Somebody can have opened the server in the meantime
+        let _closed = self.keep_closed(server)?;
+        whitelist::add(&server.path, &account)
+    }
+
+    /// Only for a closed server without Docker.
+    pub fn remove_from_whitelist(&self, server: &Server, name: &str) -> io::Result<()> {
+        let _closed = self.keep_closed(server)?;
+        whitelist::remove(&server.path, name)
     }
 
     pub fn player_lists(&self, server: &Server) -> io::Result<PlayerLists> {
@@ -3631,6 +3676,128 @@ mod tests {
         assert_eq!(manager.game_options(server).unwrap(), port("25570"));
         manager.close_children();
         until(|| manager.closing() == Closing::Done);
+    }
+
+    fn notch() -> Account {
+        Account {
+            uuid: "069a79f444e94726a5befca90e38aaf5".into(),
+            name: "Notch".into(),
+        }
+    }
+
+    #[test]
+    fn changes_the_whitelist_of_a_closed_server_only() {
+        let world = World::new();
+        let server = &world.servers[0];
+        let manager = Manager::default();
+        let names = || manager.player_lists(server).unwrap().whitelist;
+        let add = |name: &str| {
+            manager.add_to_whitelist_with(server, name, |asked| {
+                assert_eq!(asked, "notch");
+                Ok(notch())
+            })
+        };
+        add("notch").unwrap();
+        // It is there, so nobody asks Mojang again
+        add("NOTCH").unwrap();
+        assert_eq!(names(), ["Notch"]);
+        manager.remove_from_whitelist(server, "notch").unwrap();
+        assert!(names().is_empty());
+        add("notch").unwrap();
+
+        let mut docker = server.clone();
+        docker.runtime = Runtime::Docker;
+        let busy = io::ErrorKind::ResourceBusy;
+        let result = manager.remove_from_whitelist(&docker, "Notch");
+        assert_eq!(result.unwrap_err().kind(), busy);
+
+        world.spawn(&manager, world.port);
+        let nobody_asks = |_: &str| panic!("the server is open");
+        let result = manager.add_to_whitelist_with(server, "Alex", nobody_asks);
+        assert_eq!(result.unwrap_err().kind(), busy);
+        let result = manager.remove_from_whitelist(server, "Notch");
+        assert_eq!(result.unwrap_err().kind(), busy);
+        assert_eq!(names(), ["Notch"]);
+        manager.close_children();
+        until(|| manager.closing() == Closing::Done);
+    }
+
+    #[test]
+    fn a_server_that_opens_during_the_request_keeps_its_whitelist() {
+        let world = World::new();
+        let server = &world.servers[0];
+        let manager = Manager::default();
+        let result = manager.add_to_whitelist_with(server, "Notch", |_| {
+            // The app goes on while Mojang does not answer
+            assert!(manager.monitor.try_lock().is_ok());
+            world.spawn(&manager, world.port);
+            Ok(notch())
+        });
+        assert_eq!(result.unwrap_err().kind(), io::ErrorKind::ResourceBusy);
+        assert!(!server.path.join("whitelist.json").exists());
+        manager.close_children();
+        until(|| manager.closing() == Closing::Done);
+    }
+
+    #[test]
+    fn nobody_changes_the_files_of_a_server_during_a_backup() {
+        let world = World::new();
+        let server = &world.servers[0];
+        let manager = Manager::default();
+        let add = |ask: fn(&str) -> io::Result<Account>| {
+            manager.add_to_whitelist_with(server, "Notch", ask)
+        };
+        add(|_| Ok(notch())).unwrap();
+        let before = fs::read(server.path.join("whitelist.json")).unwrap();
+        let options = manager.game_options(server).unwrap();
+
+        let hold = keep_busy(&manager, server, WorkKind::Backup);
+        let port = BTreeMap::from([("server-port".to_owned(), "25570".to_owned())]);
+        for result in [
+            manager.change_game_options(server, &port),
+            manager.remove_from_whitelist(server, "Notch"),
+            add(|_| panic!("the server is busy")),
+        ] {
+            assert_eq!(result.unwrap_err().kind(), io::ErrorKind::ResourceBusy);
+        }
+        drop(hold);
+        assert_eq!(manager.game_options(server).unwrap(), options);
+        let after = fs::read(server.path.join("whitelist.json")).unwrap();
+        assert_eq!(after, before);
+    }
+
+    #[test]
+    fn nobody_changes_the_files_that_another_server_has_open() {
+        let world = World::new();
+        let open = &world.servers[0];
+        let mut copy = world.servers[1].clone();
+        copy.data = open.data.clone();
+        let manager = Manager::default();
+        manager.check(&[open.clone(), copy.clone()]);
+        let port = BTreeMap::from([("server-port".to_owned(), "25570".to_owned())]);
+        manager.change_game_options(&copy, &port).unwrap();
+
+        world.spawn(&manager, world.port);
+        for result in [
+            manager.change_game_options(&copy, &port),
+            manager.remove_from_whitelist(&copy, "Notch"),
+            manager.add_to_whitelist_with(&copy, "Notch", |_| panic!("the folder is in use")),
+        ] {
+            assert_eq!(result.unwrap_err().to_string(), "code:folderInUse");
+        }
+        manager.close_children();
+        until(|| manager.closing() == Closing::Done);
+    }
+
+    #[test]
+    fn an_error_of_mojang_changes_nothing() {
+        let world = World::new();
+        let server = &world.servers[0];
+        let manager = Manager::default();
+        let result = manager
+            .add_to_whitelist_with(server, "Notch", |_| Err(io::Error::other("code:noAccount")));
+        assert_eq!(result.unwrap_err().to_string(), "code:noAccount");
+        assert!(!server.path.join("whitelist.json").exists());
     }
 
     #[test]

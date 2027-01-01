@@ -545,11 +545,17 @@
   },
   "access": {
     "startFirst": "Enciende el server desde la app, o con RCON, para cambiar estas listas.",
+    "startFirstList": "Enciende el server desde la app, o con RCON, para cambiar esta lista.",
     "whitelist": "Whitelist",
     "whitelistText": "Los jugadores que pueden entrar cuando está activada.",
     "whitelistOn": "Activar whitelist",
     "whitelistOff": "Desactivar whitelist",
     "whitelistIsOff": "Está desactivada: puede entrar cualquiera.",
+    "whitelistNotYet": "Está desactivada. Enciende el server una vez para poder activarla.",
+    "asksMojang": "Para encontrar la cuenta, Mojang recibe el nombre de cada jugador que añades.",
+    "sameCapitals": "Escribe el nombre con las mismas mayúsculas que usa el jugador. Con un proxy (Velocity, BungeeCord), añade al jugador con el server encendido, porque su identificador es otro.",
+    "reload": "Recargar whitelist",
+    "reloaded": "Enviado. El server vuelve a leer su whitelist.",
     "operators": "Operadores",
     "operatorsText": "Pueden usar todos los comandos del juego.",
     "banned": "Bloqueados",
@@ -590,7 +596,12 @@
     "noPermission": "El sistema no ha dado permiso. También puedes descargar la versión nueva de GitHub e instalarla tú.",
     "mustBeStopped": "El server tiene que estar apagado.",
     "unknownState": "No se sabe si el server está encendido.",
-    "otherWorld": "El server está usando otro mundo que el de sus archivos. Reinícialo para hacer la copia."
+    "otherWorld": "El server está usando otro mundo que el de sus archivos. Reinícialo para hacer la copia.",
+    "noAccount": "Ninguna cuenta de Minecraft tiene ese nombre.",
+    "noInternet": "La app no ha podido conectar con Mojang. Comprueba tu conexión a internet.",
+    "mojangBusy": "Mojang no puede responder ahora. Vuelve a intentarlo en unos minutos.",
+    "damagedWhitelist": "El archivo whitelist.json está dañado, y la app no lo cambia. Repáralo, o bórralo para empezar con una lista vacía.",
+    "folderInUse": "Otro server está usando esta misma carpeta. Apágalo antes, o espera a que termine su copia."
   },
   "stopToChangeFolder": "Apaga los servers de la app para cambiar de carpeta.",
   "javaOptions": {

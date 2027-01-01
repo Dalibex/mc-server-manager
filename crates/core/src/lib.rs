@@ -30,6 +30,7 @@ mod skins;
 mod status;
 mod talk;
 mod version;
+mod whitelist;
 mod world;
 
 pub use backup::{Backup, Stage};

@@ -6,8 +6,9 @@ use serde::Serialize;
 use serde_json::Value;
 
 use crate::{
-    files,
+    files, json_file,
     properties::{self, unescape},
+    whitelist,
 };
 
 /// What the app checks before it writes an option. With a wrong value, the game goes back to its
@@ -147,22 +148,18 @@ fn is_valid(key: &str, old: &str, value: &str) -> bool {
 
 /// The names in the lists of players. A missing file is an empty list.
 pub fn player_lists(data: &Path) -> io::Result<PlayerLists> {
-    let names = |file: &str| -> io::Result<Vec<String>> {
-        let list: Value = match files::read(&data.join(file), files::LARGEST) {
-            Err(error) if error.kind() == io::ErrorKind::NotFound => return Ok(Vec::new()),
-            bytes => serde_json::from_slice(&bytes?)?,
-        };
-        let players = list.as_array().into_iter().flatten();
+    let names = |players: Vec<Value>| {
         let mut names: Vec<_> = players
+            .iter()
             .filter_map(|player| player["name"].as_str().map(str::to_owned))
             .collect();
         names.sort_by_key(|name| name.to_lowercase());
-        Ok(names)
+        names
     };
     Ok(PlayerLists {
-        whitelist: names("whitelist.json")?,
-        operators: names("ops.json")?,
-        banned: names("banned-players.json")?,
+        whitelist: names(whitelist::read(data)?),
+        operators: names(json_file::load_list(&data.join("ops.json"))?),
+        banned: names(json_file::load_list(&data.join("banned-players.json"))?),
     })
 }
 
@@ -367,7 +364,10 @@ mod tests {
         let lists = player_lists(data.path()).unwrap();
         assert_eq!(lists.operators, ["Ana", "zoe"]);
         assert!(lists.whitelist.is_empty());
-        fs::write(data.path().join("whitelist.json"), "[{").unwrap();
-        assert!(player_lists(data.path()).is_err());
+        for damaged in ["", "[{", "{}"] {
+            fs::write(data.path().join("whitelist.json"), damaged).unwrap();
+            let error = player_lists(data.path()).unwrap_err();
+            assert_eq!(error.to_string(), "code:damagedWhitelist", "{damaged:?}");
+        }
     }
 }

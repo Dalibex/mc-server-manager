@@ -114,7 +114,12 @@ The log hides the two lines that the game writes for each RCON connection from t
 - **The text editor of the system opens the file** for the rest. It shows the passwords, so the app warns first.
 - **Only for a closed server without Docker.** A running server writes its file again, and the Docker image creates it from the Compose file.
 - **The app changes only those lines** and keeps the rest of the file as it is.
-- **The lists of players change through commands** of the running server, because the server finds the identifier of each player.
+- **The lists of players change through commands** of the running server, because the server finds the identifier of each player. A button makes it read the whitelist again, for a file that somebody edited by hand.
+- **The whitelist also changes while a server without Docker is closed.** The app then writes `whitelist.json` and `white-list` in `server.properties` itself. The operators and the banned players still need the server.
+- **The game knows each player by an identifier**, so a name is not enough. The app looks for it in `usercache.json`, without the entries that are too old, and then asks Mojang.
+- **A server without account check makes the identifier from the exact name**, and the app does the same. There, `ana` and `Ana` are two players.
+- **Behind a proxy, such as Velocity or BungeeCord, a player must be added while the server runs.** That server has its account check off, but the proxy can give each player another identifier. The app cannot know it from the files, so the tab says it.
+- **The app checks twice that the server is closed**, because the answer of Mojang can take seconds: before the request, and right before it writes the file. It also refuses the change during a backup, or if another server that uses the same folder is open. A damaged `whitelist.json` stays as it is.
 
 ## Icon of a server
 
