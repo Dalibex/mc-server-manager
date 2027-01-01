@@ -13,7 +13,9 @@ import { useI18n } from "vue-i18n";
 import * as api from "./api";
 import { useErrorText } from "./errors";
 import { downloadedBytes } from "./javaDownload";
+import { serversInOrder } from "./panelOrder";
 import { setPreferences, useLook } from "./preferences";
+import { orderFailure, savedOrder, setOrder } from "./savedOrder";
 import HomePage from "./components/HomePage.vue";
 import ServerDetails from "./components/ServerDetails.vue";
 import LeaveDialog from "./components/LeaveDialog.vue";
@@ -37,6 +39,7 @@ const errorText = useErrorText();
 useLook();
 const folder = ref<string | null>(null);
 const servers = ref<api.Server[]>([]);
+const orderedServers = computed(() => serversInOrder(savedOrder.value, servers.value));
 /** The second half of a restart happens also while the window is minimized. */
 const isWaiting = ref(false);
 watch(servers, loadIcons);
@@ -123,10 +126,22 @@ async function refreshAndTell() {
   return error.value === null;
 }
 
+/** Another program can have the file open for a moment. */
+let hasSettings = false;
+async function readSettings() {
+  const settings = await api.loadSettings();
+  setPreferences(settings);
+  setOrder(settings.panel);
+  hasSettings = true;
+  return settings;
+}
+
 const chooseFolder = () =>
   run(async () => {
     const chosen = await api.chooseFolder();
     if (!chosen) return;
+    // The servers go in their groups. Without them, the app says it when the user moves something.
+    if (!hasSettings) await readSettings().catch(() => undefined);
     servers.value = chosen.servers;
     folder.value = chosen.folder;
   });
@@ -148,9 +163,7 @@ onUnmounted(async () => (await Promise.all(listening)).forEach((stop) => stop())
 
 onMounted(async () => {
   await run(async () => {
-    const settings = await api.loadSettings();
-    folder.value = settings.serversFolder;
-    setPreferences(settings);
+    folder.value = (await readSettings()).serversFolder;
   }, "settingsError");
   if (!folder.value) return;
   await refresh();
@@ -211,6 +224,9 @@ onMounted(async () => {
       <p v-if="error" role="alert" class="mb-4 rounded-xl border border-warn p-4 text-warn">
         {{ error }}
       </p>
+      <p v-if="orderFailure" role="alert" class="mb-4 rounded-xl border border-warn p-4 text-warn">
+        {{ t("groups.notSaved") }}: {{ errorText(orderFailure) }}
+      </p>
       <p v-if="loading && !servers.length" class="text-muted">{{ t("loading") }}</p>
       <ServerDetails
         v-else-if="selected"
@@ -231,7 +247,7 @@ onMounted(async () => {
       />
       <HomePage
         v-else-if="servers.length"
-        :servers="servers"
+        :servers="orderedServers"
         :states="states"
         :failures="failures"
         :waiting="waiting"

@@ -32,6 +32,26 @@
     "width": "Width of the panel",
     "widthHelp": "Drag to change the width. Double-click to go back to the usual one."
   },
+  "groups": {
+    "new": "New group",
+    "none": "No group",
+    "optionsOf": "Options of {name}",
+    "moveTo": "Move to",
+    "moveToNew": "Move to a new group",
+    "help": "You can also drag it, or move it with Alt + ↑ ↓.",
+    "name": "Name of the group",
+    "create": "Create",
+    "rename": "Rename",
+    "save": "Save",
+    "remove": "Delete the group",
+    "removeTitle": "Delete the group {name}?",
+    "removeText": "Only the group is deleted. Its servers stay in the app and in their folder.",
+    "empty": "Drag a server here",
+    "hasRunning": "It has a running server",
+    "placed": "{name}: place {position} of {total}",
+    "placedIn": "{name}: place {position} of {total} in {group}",
+    "notSaved": "The order of the servers could not be saved"
+  },
   "chooseFolder": "Choose folder",
   "changeFolder": "Change folder",
   "refresh": "Refresh",
@@ -554,6 +574,7 @@
     "error": "The download failed"
   },
   "errors": {
+    "settingsNotRead": "The settings of the app could not be read. Close it and open it again.",
     "busy": "The server is busy. Wait a moment.",
     "unsupported": "The app cannot do this with this server.",
     "denied": "The server does not accept the RCON password, or a permission is missing.",
