@@ -69,6 +69,13 @@ export function moveServer(
   };
 }
 
+/** The server does not exist any more. One that is only missing keeps its place. */
+export function forgetServer(order: PanelOrder, path: string): PanelOrder {
+  const others = (paths: readonly string[]) => paths.filter((other) => other !== path);
+  const groups = order.groups.map((group) => ({ ...group, servers: others(group.servers) }));
+  return { groups, loose: others(order.loose) };
+}
+
 /** Puts a group before another one, or at the end. */
 export function moveGroup(order: PanelOrder, id: number, before: number | null): PanelOrder {
   const group = order.groups.find((item) => item.id === id);

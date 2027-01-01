@@ -52,6 +52,14 @@ The app creates a vanilla server without Docker, with a name, a version, the mem
 
 Without a folder for the servers, the app offers to create `Minecraft Servers` in the folder of the user. It does not propose the documents, because OneDrive copies them to the internet and can hold the files of a world while the server writes them. If Minecraft is installed, `.minecraft/servers` is the other option.
 
+## Delete a server
+
+- **The folder goes to the trash of the system**, whole, so the user can take it back. The app never deletes a server for good. On Windows, the trash deletes what does not fit in it, so the app looks at its size first and refuses. On Linux, `gio` does it, and says before whether that disk has a trash.
+- **The user writes the exact name**, as in GitHub. Until then, the button is off.
+- **Only a server that is off.** Nobody can start it or begin a backup meanwhile. With Docker closed, the app does not know whether it is off, so it refuses.
+- **The containers go first, and the volumes stay.** Before that, the app makes sure that the trash can take the folder. It reads the Compose file again, and refuses if it has more than one server or another of its containers is open, because all of them would go. It also refuses if the world is in a volume, or if a container has a volume without a name, because only that container can lead to it.
+- **Nothing else goes with it.** If another server of the list is inside that folder, or has its world there, the app refuses.
+
 ## Status
 
 The app checks the status of all servers every 2 seconds, and stops while its window is minimized. Several servers can share one port, so an open port does not tell which server is running.

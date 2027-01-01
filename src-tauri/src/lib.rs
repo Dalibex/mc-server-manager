@@ -18,8 +18,8 @@ use mcsm_core::{
     Arrived, Backup, ComposeOptions, ConsoleLines, CrashReport, CreateError, DockerUsage,
     GameStone, GameVersions, IconPlace, Invitation, KnownPlayer, LaunchChanges, LaunchOptions,
     Link, Manager, NeedsApp, NewServer, Offer, Outside, Place, PlayHour, PlayerLists, PlayerTime,
-    PortUser, Proposal, Release, Server, ServerState, ServerTasks, Skins, StartAgain, StartProblem,
-    StartRequest, Task, UsageHistory, WorkError, WorldTimes, explain, json_file,
+    PortUser, Proposal, Release, Removal, Server, ServerState, ServerTasks, Skins, StartAgain,
+    StartProblem, StartRequest, Task, UsageHistory, WorkError, WorldTimes, explain, json_file,
 };
 use serde::Serialize;
 use settings::{PanelOrder, Preferences, Settings, Theme};
@@ -98,6 +98,12 @@ struct Known(Mutex<Vec<Server>>);
 impl Known {
     fn replace(&self, servers: &[Server]) {
         *self.0.lock().unwrap_or_else(PoisonError::into_inner) = servers.to_vec();
+    }
+
+    /// The server is in the trash, and the page can take a moment to look again.
+    fn forget(&self, folder: &Path) {
+        let mut known = self.0.lock().unwrap_or_else(PoisonError::into_inner);
+        known.retain(|server| server.path != folder);
     }
 
     fn get(&self, folder: &Path) -> Result<Server, String> {
@@ -693,6 +699,31 @@ fn open_mods(known: State<'_, Known>, server: PathBuf) -> Result<(), String> {
     mcsm_core::open_mods(&data).map_err(explain)
 }
 
+/// What goes with a server, for the question before.
+#[tauri::command(async)]
+fn server_removal(
+    manager: State<'_, Manager>,
+    known: State<'_, Known>,
+    server: PathBuf,
+) -> Result<Removal, String> {
+    manager.removal(&known.get(&server)?).map_err(explain)
+}
+
+/// Sends a closed server to the trash of the system. `name` must be
+/// the one of that server.
+#[tauri::command(async)]
+fn remove_server(
+    manager: State<'_, Manager>,
+    known: State<'_, Known>,
+    server: PathBuf,
+    name: String,
+) -> Result<(), WorkError> {
+    let server = known.get(&server).map_err(WorkError::Other)?;
+    manager.remove(&server, &name)?;
+    known.forget(&server.path);
+    Ok(())
+}
+
 /// Opens a page of the internet in the browser of the user. The core has the list of them.
 #[tauri::command(async)]
 fn open_link(link: Link) -> Result<(), String> {
@@ -920,6 +951,8 @@ pub fn run() {
             open_folder,
             open_link,
             open_router,
+            server_removal,
+            remove_server,
             invitation,
             check_from_outside,
             world_times,

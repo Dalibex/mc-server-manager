@@ -3,6 +3,7 @@ import type { PanelOrder, Server } from "./api";
 import {
   addGroup,
   arrange,
+  forgetServer,
   isSamePlace,
   moveGroup,
   moveServer,
@@ -51,6 +52,12 @@ test("a server that is missing is not shown, and it goes back to its place when 
   expect(shown(moved, list("a", "b", "c", "d", "gone", "lost"))).toBe(
     "Fabric: b lost c a | d gone",
   );
+});
+
+test("a new server with the name of a deleted one does not get its place", () => {
+  const current = order(["d", "c"], group(1, "Fabric", ["b", "a"]));
+  expect(shown(forgetServer(current, "b"), servers)).toBe("Fabric: a | d c b");
+  expect(shown(forgetServer(current, "d"), servers)).toBe("Fabric: b a | c d");
 });
 
 test("a server that a damaged file has twice is shown once", () => {

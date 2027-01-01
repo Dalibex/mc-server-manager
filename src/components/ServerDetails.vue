@@ -25,6 +25,7 @@ import ServerHealth from "./ServerHealth.vue";
 import ServerIcon from "./ServerIcon.vue";
 import ServerInvite from "./ServerInvite.vue";
 import ServerPlayers from "./ServerPlayers.vue";
+import ServerRemoval from "./ServerRemoval.vue";
 import ServerStatus from "./ServerStatus.vue";
 import ServerTasks from "./ServerTasks.vue";
 import ServerUsage from "./ServerUsage.vue";
@@ -359,6 +360,12 @@ async function goTo(name: (typeof TABS)[number]) {
           :server="server"
           :state="state"
           @changed="emit('rescan')"
+        />
+        <ServerRemoval
+          :key="`removal-${server.path}`"
+          :server="server"
+          :is-off="isOff && !state?.work"
+          @removed="emit('rescan')"
         />
       </template>
       <template v-else>

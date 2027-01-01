@@ -151,6 +151,40 @@ impl Docker {
         command
     }
 
+    /// Removes the closed containers of a Compose file. Its volumes stay, because they can have a world.
+    pub fn remove(&self, folder: &Path, container: &Container) -> Result<(), String> {
+        // Without a project, Compose did not create it
+        if !container.project.is_empty() {
+            let project = ["--project-name", &container.project];
+            let down = ["down", "--timeout", STOP_SECONDS];
+            self.compose(folder, &[&project[..], &down[..]].concat())?;
+        }
+        // Compose does not see it if its service has another name now. Docker refuses an open one.
+        let left = self.containers().map_err(|_| "docker ps".to_owned())?;
+        if left.iter().any(|one| one.name == container.name) {
+            self.run(None, ["rm", &container.name], LONG)?;
+        }
+        Ok(())
+    }
+
+    /// Whether one of these containers keeps something in a volume without a name of its own. Nobody
+    /// finds it after the container goes, and Docker deletes it in its next cleaning.
+    pub fn has_nameless_volume(&self, containers: &[&Container]) -> Result<bool, String> {
+        if containers.is_empty() {
+            return Ok(false);
+        }
+        let format = "{{range .Mounts}}{{println .Type .Name}}{{end}}";
+        let inspect = ["inspect", "--type", "container", "--format", format];
+        let names = containers.iter().map(|one| one.name.as_str());
+        let mounts = self.run(None, inspect.into_iter().chain(names), SHORT)?;
+        let is_nameless =
+            |name: &str| name.len() == 64 && name.bytes().all(|b| b.is_ascii_hexdigit());
+        Ok(mounts
+            .lines()
+            .filter_map(|line| line.trim().strip_prefix("volume "))
+            .any(is_nameless))
+    }
+
     /// Ends the process without saving.
     pub fn kill(&self, container: &str) -> Result<(), String> {
         self.run(None, ["kill", container], SHORT).map(drop)

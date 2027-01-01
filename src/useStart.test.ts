@@ -235,6 +235,30 @@ test("a start that waits says which server Docker could not stop", async () => {
   expect([...starting.failures.value]).toEqual([[two.path, "start.otherNotStopped one"]]);
 });
 
+test("forgets what a server that is gone had to solve", async () => {
+  const { starting, servers, setState } = setUp();
+  start.mockResolvedValueOnce(portInUse).mockRejectedValueOnce("code:denied");
+  await starting.start(two);
+  await starting.stopOtherAndStart();
+  expect([...starting.waiting.value.keys()]).toEqual([two.path]);
+  await starting.start(one);
+  start.mockResolvedValueOnce({ kind: "needsEula" });
+  await starting.start(server("three"));
+  expect(starting.failures.value.size).toBe(1);
+  start.mockClear();
+
+  servers.value = [server("one")];
+  await nextTick();
+  expect([starting.waiting.value.size, starting.blocked.value]).toEqual([0, null]);
+  expect(starting.failures.value.get(one.path)).toBe("code:denied");
+  servers.value = [];
+  await nextTick();
+  expect(starting.failures.value.size).toBe(0);
+  // Nobody starts the one that waited
+  await setState(stopped);
+  expect(start).not.toHaveBeenCalled();
+});
+
 test("counts each new problem, and forgets the failure that the user has read", async () => {
   const { starting } = setUp();
   start.mockResolvedValueOnce({ kind: "needsEula" });

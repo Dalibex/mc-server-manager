@@ -44,6 +44,7 @@ use crate::{
     status::{Checked, Monitor, Reason, Status, Usage, same_folder, started},
     talk::{SLOW_COMMAND, Talk, WorkError, command_of},
     tasks::{self, Outcome, TaskLog},
+    trash::Trash,
     visits::{Visit, Visits},
     whitelist::{self, Found},
 };
@@ -51,6 +52,8 @@ use crate::{
 mod on_time;
 use on_time::OnTime;
 pub use on_time::{ChatTexts, WantedStart};
+mod removal;
+pub use removal::Removal;
 
 /// The pause between two measures while nobody looks at the server.
 const MEASURE_SECONDS: u64 = 4;
@@ -77,6 +80,7 @@ const UNUSED_LOG: Duration = Duration::from_secs(20);
 #[derive(Default)]
 pub struct Manager {
     docker: Docker,
+    trash: Trash,
     /// Where the app downloads Java.
     java_folder: OnceLock<PathBuf>,
     /// How many downloads go on.
@@ -148,6 +152,8 @@ struct Servers {
     exit: Exit,
     /// The computer waits for the worlds, so nothing new can begin.
     is_shutting_down: bool,
+    /// A server is on its way to the trash.
+    is_removing: bool,
     /// While the app creates a server. A true value cancels it.
     creation: Option<Arc<AtomicBool>>,
 }
@@ -1664,7 +1670,10 @@ impl Manager {
     /// Whether a backup, a restore, an order to Docker or the creation of a server goes on.
     pub fn has_work(&self) -> bool {
         let known = lock(&self.servers);
-        !known.work.is_empty() || !known.jobs.is_empty() || known.creation.is_some()
+        !known.work.is_empty()
+            || !known.jobs.is_empty()
+            || known.creation.is_some()
+            || known.is_removing
     }
 
     /// Whether something that the user asked for has failed after a moment, such as the one when the
@@ -1739,6 +1748,7 @@ impl Manager {
         });
         !known.children.is_empty()
             || !known.work.is_empty()
+            || known.is_removing
             || known.is_waiting_for_a_stop()
             || !shutdown.save.is_empty()
             || !shutdown.saving.iter().all(JoinHandle::is_finished)
@@ -1922,6 +1932,7 @@ impl Servers {
             || !self.jobs.is_empty()
             || !self.work.is_empty()
             || self.creation.is_some()
+            || self.is_removing
             || self.on_time.will_start_any()
     }
 
@@ -5247,7 +5258,7 @@ mod tests {
 
     impl FakeDocker {
         /// `server` is the folder of the Compose file.
-        fn new(server: &Path) -> Self {
+        pub fn new(server: &Path) -> Self {
             let folder = tempfile::tempdir().unwrap();
             let docker = Self(folder, server.to_owned());
             docker.answer("");
@@ -5274,7 +5285,7 @@ mod tests {
             docker
         }
 
-        fn program(&self) -> PathBuf {
+        pub fn program(&self) -> PathBuf {
             let name = if cfg!(windows) {
                 "docker.cmd"
             } else {
@@ -5294,7 +5305,7 @@ mod tests {
         }
 
         /// Docker is closed. With `opens`, somebody opens it after the first question.
-        fn close(&self, opens: bool) {
+        pub fn close(&self, opens: bool) {
             let error = "Cannot connect to the Docker daemon. Is the docker daemon running?\n";
             fs::write(self.0.path().join("closed.txt"), error).unwrap();
             if opens {
