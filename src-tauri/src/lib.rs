@@ -20,7 +20,7 @@ use mcsm_core::{
     StartRequest, UsageHistory, WorkError, WorldTimes, json_file,
 };
 use serde::Serialize;
-use settings::{Preferences, Settings, Theme};
+use settings::{PanelOrder, Preferences, Settings, Theme};
 use tauri::{
     AppHandle, Manager as _, RunEvent, State, WebviewWindow, WindowEvent,
     ipc::{Channel, Response},
@@ -105,6 +105,11 @@ fn save_preferences(app: AppHandle, preferences: Preferences) -> Result<(), Stri
     }
     apply_theme(&app, theme);
     Ok(())
+}
+
+#[tauri::command(async)]
+fn save_panel(app: AppHandle, panel: PanelOrder) -> Result<(), String> {
+    change_settings(&app, |settings| settings.panel = panel)
 }
 
 /// The servers that the core has found. The interface can only name one of them, so that an error
@@ -584,6 +589,7 @@ pub fn run() {
         .invoke_handler(tauri::generate_handler![
             load_settings,
             save_preferences,
+            save_panel,
             choose_folder,
             list_servers,
             server_states,

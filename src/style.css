@@ -110,6 +110,12 @@ select {
   @apply rounded-full border border-line px-3 py-1 text-sm text-muted transition-colors hover:border-control hover:text-text disabled:opacity-60 aria-pressed:border-brand aria-pressed:text-text;
 }
 
+/* The options of a row of the side panel. They take room only while the pointer or the keyboard is in
+   the row, so that the names have more. */
+@utility row-menu {
+  @apply w-0 overflow-hidden opacity-0 group-hover/row:w-9 group-hover/row:opacity-100 group-has-focus-visible/row:w-9 group-has-focus-visible/row:opacity-100 has-aria-expanded:w-9 has-aria-expanded:opacity-100 pointer-coarse:w-9 pointer-coarse:opacity-100;
+}
+
 /* A server of the home page. The green border says which one the pointer or the keyboard is on. */
 @utility server-card {
   @apply relative overflow-hidden rounded-2xl bg-raised outline-2 outline-transparent transition-[outline-color] duration-150 ease-out hover:outline-brand has-[.whole-card:focus-visible]:outline-brand;
@@ -122,6 +128,12 @@ select {
 
 @utility btn-brand {
   @apply bg-brand text-on-brand hover:bg-brand/85;
+}
+
+/* The user moves something, and the pointer can go over any part of the page */
+.dragging,
+.dragging * {
+  cursor: grabbing !important;
 }
 
 /* Motion. The game runs on the same computer, so nothing moves without an end while the user only

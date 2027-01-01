@@ -15,8 +15,31 @@ pub struct Settings {
     pub knows_tray: bool,
     /// The last version of the app that it has tried to install.
     pub tried_update: Option<String>,
+    #[serde(deserialize_with = "known_or_default")]
+    pub panel: PanelOrder,
     #[serde(flatten)]
     pub preferences: Preferences,
+}
+
+/// How the user orders the servers in the side panel. Only the interface uses it, and no folder
+/// moves on the disk.
+#[derive(Debug, Default, PartialEq, Serialize, Deserialize)]
+#[serde(default, rename_all = "camelCase")]
+pub struct PanelOrder {
+    pub groups: Vec<PanelGroup>,
+    /// The folders of the servers without a group.
+    pub loose: Vec<PathBuf>,
+}
+
+/// Another version of the app can write one with other fields, and the user made it by hand.
+#[derive(Debug, Default, PartialEq, Serialize, Deserialize)]
+#[serde(default, rename_all = "camelCase")]
+pub struct PanelGroup {
+    pub id: u32,
+    pub name: String,
+    pub is_closed: bool,
+    /// Their folders. Some can be missing now.
+    pub servers: Vec<PathBuf>,
 }
 
 /// What the user chooses for the whole app.
@@ -116,6 +139,15 @@ mod tests {
             servers_folder: Some("servers".into()),
             knows_tray: true,
             tried_update: Some("0.3.0".into()),
+            panel: PanelOrder {
+                groups: vec![PanelGroup {
+                    id: 1,
+                    name: "Con amigos".into(),
+                    is_closed: true,
+                    servers: vec!["servers/a b".into()],
+                }],
+                loose: vec!["servers/ñ".into()],
+            },
             preferences: Preferences {
                 show_skins: false,
                 theme: Theme::Light,
@@ -133,6 +165,7 @@ mod tests {
         let old = load::<Settings>(&file).unwrap();
         assert_eq!(old.servers_folder, Some("servers".into()));
         assert_eq!(old.preferences, Preferences::default());
+        assert_eq!(old.panel, PanelOrder::default());
 
         fs::write(&file, "{").unwrap();
         assert!(load::<Settings>(&file).is_err());
@@ -185,6 +218,44 @@ mod tests {
         assert_eq!(settings.preferences, expected);
     }
 
+    #[test]
+    fn a_strange_order_of_the_panel_does_not_block_the_other_settings() {
+        let folder = tempfile::tempdir().unwrap();
+        let file = folder.path().join("settings.json");
+        for panel in ["null", "[]", r#"{ "groups": [{ "id": -1 }] }"#] {
+            let text = format!(r#"{{ "serversFolder": "servers", "panel": {panel} }}"#);
+            fs::write(&file, text).unwrap();
+            let settings = load::<Settings>(&file).unwrap();
+            assert_eq!(settings.servers_folder, Some("servers".into()), "{panel}");
+            assert_eq!(settings.panel, PanelOrder::default(), "{panel}");
+        }
+    }
+
+    #[test]
+    fn a_group_of_another_version_keeps_its_name_and_its_servers() {
+        let group: PanelGroup =
+            serde_json::from_str(r#"{ "id": 2, "name": "Fabric", "servers": ["a"], "color": 1 }"#)
+                .unwrap();
+        let expected = PanelGroup {
+            id: 2,
+            name: "Fabric".into(),
+            is_closed: false,
+            servers: vec!["a".into()],
+        };
+        assert_eq!(group, expected);
+    }
+
+    /// `src/api.ts` repeats this shape by hand.
+    #[test]
+    fn the_interface_can_read_the_order_of_the_panel() {
+        let shape = serde_json::json!({
+            "groups": [{ "id": 1, "name": "Fabric", "isClosed": true, "servers": ["a"] }],
+            "loose": ["b"]
+        });
+        let panel: PanelOrder = serde_json::from_value(shape.clone()).unwrap();
+        assert_eq!(serde_json::to_value(panel).unwrap(), shape);
+    }
+
     /// `src/api.ts` repeats this shape by hand.
     #[test]
     fn the_interface_can_read_the_settings() {
@@ -192,6 +263,7 @@ mod tests {
             "serversFolder": null,
             "knowsTray": false,
             "triedUpdate": null,
+            "panel": { "groups": [], "loose": [] },
             "showSkins": true,
             "theme": "system",
             "language": "system",

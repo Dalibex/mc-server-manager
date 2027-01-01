@@ -152,11 +152,28 @@ export interface Preferences {
   findUpdates: boolean;
 }
 
+/** How the user orders the servers in the side panel. It names each one by its folder, also the ones
+ * that are missing now. */
+export interface PanelOrder {
+  groups: readonly PanelGroup[];
+  /** The servers without a group. */
+  loose: readonly string[];
+}
+
+export interface PanelGroup {
+  id: number;
+  name: string;
+  isClosed: boolean;
+  servers: readonly string[];
+}
+
 export const loadSettings = () =>
-  invoke<Preferences & { serversFolder: string | null }>("load_settings");
+  invoke<Preferences & { serversFolder: string | null; panel: PanelOrder }>("load_settings");
 
 export const savePreferences = (preferences: Preferences) =>
   invoke<void>("save_preferences", { preferences });
+
+export const savePanel = (panel: PanelOrder) => invoke<void>("save_panel", { panel });
 
 /** Asks the user for the folder of the servers. */
 export const chooseFolder = () =>

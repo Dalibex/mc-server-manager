@@ -134,6 +134,16 @@ The app opens on a page with every server. The ones that are on come first, with
 - **Without a choice, the app gives a different landscape to each server**, always the same one while the servers and the versions of the game do not change. Without the game, the colors of the icon make the banner.
 - **The page shows no hour for the next automatic backup.** Those backups count minutes with players, so nobody knows the hour.
 
+## Order of the servers
+
+The user puts the servers of the side panel in groups and in any order. The home page follows the same order.
+
+- **Only the app knows the groups.** They are in its settings, with the folder of each server. Nothing moves on the disk.
+- **A missing server keeps its place**, because its folder can come back, or the user can return to another folder of servers. A new server goes at the end, after the ones without a group.
+- **A closed group does not hide a problem.** It shows a green dot if one of its servers is running, and the same warning sign as a server.
+- **The app moves things with the pointer events of the page.** On Windows, Tauri takes the drag and drop of the browser for files. A finger scrolls the list, so on a touch screen the menu of each row moves a server to another group, and the order needs a mouse or a keyboard.
+- **Everything works without a mouse.** Alt and the arrow keys move a server or a group. A server skips the closed groups, because it would disappear from under the focus.
+
 ## Players
 
 - **The names come from the server.** The connected ones are in the answer to the status request, and the others are in `usercache.json`, which forgets a player after one month. The time of the last visit is the date of the file of the player in the world.

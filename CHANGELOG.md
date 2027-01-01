@@ -10,6 +10,7 @@ This file lists the changes that a user of the app can notice. It follows [Keep 
 - Banner for each server, on that page and on its own one. Choose a landscape of your Minecraft, if the game is installed on the computer, a plain color, nothing at all, or your own image.
 - The app keeps itself up to date. It looks for a new version when it opens and once a day. It installs it when it opens if no server of the app is running, or when you press the button. You can turn this off in the settings.
 - The version of the app, in the title bar and in the settings.
+- Groups in the side panel, which open and close. Drag the servers and the groups to put them in your order, or move them with Alt and the arrow keys. The home page follows the same order. No folder moves on the disk.
 
 ### Changed
 

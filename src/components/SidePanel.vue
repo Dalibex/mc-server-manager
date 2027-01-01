@@ -1,16 +1,14 @@
 <script setup lang="ts">
-import { computed, shallowRef, useId } from "vue";
+import { shallowRef } from "vue";
 import { useI18n } from "vue-i18n";
 import type { Server, ServerState } from "../api";
 import { useSidePanel } from "../useSidePanel";
-import { warningsOf } from "../warnings";
 import PanelButton from "./PanelButton.vue";
-import ServerIcon from "./ServerIcon.vue";
-import ServerStatus from "./ServerStatus.vue";
+import ServerList from "./ServerList.vue";
 
 /** The list of servers and the buttons of the app. Collapsed, it keeps only their icons, so that
  * everything is still at hand. */
-const { servers, states, failures, selected } = defineProps<{
+defineProps<{
   servers: readonly Server[];
   states: ReadonlyMap<string, ServerState>;
   /** Why the last action of each server failed. */
@@ -20,21 +18,8 @@ const { servers, states, failures, selected } = defineProps<{
 const emit = defineEmits<{ select: [server: Server]; home: [] }>();
 defineSlots<{ default(props: { isCollapsed: boolean }): unknown }>();
 const { t } = useI18n();
-const id = useId();
 const { width, isCollapsed, min, narrowestOpen, highest, resize, reset, toggle, save } =
   useSidePanel();
-
-const rows = computed(() =>
-  servers.map((server) => {
-    const status = states.get(server.path);
-    const warning = warningsOf(status, failures.has(server.path))
-      .map((text) => t(text))
-      .join(". ");
-    const all = [server.name, t(`state.${status?.state ?? "checking"}`), warning];
-    const title = isCollapsed.value ? all.filter(Boolean).join(". ") : warning || undefined;
-    return { server, status, warning, title };
-  }),
-);
 
 /** The pointer is not always on the middle of the border. */
 let offset = 0;
@@ -132,62 +117,14 @@ function restoreWidth() {
         </svg>
       </button>
     </div>
-    <h1
-      :id="`${id}-title`"
-      class="pl-3 text-sm font-medium text-muted"
-      :class="{ 'sr-only': isCollapsed }"
-    >
-      {{ t("servers") }}
-    </h1>
-    <nav class="min-h-0 flex-1 space-y-1 overflow-y-auto" :aria-labelledby="`${id}-title`">
-      <button
-        v-for="{ server, status, warning, title } in rows"
-        :key="server.path"
-        type="button"
-        class="relative flex w-full items-center gap-3 rounded-lg py-2 text-left transition-colors hover:bg-raised"
-        :class="[isCollapsed ? 'justify-center' : 'px-3', { 'bg-raised': server === selected }]"
-        :aria-current="server === selected ? 'true' : undefined"
-        :title="title"
-        @click="emit('select', server)"
-      >
-        <ServerIcon :server="server" class="size-8" />
-        <ServerStatus
-          v-if="isCollapsed"
-          is-dot
-          class="absolute right-1.5 bottom-1.5"
-          :status="status"
-        />
-        <span class="min-w-0" :class="{ 'sr-only': isCollapsed }">
-          <span class="block truncate">{{ server.name }}</span>
-          <span class="block truncate text-xs text-muted">
-            <ServerStatus class="text-text" :status="status" />
-            · {{ t(`loader.${server.loader}`) }} {{ server.minecraftVersion }}
-          </span>
-          <span v-if="warning" class="sr-only">{{ warning }}</span>
-        </span>
-        <svg
-          v-if="warning"
-          viewBox="0 0 16 16"
-          class="size-4 shrink-0 text-warn"
-          :class="isCollapsed ? 'absolute top-1 right-1' : 'ml-auto'"
-          aria-hidden="true"
-        >
-          <path
-            class="fill-panel"
-            d="M8 2.250 14.500 13.500H1.500Z"
-            stroke="currentColor"
-            stroke-width="1.500"
-            stroke-linejoin="round"
-          />
-          <path
-            d="M8 6.250v3.250M8 11.500v.1"
-            stroke="currentColor"
-            stroke-width="1.500"
-            stroke-linecap="round"
-          />
-        </svg>
-      </button>
-    </nav>
+    <ServerList
+      :servers="servers"
+      :states="states"
+      :failures="failures"
+      :selected="selected"
+      :is-collapsed="isCollapsed"
+      @select="(server) => emit('select', server)"
+    />
     <div class="grid gap-2"><slot :is-collapsed="isCollapsed" /></div>
     <div
       class="group absolute inset-y-0 -right-1.5 z-10 flex w-3 cursor-col-resize touch-none justify-center"
