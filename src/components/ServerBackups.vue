@@ -5,7 +5,9 @@ import * as api from "../api";
 import { useWorkErrorText } from "../errors";
 import { useGigabytes } from "../gigabytes";
 import { changeLaunchSettings, readLaunchOptions, saveFailure } from "../launchSettings";
+import { useBackUp } from "../useBackUp";
 import AppDialog from "./AppDialog.vue";
+import BackUpButton from "./BackUpButton.vue";
 import NumberChoice from "./NumberChoice.vue";
 
 const { server, state } = defineProps<{
@@ -35,21 +37,19 @@ const settings = shallowRef<api.LaunchSettings | null>(null);
 const failure = saveFailure(server, "backups");
 const error = shallowRef(failure === undefined ? null : workErrorText(failure));
 const asked = shallowRef<{ action: "restore" | "delete"; backup: api.Backup } | null>(null);
-const isAskingToBackUp = shallowRef(false);
 
 /** The actions from their click until the state of the server shows the work. */
 const sending = shallowRef(0);
-const isBusy = computed(() => sending.value > 0 || Boolean(state?.work));
-const canBackUp = computed(
-  () =>
-    !isBusy.value &&
-    server.data !== null &&
-    (state?.state === "stopped" || (state?.state === "running" && state.control !== "none")),
-);
-/** The container cannot run, but it can start by itself when Docker opens. */
-const isDockerClosed = computed(
-  () => state?.state === "stopped" && state.reason?.code === "dockerStopped",
-);
+const backUp = useBackUp({
+  server: () => server,
+  state: () => state,
+  isBusy: () => sending.value > 0,
+  error,
+  explain: workErrorText,
+  onSent: () => emit("changed"),
+});
+const isBusy = computed(() => sending.value > 0 || backUp.isSending || Boolean(state?.work));
+const isDockerClosed = computed(() => api.isDockerClosed(state));
 const canRestore = computed(
   () =>
     !isBusy.value &&
@@ -57,22 +57,14 @@ const canRestore = computed(
     state?.state === "stopped" &&
     !isDockerClosed.value,
 );
-const whyNot = computed(() => {
-  if (state?.state === "running") return t("backups.noCommands");
-  if (state?.state === "unknown" && state.reason.code === "hiddenJava") return t("reason.hiddenJava");
-  return t("backups.notNow");
-});
 /** Two programs that copy at once can spoil a backup, because each one turns saving on again. */
 const hasOtherProgram = computed(() =>
-  (backups.value ?? []).some(({ fileName }) => !fileName.startsWith("mcsm-")),
+  (backups.value ?? []).some((backup) => !api.isOwnBackup(backup)),
 );
 const total = computed(() => (backups.value ?? []).reduce((sum, backup) => sum + backup.size, 0));
 
 /** The next one will need about the same room. The ones of another program can have other files. */
-const newest = computed(() => {
-  const all = backups.value ?? [];
-  return all.find(({ fileName }) => fileName.startsWith("mcsm-")) ?? all[0];
-});
+const newest = computed(() => api.lastBackup(backups.value ?? []));
 const needed = computed(() =>
   newest.value && settings.value ? newest.value.size * settings.value.backups.keep : null,
 );
@@ -109,14 +101,6 @@ async function load() {
   } catch (reason) {
     error.value ??= workErrorText(reason);
   }
-}
-
-function backUp() {
-  isAskingToBackUp.value = false;
-  void run(async () => {
-    await api.backUp(server);
-    emit("changed");
-  });
 }
 
 const saveSchedule = (changes: Partial<api.BackupSettings>) =>
@@ -160,14 +144,7 @@ watch(
       {{ t("backups.unreachable") }}
     </p>
     <template v-else>
-      <div class="flex flex-wrap items-center gap-3">
-        <button type="button" class="btn btn-brand" :disabled="!canBackUp" @click="isAskingToBackUp = true">
-          {{ t("backups.create") }}
-        </button>
-        <p v-if="!isBusy && !canBackUp" class="text-sm text-muted">
-          {{ whyNot }}
-        </p>
-      </div>
+      <BackUpButton :server="server" :state="state" :backups="backups" :back-up="backUp" />
       <p v-if="error" role="alert" class="break-words text-warn select-text">{{ error }}</p>
 
       <div v-if="settings" class="grid gap-3 rounded-xl bg-raised p-4">
@@ -245,27 +222,7 @@ watch(
     </template>
 
     <AppDialog
-      v-if="isAskingToBackUp"
-      :title="t('backups.createTitle', { name: server.name })"
-      @close="isAskingToBackUp = false"
-    >
-      <p>{{ t("backups.createText") }}</p>
-      <p class="font-medium text-text">
-        <template v-if="newest">{{ t("backups.createSize", { size: size(newest.size) }) }}</template>
-        <template v-else-if="backups">{{ t("backups.createFirst") }}</template>
-      </p>
-      <p v-if="isDockerClosed" class="text-warn">{{ t("backups.keepDockerClosed") }}</p>
-      <template #actions>
-        <button type="button" class="btn" autofocus @click="isAskingToBackUp = false">
-          {{ t("cancel") }}
-        </button>
-        <button type="button" class="btn btn-brand" :disabled="!canBackUp" @click="backUp">
-          {{ t("backups.createAction") }}
-        </button>
-      </template>
-    </AppDialog>
-    <AppDialog
-      v-else-if="asked"
+      v-if="asked"
       :title="t(`backups.${asked.action}Title`, { name: server.name })"
       @close="asked = null"
     >

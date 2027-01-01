@@ -22,6 +22,8 @@ MC Server Manager works with the servers that you already have. Choose the folde
 - New vanilla servers in one page: name, version, memory and port. The app downloads the game from Mojang and checks it.
 - Start, stop and restart each server with a button. The app saves the world first.
 - Console with search, filters, and the answer to each command.
+- One sentence that says whether a server is doing well, or what needs attention.
+- Who is playing, and for how long.
 - CPU and memory of each server in the last 10 minutes, hour or day.
 - When people play on each server, and the hours of each player.
 - The right Java for each version of Minecraft, with a download if it is missing.

@@ -1,5 +1,15 @@
 import { expect, test } from "vitest";
-import { durationText, lastOf, minutesOf, piecesOf, place, pointsOf, rangeText, topOf } from "./usage";
+import {
+  durationText,
+  lastOf,
+  minutesOf,
+  piecesOf,
+  place,
+  pointsOf,
+  rangeText,
+  stayText,
+  topOf,
+} from "./usage";
 
 test("skips the points without a measure", () => {
   const points = [
@@ -61,4 +71,15 @@ test("writes a time with seconds", () => {
   expect(durationText((2 * 365 + 3) * day + 5000, years)).toBe("2 years 3 d 00 h 00 min 05 s");
   expect(durationText(365 * day, years)).toBe("1 years 0 s");
   expect([rangeText(10), rangeText(60), rangeText(1440)]).toEqual(["10 min", "1 h", "24 h"]);
+});
+
+test("writes how long a player has been in", () => {
+  const minute = 60_000;
+  const stay = (minutes: number) => stayText(minutes * minute);
+  expect([stay(-1), stay(0.9), stay(1), stay(59)]).toEqual([null, null, "1 min", "59 min"]);
+  expect([stay(125), stay(120)]).toEqual(["2 h 5 min", "2 h"]);
+  expect([stay(27 * 60 + 9), stay(24 * 60 + 5)]).toEqual(["1 d 3 h", "1 d"]);
+  // Nobody knows the rest, so the minutes would say too much
+  const rough = (minutes: number) => stayText(minutes * minute, true);
+  expect([rough(0), rough(45), rough(125), rough(27 * 60)]).toEqual([null, "45 min", "2 h", "1 d"]);
 });

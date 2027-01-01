@@ -19,6 +19,8 @@ This file lists the changes that a user of the app can notice. It follows [Keep 
 - The usual options of a server with Docker, such as its memory, players and difficulty, in its settings. The app changes only those values in the Compose file, keeps your comments and saves a copy of the file first. It says which ones it cannot change, and why.
 - When people play on a server: a table with the days and the hours, in the tab of the players. The app measures it while it is open, and the data stays on your computer.
 - The hours of each player on a server, with the time from before you used the app.
+- The summary of a server says at once whether it is doing well, or what needs attention: it runs slowly, it no longer saves its world, or its last backup failed, is old or does not exist. It also says when the last checked backup was, with a button that creates one.
+- The players who are inside are in the summary with their faces, and with how long each one has been playing.
 
 ### Changed
 

@@ -895,9 +895,9 @@ pub fn run() {
 #[cfg(test)]
 mod tests {
     use mcsm_core::{
-        ComposeOption, ComposeOptions, Control, CrashCause, CrashReport, FailedMod, ModProblem,
-        ModProblemKind, Obstacle, PlayHour, PlayerTime, Players, Reason, ServerState, StartProblem,
-        Status, Usage,
+        ComposeOption, ComposeOptions, Control, CrashCause, CrashReport, Delays, FailedMod,
+        ModProblem, ModProblemKind, Obstacle, PlayHour, PlayerTime, Players, Reason, ServerState,
+        StartProblem, Status, Usage, Visit,
     };
     use serde_json::json;
 
@@ -936,6 +936,17 @@ mod tests {
                 limit_mb: None,
                 started: 5,
             }),
+            delays: Some(Delays {
+                recent: 2,
+                longest_ms: 2345,
+                since_start: 3,
+            }),
+            visits: vec![Visit {
+                name: "Ana".into(),
+                since: 5,
+                is_at_least: true,
+            }],
+            saving_is_off: true,
             error: None,
             work: None,
             result: None,
@@ -948,6 +959,9 @@ mod tests {
                 "control": "console",
                 "players": { "online": 1, "max": 5, "names": ["Ana"] },
                 "usage": { "memoryMb": 900, "cpuPermille": 125, "limitMb": null, "started": 5 },
+                "delays": { "recent": 2, "longestMs": 2345, "sinceStart": 3 },
+                "visits": [{ "name": "Ana", "since": 5, "isAtLeast": true }],
+                "savingIsOff": true,
                 "error": null,
                 "work": null,
                 "result": null

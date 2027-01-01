@@ -48,6 +48,14 @@ export type ServerState = Status & {
     limitMb: number | null;
     started: number;
   } | null;
+  /** How many times the game has been late, in the last 10 minutes and since the start, and the longest
+   * of the recent ones. It is null if the app cannot know: it does not read the console all the time,
+   * or the server has just opened. */
+  delays: { recent: number; longestMs: number; sinceStart: number } | null;
+  visits: readonly Visit[];
+  /** A running server does not write its world by itself since a backup. It stays after the user has
+   * read why. */
+  savingIsOff: boolean;
   /** What Docker said when the last action failed. */
   error: string | null;
   /** The backup or the restore in progress. */
@@ -55,6 +63,15 @@ export type ServerState = Status & {
   /** How the last one ended, until the user dismisses it. The time is in seconds. */
   result: { kind: WorkKind; error: WorkError | null; time: number } | null;
 };
+
+/** A player who is inside. */
+export interface Visit {
+  name: string;
+  /** When the app first saw the player, in seconds since 1970. */
+  since: number;
+  /** The player was already inside, so it can be longer. */
+  isAtLeast: boolean;
+}
 
 export type WorkKind = "backup" | "automaticBackup" | "restore";
 
@@ -81,10 +98,24 @@ export interface BackupSettings {
   keep: number;
 }
 
+export const isOwnBackup = ({ fileName }: Backup) => fileName.startsWith("mcsm-");
+
+/** The app has read it again in full and has found a world. The copy before a restore is not one of
+ * them, because it also keeps what is left of a damaged world. */
+export const isCheckedBackup = ({ fileName }: Backup) => /^mcsm-(?:auto|manual)-/.test(fileName);
+
+/** The last backup, better if it is one of the app. The list has the newest one first. */
+export const lastBackup = (backups: readonly Backup[]) =>
+  backups.find(isOwnBackup) ?? backups[0];
+
 /** Whether the server has no process that the app can see. */
 export const looksClosed = (state: ServerState) =>
   state.state === "stopped" ||
   (state.state === "unknown" && state.reason.code === "hiddenJava");
+
+/** Whether a container cannot run now. It can start by itself when Docker opens. */
+export const isDockerClosed = (state: ServerState | undefined) =>
+  state?.state === "stopped" && state.reason?.code === "dockerStopped";
 
 export interface Java {
   program: string;

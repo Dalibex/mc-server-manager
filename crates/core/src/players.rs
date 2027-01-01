@@ -11,9 +11,11 @@ use std::{
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
-use crate::{files, json_file, properties, world::TICKS_IN_A_SECOND};
+use crate::{files, json_file, ping::Players, properties, world::TICKS_IN_A_SECOND};
 
 const NAMES_FILE: &str = "usercache.json";
+/// The game writes this instead of the name of a player who hides it.
+pub const HIDDEN_NAME: &str = "Anonymous Player";
 /// Where the world keeps one file for each player, in new and old versions of the game.
 const FOLDERS: [&str; 2] = ["players/data", "playerdata"];
 /// The same for the statistics. Minecraft 26.1 moved them.
@@ -226,6 +228,19 @@ pub fn online(answer: &str) -> Option<Vec<KnownPlayer>> {
         .collect()
 }
 
+/// A plugin can write lines of text in the place of the names. Then the server tells how many players
+/// there are, and not who.
+pub fn without_messages(mut players: Players) -> Players {
+    let names = &players.names;
+    let are_names = names
+        .iter()
+        .all(|name| name == HIDDEN_NAME || is_name(name));
+    if !are_names || usize::try_from(players.online).is_ok_and(|online| names.len() > online) {
+        players.names.clear();
+    }
+    players
+}
+
 /// With the Geyser plugin, some names start with a dot or a star.
 fn is_name(text: &str) -> bool {
     let name = text.strip_prefix(['.', '*']).unwrap_or(text);
@@ -433,6 +448,23 @@ mod tests {
             last_seen: Some(900),
         };
         assert_eq!(times(data.path()).unwrap(), [ana]);
+    }
+
+    #[test]
+    fn a_message_in_the_place_of_the_names_is_not_a_player() {
+        let names = |online, names: &[&str]| {
+            let names = names.iter().map(|name| (*name).to_owned()).collect();
+            let max = 20;
+            without_messages(Players { online, max, names }).names
+        };
+        assert_eq!(names(3, &["Ana", ".Leo_1"]), ["Ana", ".Leo_1"]);
+        assert_eq!(names(2, &["Ana", HIDDEN_NAME]), ["Ana", HIDDEN_NAME]);
+        assert!(names(3, &["Welcome to my server", "Ana"]).is_empty());
+        assert!(names(3, &["", "Ana"]).is_empty());
+        assert!(names(3, &["§aShop"]).is_empty());
+        // Each line can also look like a name
+        assert!(names(1, &["Welcome", "friends"]).is_empty());
+        assert!(names(0, &["Welcome"]).is_empty());
     }
 
     #[test]

@@ -1,3 +1,12 @@
+/** Writes how long ago a moment was, such as `48 minutes ago`. Both are in milliseconds. */
+export function agoText(time: number, now: number, locale: string): string {
+  const minutes = Math.max(1, Math.floor((now - time) / 60_000));
+  const hours = Math.floor(minutes / 60);
+  const format = new Intl.RelativeTimeFormat(locale);
+  if (!hours) return format.format(-minutes, "minute");
+  return hours < 24 ? format.format(-hours, "hour") : format.format(-Math.floor(hours / 24), "day");
+}
+
 export type Day = "today" | "yesterday" | "earlier";
 
 /** The midnight of a day before `now`. A day does not always have 24 hours. */
