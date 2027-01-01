@@ -17,7 +17,7 @@ defineProps<{
       <PlayerFace :name="name" :uuid="uuid" />
       <span
         v-if="isOnline"
-        class="absolute -right-1 -bottom-1 size-3 rounded-full border-2 border-raised bg-brand"
+        class="absolute -right-1 -bottom-1 size-3 rounded-full border-2 border-raised bg-good"
         aria-hidden="true"
       />
     </span>

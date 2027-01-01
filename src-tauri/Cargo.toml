@@ -16,7 +16,15 @@ tauri-build = { version = "2", features = [] }
 
 [dependencies]
 mcsm-core = { path = "../crates/core" }
-tauri = { version = "2", features = ["tray-icon"] }
+# All the usual features but `dynamic-acl`: no permission changes while the app is open
+tauri = { version = "2", default-features = false, features = [
+  "common-controls-v6",
+  "compression",
+  "dbus",
+  "tray-icon",
+  "wry",
+  "x11",
+] }
 tauri-plugin-dialog = "2"
 tauri-plugin-single-instance = "2"
 serde = { version = "1", features = ["derive"] }

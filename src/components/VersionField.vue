@@ -43,9 +43,6 @@ const countText = computed(() => {
     ? t("newServer.otherKind", { kind: otherKind.value })
     : t("newServer.noVersion");
 });
-const isProtected = computed(() =>
-  versions.value?.protected.some((version) => version === chosen.value),
-);
 
 const choose = (version: string) => emit("change", { version });
 function chooseFirst() {
@@ -121,12 +118,6 @@ async function tryAgain() {
       <p v-if="kind === 'snapshots'" class="text-sm text-muted">
         {{ t("newServer.snapshotNote") }}
       </p>
-      <!-- It is always there, so that a screen reader says what changes -->
-      <div role="status" :class="{ 'sr-only': !isProtected }">
-        <p v-if="isProtected" class="text-sm text-muted">
-          {{ t("log4shell.closed", { version: chosen }) }}
-        </p>
-      </div>
     </template>
     <template v-else>
       <p>{{ t("version") }}</p>

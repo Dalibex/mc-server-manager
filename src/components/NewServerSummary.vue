@@ -44,7 +44,6 @@ const rows = computed(() => [
         <dd class="font-mono text-sm break-all select-text">{{ path }}</dd>
       </div>
     </dl>
-    <p class="text-sm text-muted">{{ t("newServer.source") }}</p>
     <div class="mt-auto flex items-start gap-3 border-t border-line pt-4">
       <input
         :id="`${id}-eula`"

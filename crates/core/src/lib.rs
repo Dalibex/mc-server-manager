@@ -55,7 +55,7 @@ pub use crash::{CrashCause, CrashReport, FailedMod, ModProblem, ModProblemKind};
 pub use detect::{Loader, Runtime, Server, scan};
 pub use docker::DockerUsage;
 pub use errors::explain;
-pub use game_items::{GameItem, GameItems, game_items};
+pub use game_items::{GameItem, GameItems, GameStone, game_items, game_stone};
 pub use game_views::{game_view, game_views};
 pub use history::{Summary, UsageHistory, UsagePoint};
 pub use icon::{IconPlace, remove_server_icon, save_server_icon, server_icon};

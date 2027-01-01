@@ -1,17 +1,19 @@
 @import "tailwindcss";
 
 @theme {
-  --color-base: #16181c;
-  --color-panel: #1e2126;
-  --color-raised: #26292f;
-  --color-line: #34383f;
-  --color-control: #747d8b;
-  --color-text: #ecf0f3;
-  --color-muted: #a3afbd;
-  --color-brand: #1bd96a;
-  --color-on-brand: #0b2a17;
+  /* The names say what a color is for. The grays take a little of the main color, which the user
+     chooses. `src-tauri` repeats the color of the panel for the window. */
+  --color-base: color-mix(in oklab, #121318, var(--accent) 5%);
+  --color-panel: color-mix(in oklab, #1a1b22, var(--accent) 7%);
+  --color-raised: color-mix(in oklab, #23252d, var(--accent) 8%);
+  --color-line: color-mix(in oklab, #33363f, var(--accent) 11%);
+  --color-control: color-mix(in oklab, #7a808e, var(--accent) 15%);
+  --color-text: #f0eff4;
+  --color-muted: color-mix(in oklab, #a8adba, var(--accent) 14%);
+  --color-brand: var(--accent);
+  --color-good: #3ddc84;
   --color-warn: #ffb547;
-  --color-danger: #ff8080;
+  --color-danger: #ff9494;
   /* The two tell apart without seeing red or green */
   --color-chart-processor: #3987e5;
   --color-chart-memory: #d55181;
@@ -25,53 +27,116 @@
   --ease-in-out: cubic-bezier(0.77, 0, 0.175, 1);
 }
 
-/* The names say what a color is for, and the dark theme gives the values above. `src-tauri` repeats
-   the base color for the window. */
+/* The main colors. Each one is a stone of the game or the like, with its bright side (`accent`, for
+   lines and texts on a dark page), its dark side (`accent-deep`, for a light page), the two ends of
+   what fills a button with the color of its text, and its sparkle (`facet`). */
+:root,
+[data-accent="amethyst"] {
+  --accent: #b38ef3;
+  --accent-deep: #6237b0;
+  --fill-top: #7547c6;
+  --fill-bottom: #5a33a6;
+  --on-fill: #ffffff;
+  --facet: #fecbe6;
+}
+
+[data-accent="emerald"] {
+  --accent: #3fdc8b;
+  --accent-deep: #0b6b3c;
+  --fill-top: #47e092;
+  --fill-bottom: #23b56c;
+  --on-fill: #04230f;
+  --facet: #d9ffd0;
+}
+
+[data-accent="diamond"] {
+  --accent: #5ad4e6;
+  --accent-deep: #0a6273;
+  --fill-top: #6be0ee;
+  --fill-bottom: #33adc4;
+  --on-fill: #03242c;
+  --facet: #ffffff;
+}
+
+[data-accent="cherry"] {
+  --accent: #ff94c2;
+  --accent-deep: #a02960;
+  --fill-top: #ffa3cb;
+  --fill-bottom: #e2689e;
+  --on-fill: #38081e;
+  --facet: #fff0f6;
+}
+
+[data-accent="copper"] {
+  --accent: #f09a6b;
+  --accent-deep: #8a401b;
+  --fill-top: #f3a57a;
+  --fill-bottom: #d0744a;
+  --on-fill: #2c0f03;
+  --facet: #ffe0b8;
+}
+
 :root[data-theme="light"] {
-  --color-base: #f2f4f7;
-  --color-panel: #e7eaef;
+  --color-base: color-mix(in oklab, #f5f5f9, var(--accent) 5%);
+  --color-panel: color-mix(in oklab, #e9eaf0, var(--accent) 10%);
   --color-raised: #ffffff;
-  --color-line: #d3d9e1;
-  --color-control: #717b89;
-  --color-text: #1a1e24;
-  --color-muted: #525c69;
-  --color-brand: #096c34;
-  --color-on-brand: #ffffff;
+  --color-line: color-mix(in oklab, #d6d9e1, var(--accent) 12%);
+  --color-control: color-mix(in oklab, #6c7482, var(--accent-deep) 15%);
+  --color-text: #1c1a22;
+  --color-muted: color-mix(in oklab, #4c5462, var(--accent-deep) 14%);
+  --color-brand: var(--accent-deep);
+  --color-good: #08672f;
   --color-warn: #8a5200;
-  --color-danger: #b3261e;
+  --color-danger: #ab231b;
   --color-chart-processor: #2a78d6;
   --color-chart-memory: #c23f6e;
-  --select-arrow: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16' fill='none' stroke='%23525c69' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M4 6l4 4 4-4'/%3E%3C/svg%3E");
+  --select-arrow: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16' fill='none' stroke='%2356545f' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M4 6l4 4 4-4'/%3E%3C/svg%3E");
 
   color-scheme: light;
 }
 
 :root {
-  /* An image cannot read the colors of the theme. This one is `--color-muted`. */
-  --select-arrow: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16' fill='none' stroke='%23a3afbd' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M4 6l4 4 4-4'/%3E%3C/svg%3E");
+  /* An image cannot read the colors of the theme. This one is near `--color-muted`. */
+  --select-arrow: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16' fill='none' stroke='%23a9a9c0' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M4 6l4 4 4-4'/%3E%3C/svg%3E");
 
   color-scheme: dark;
 }
 
 /* The console and the list of the game are dark in both themes */
 .always-dark {
-  --color-base: #16181c;
-  --color-panel: #1e2126;
-  --color-raised: #26292f;
-  --color-line: #34383f;
-  --color-control: #747d8b;
-  --color-text: #ecf0f3;
-  --color-muted: #a3afbd;
-  --color-brand: #1bd96a;
+  --color-base: color-mix(in oklab, #121318, var(--accent) 5%);
+  --color-panel: color-mix(in oklab, #1a1b22, var(--accent) 7%);
+  --color-raised: color-mix(in oklab, #23252d, var(--accent) 8%);
+  --color-line: color-mix(in oklab, #33363f, var(--accent) 11%);
+  --color-control: color-mix(in oklab, #7a808e, var(--accent) 15%);
+  --color-text: #f0eff4;
+  --color-muted: color-mix(in oklab, #a8adba, var(--accent) 14%);
+  --color-brand: var(--accent);
+  --color-good: #3ddc84;
   --color-warn: #ffb547;
-  --color-danger: #ff8080;
+  --color-danger: #ff9494;
 
   color: var(--color-text);
   color-scheme: dark;
 }
 
+:root {
+  --bevel: inset 0 1px 0 rgb(255 255 255 / 0.07), inset 0 -1px 0 rgb(0 0 0 / 0.18);
+  --glow: 0 6px 18px -8px var(--accent);
+  --nearer: 1.04;
+}
+
+:root[data-theme="light"] {
+  --bevel: inset 0 1px 0 rgb(255 255 255 / 0.55), inset 0 -1px 0 rgb(0 0 0 / 0.08);
+}
+
 body {
   @apply bg-base text-text antialiased accent-brand;
+}
+
+* {
+  scrollbar-width: thin;
+  scrollbar-color: var(--color-control) transparent;
 }
 
 /* The arrow of the system is too near the border */
@@ -89,7 +154,7 @@ select {
   outline-offset: 2px;
 }
 
-/* Its green is for a dark background, and around it the page can be light */
+/* Its color is for a dark background, and around it the page can be light */
 .always-dark:focus-visible {
   outline-offset: -2px;
 }
@@ -103,11 +168,15 @@ select {
 }
 
 @utility btn {
+  box-shadow: var(--bevel);
+
   @apply rounded-lg bg-line px-4 py-2 font-medium transition-[background-color,scale] duration-150 ease-out not-disabled:not-aria-disabled:active:scale-[0.97] hover:bg-line/70 disabled:opacity-60 aria-disabled:opacity-60;
 }
 
 /* A button with only an icon. It needs a `title` and an `aria-label`. */
 @utility btn-round {
+  box-shadow: var(--bevel);
+
   @apply grid size-11 shrink-0 place-items-center rounded-full bg-line transition-[background-color,scale] duration-150 ease-out not-disabled:not-aria-disabled:active:scale-[0.97] hover:bg-line/70 disabled:opacity-60 aria-disabled:opacity-60;
 }
 
@@ -121,7 +190,18 @@ select {
   @apply w-0 overflow-hidden opacity-0 group-hover/row:w-9 group-hover/row:opacity-100 group-has-focus-visible/row:w-9 group-has-focus-visible/row:opacity-100 has-aria-expanded:w-9 has-aria-expanded:opacity-100 pointer-coarse:w-9 pointer-coarse:opacity-100;
 }
 
-/* A server of the home page. The green border says which one the pointer or the keyboard is on. */
+/* It says that the row can be dragged, in the space before its icon. The whole row moves, but only here
+   the pointer is a hand, because a click on the rest opens something. A finger does not drag. */
+@utility row-grip {
+  @apply absolute inset-y-0 left-0 grid w-4 cursor-grab place-items-center text-muted opacity-40 transition-opacity group-hover/row:opacity-100 group-has-focus-visible/row:opacity-100 pointer-coarse:hidden;
+}
+
+/* A button of the title bar. Its size is the one of Windows. */
+@utility window-button {
+  @apply grid w-11.5 place-items-center text-muted transition-colors duration-100 hover:bg-line hover:text-text;
+}
+
+/* A server of the home page. The bright border says which one the pointer or the keyboard is on. */
 @utility server-card {
   @apply relative overflow-hidden rounded-2xl bg-raised outline-2 outline-transparent transition-[outline-color] duration-150 ease-out hover:outline-brand has-[.whole-card:focus-visible]:outline-brand;
 }
@@ -131,8 +211,78 @@ select {
   @apply text-left wrap-anywhere after:absolute after:inset-0 focus-visible:outline-none!;
 }
 
+/* What matters most in a page is cut as a gem: two bright faces over the color, and light from above */
 @utility btn-brand {
-  @apply bg-brand text-on-brand hover:bg-brand/85;
+  color: var(--on-fill);
+  background:
+    linear-gradient(
+      112deg,
+      transparent 24%,
+      color-mix(in oklab, var(--facet), transparent 84%) 24% 46%,
+      transparent 46% 68%,
+      color-mix(in oklab, var(--facet), transparent 90%) 68% 78%,
+      transparent 78%
+    ),
+    linear-gradient(var(--fill-top), var(--fill-bottom));
+  box-shadow:
+    inset 0 1px 0 color-mix(in oklab, var(--facet), transparent 55%),
+    inset 0 -2px 0 rgb(0 0 0 / 0.22),
+    var(--glow);
+
+  transition-property: box-shadow, scale;
+
+  /* Under the pointer, its border lights up and it comes a little nearer */
+  @media (hover: hover) and (pointer: fine) {
+    &:not(:disabled, [aria-disabled="true"]):hover {
+      box-shadow:
+        inset 0 1px 0 color-mix(in oklab, var(--facet), transparent 30%),
+        inset 0 -2px 0 rgb(0 0 0 / 0.22),
+        0 0 0 2px color-mix(in oklab, var(--color-brand), transparent 30%),
+        var(--glow);
+    }
+
+    &:not(:disabled, [aria-disabled="true"], :active):hover {
+      scale: var(--nearer);
+    }
+  }
+}
+
+/* The panel and the title bar are one surface, with the light of the main color in their corner. The
+   page is a sheet over it, with the light in the opposite one. */
+@utility surface {
+  background: radial-gradient(
+      38rem 14rem at 0 0,
+      color-mix(in oklab, var(--color-panel), var(--accent) 16%),
+      transparent
+    )
+    var(--color-panel);
+}
+
+@utility sheet {
+  background: radial-gradient(
+      52rem 26rem at 100% 0,
+      color-mix(in oklab, var(--color-base), var(--accent) 9%),
+      transparent
+    )
+    var(--color-base);
+}
+
+/* What floats over the page and lets its colors through */
+@utility glass {
+  background: color-mix(in oklab, var(--color-raised), transparent 22%);
+  backdrop-filter: blur(16px) saturate(1.3);
+}
+
+/* On Windows, the system itself takes what the user does here, as in its own bar: also a finger, a pen
+   and the menu of the right button. Tauri does it on Linux, where this means nothing. */
+.title-bar {
+  app-region: drag;
+}
+
+/* A menu can go over the bar, and there a click must choose and not move the window */
+.title-bar button,
+[popover] {
+  app-region: no-drag;
 }
 
 /* The user moves something, and the pointer can go over any part of the page */
@@ -259,7 +409,7 @@ select {
   transform: translateY(12px);
 }
 
-dialog[open] {
+dialog[open] .dialog-box {
   transition:
     transform 220ms var(--ease-out),
     opacity 220ms var(--ease-out);
@@ -271,6 +421,7 @@ dialog[open] {
 }
 
 dialog[open]::backdrop {
+  backdrop-filter: blur(6px);
   transition: opacity 220ms var(--ease-out);
 
   @starting-style {
@@ -280,6 +431,10 @@ dialog[open]::backdrop {
 
 /* Windows and Linux have an option to turn the motion off. What fades still fades. */
 @media (prefers-reduced-motion: reduce) {
+  :root {
+    --nearer: 1;
+  }
+
   @keyframes appear {
     from {
       opacity: 0;
@@ -303,7 +458,7 @@ dialog[open]::backdrop {
 
   .rise-enter-from,
   .rise-leave-to,
-  dialog[open] {
+  dialog[open] .dialog-box {
     transform: none;
   }
 
@@ -311,9 +466,57 @@ dialog[open]::backdrop {
     transition: none;
   }
 
-  dialog[open] {
+  dialog[open] .dialog-box {
     @starting-style {
       transform: none;
     }
+  }
+}
+
+/* The user can turn the motion of the app off. What goes on without an end stays still and whole, as
+   with the option of the system. */
+:root[data-motion="off"] {
+  --nearer: 1;
+
+  *,
+  ::before,
+  ::after,
+  ::backdrop {
+    transition-duration: 0s !important;
+    animation: none !important;
+  }
+
+  .busy-track.is-busy::after {
+    width: 100%;
+  }
+}
+
+/* And the blur, the shadows and the lights, which cost the most in a slow computer */
+:root[data-effects="off"] {
+  --glow: 0 0 #0000;
+
+  ::backdrop,
+  .glass {
+    backdrop-filter: none !important;
+  }
+
+  .glass {
+    background: var(--color-raised);
+  }
+
+  .surface {
+    background: var(--color-panel);
+  }
+
+  .sheet {
+    background: var(--color-base);
+  }
+
+  [class*="shadow-"] {
+    box-shadow: none;
+  }
+
+  [class*="blur-"] {
+    filter: none;
   }
 }

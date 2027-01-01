@@ -42,7 +42,7 @@ const CODES = [
     look: LOOKS[name],
   })),
 ];
-const GUIDE = ["codes", "order", "reset", "lists"] as const;
+const GUIDE = ["codes", "order", "reset"] as const;
 
 const field = useTemplateRef("field");
 const buttons = useTemplateRef("buttons");

@@ -31,6 +31,7 @@ use crate::{
     log4shell::Fix,
     network::Listens,
     new_server::{self, Arrived, CreateError, NewServer},
+    open,
     options::{self, PlayerLists},
     ping::Players,
     play_hours::{PlayHour, PlayHours},
@@ -1247,6 +1248,14 @@ impl Manager {
         let place = self.place(server);
         let listens = place.listens.unwrap_or(server.listens);
         Invitation::read(place.port.or(server.port), listens)
+    }
+
+    /// Opens the page of the router that the invitation names first. It looks for it again, so that
+    /// nobody else chooses the address.
+    pub fn open_router(&self, server: &Server) -> io::Result<()> {
+        let homes = self.invitation(server).homes;
+        let home = homes.first().ok_or(io::ErrorKind::NotFound)?;
+        open::open_router(home.router)
     }
 
     /// Asks services on the internet whether a running server answers from outside. They receive the

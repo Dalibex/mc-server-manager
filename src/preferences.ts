@@ -1,14 +1,25 @@
 import { computed, onScopeDispose, readonly, shallowRef, watchEffect } from "vue";
 import { useI18n } from "vue-i18n";
-import { savePreferences, setTrayTexts, type Preferences, type TrayTexts } from "./api";
+import {
+  ACCENTS,
+  savePreferences,
+  setTrayTexts,
+  type Accent,
+  type Preferences,
+  type TrayTexts,
+} from "./api";
 import { pickLocale } from "./i18n";
 
 const DEFAULTS: Preferences = {
   showSkins: false,
   theme: "system",
+  accent: "amethyst",
   language: "system",
   stayInTray: true,
   findUpdates: true,
+  animations: true,
+  effects: true,
+  hardwareAcceleration: true,
 };
 /** The page needs the look before the settings arrive, so that the window does not flash. The
  * settings of the app are the ones that count. */
@@ -19,17 +30,35 @@ export const preferences = readonly(current);
 
 function lastLook(): Partial<Preferences> {
   const text = localStorage.getItem(LAST_LOOK) ?? "";
-  const [theme, language] = text.split(" ");
+  const [theme, language, accent, ...off] = text.split(" ");
   return {
     ...((theme === "dark" || theme === "light") && { theme }),
     ...((language === "en" || language === "es") && { language }),
+    ...(isAccent(accent) && { accent }),
+    ...(off.includes("still") && { animations: false }),
+    ...(off.includes("flat") && { effects: false }),
   };
 }
 
-/** What the core read when the app opened. */
+function isAccent(name: string | undefined): name is Accent {
+  return ACCENTS.some((accent) => accent === name);
+}
+
+/** What the core read when the app opened. It gives the other settings too, which are not for here. */
 export function setPreferences(settings: Preferences) {
-  const { showSkins, theme, language, stayInTray, findUpdates } = settings;
-  current.value = { showSkins, theme, language, stayInTray, findUpdates };
+  const { showSkins, theme, accent, language, stayInTray, findUpdates } = settings;
+  const { animations, effects, hardwareAcceleration } = settings;
+  current.value = {
+    showSkins,
+    theme,
+    accent,
+    language,
+    stayInTray,
+    findUpdates,
+    animations,
+    effects,
+    hardwareAcceleration,
+  };
 }
 
 /** Each change waits for the one before, because it sends all the preferences. */
@@ -66,8 +95,17 @@ export function useLook() {
     document.documentElement.lang = locale.value;
   });
   watchEffect(() => {
-    const { theme, language } = current.value;
-    localStorage.setItem(LAST_LOOK, `${theme} ${language}`);
+    const { accent, animations, effects } = current.value;
+    Object.assign(document.documentElement.dataset, {
+      accent,
+      motion: animations ? "on" : "off",
+      effects: effects ? "on" : "off",
+    });
+  });
+  watchEffect(() => {
+    const { theme, language, accent, animations, effects } = current.value;
+    const off = [!animations && "still", !effects && "flat"].filter(Boolean);
+    localStorage.setItem(LAST_LOOK, [theme, language, accent, ...off].join(" "));
   });
   watchEffect(() => {
     /** The codes of an error with their texts. */

@@ -223,7 +223,7 @@ function askToRemove(group: ServerGroup) {
         />
         <h2
           v-else-if="hasLooseTitle"
-          class="px-3 pt-2 pb-1 text-sm font-semibold text-muted"
+          class="pt-2 pr-3 pb-1 pl-5.5 text-sm font-semibold text-muted"
           :class="{ 'sr-only': isCollapsed }"
         >
           {{ t("groups.none") }}
@@ -249,7 +249,7 @@ function askToRemove(group: ServerGroup) {
         </ul>
         <p
           v-else-if="group && !group.isClosed && !isCollapsed"
-          class="px-3 pb-2 text-sm text-muted"
+          class="pr-3 pb-2 pl-5.5 text-sm text-muted"
         >
           {{ t("groups.empty") }}
         </p>

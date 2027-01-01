@@ -4,6 +4,7 @@ import { useI18n } from "vue-i18n";
 import type { Preferences } from "../api";
 import { useErrorText } from "../errors";
 import { changePreferences, preferences } from "../preferences";
+import AccentChoice from "./AccentChoice.vue";
 import AppDialog from "./AppDialog.vue";
 import ChoiceGroup from "./ChoiceGroup.vue";
 import PanelButton from "./PanelButton.vue";
@@ -41,9 +42,10 @@ const languages = computed(
     ] as const,
 );
 
-/** Only Windows lets the app install its new version alone. */
+/** Only Windows lets the app install its new version alone, and choose what draws the page. */
+const isWindows = navigator.userAgent.includes("Windows");
 const updatesText = computed(() =>
-  t(navigator.userAgent.includes("Windows") ? "app.findUpdatesText" : "app.findUpdatesTextOther"),
+  t(isWindows ? "app.findUpdatesText" : "app.findUpdatesTextOther"),
 );
 </script>
 
@@ -72,11 +74,29 @@ const updatesText = computed(() =>
         :options="themes"
         @choose="change({ theme: $event })"
       />
+      <AccentChoice :chosen="preferences.accent" @choose="change({ accent: $event })" />
       <ChoiceGroup
         :chosen="preferences.language"
         :label="t('app.language')"
         :options="languages"
         @choose="change({ language: $event })"
+      />
+      <SettingCheck
+        :is-on="preferences.animations"
+        :text="t('app.animations')"
+        :save="(animations) => change({ animations })"
+      />
+      <SettingCheck
+        :is-on="preferences.effects"
+        :text="t('app.effects')"
+        :save="(effects) => change({ effects })"
+      />
+      <SettingCheck
+        v-if="isWindows"
+        :is-on="preferences.hardwareAcceleration"
+        :text="t('app.hardwareAcceleration')"
+        :note="t('app.hardwareAccelerationText')"
+        :save="(hardwareAcceleration) => change({ hardwareAcceleration })"
       />
       <SettingCheck
         :is-on="preferences.stayInTray"

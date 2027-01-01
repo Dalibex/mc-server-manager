@@ -3,7 +3,7 @@ import { effectScope, nextTick, shallowRef } from "vue";
 import * as api from "./api";
 import en from "./locales/en.json";
 import es from "./locales/es.json";
-import { ACCESS_TEXTS, addPortText, OUTSIDE_TEXTS, REACH_TEXTS, useInvite } from "./useInvite";
+import { addPortText, DANGER_TEXTS, OUTSIDE_TEXTS, REACH_TEXTS, useInvite } from "./useInvite";
 
 vi.mock("@tauri-apps/api/core", () => ({ invoke: vi.fn() }));
 vi.mock("vue-i18n", () => ({ useI18n: () => ({ t: (key: string) => key }) }));
@@ -113,12 +113,8 @@ test("does not send the user to something that is not on the page", async () => 
       if (!shown.value.includes("router")) expect(text).not.toContain("router");
     }
   }
-  // The page adds the advice to these only when it explains Hamachi
-  for (const { outside, router, hamachi } of [en.invite, es.invite]) {
-    const texts = [outside.ipv6, router.ipv6, router.sharedAddress];
-    expect(texts.filter((text) => text.includes("Hamachi"))).toEqual([]);
-    expect([hamachi.better, hamachi.instead].every((text) => text.includes("Hamachi"))).toBe(true);
-  }
+  // It can be there also without Hamachi
+  for (const { outside } of [en.invite, es.invite]) expect(outside.ipv6).not.toContain("Hamachi");
 });
 
 test("says that the answer can be an old one", async () => {
@@ -215,22 +211,18 @@ test("shows each thing when it arrives, and says that it waits for the others", 
   let answerOptions = (_: api.GameOptions) => {};
   const slowOptions = new Promise<api.GameOptions>((resolve) => (answerOptions = resolve));
   vi.mocked(api.gameOptions).mockReturnValueOnce(slowOptions);
-  const { addresses, isLoading, access, allowsFalseNames } = await open("stopped");
+  const { addresses, isLoading, dangers } = await open("stopped");
   expect([addresses.value, isLoading.value]).toEqual([found, false]);
-  expect([access.value, allowsFalseNames.value]).toEqual(["loading", false]);
+  expect(dangers.value).toEqual([]);
   answerOptions({ "white-list": "false" });
   await settle();
-  expect(access.value).toBe("off");
+  expect(dangers.value).toEqual(["noWhitelist"]);
 
   let answer = (_: api.Invitation) => {};
   const slow = new Promise<api.Invitation>((resolve) => (answer = resolve));
   vi.mocked(api.invitation).mockReturnValueOnce(slow);
   const page = await open("running");
-  expect([page.isLoading.value, page.step.value, page.access.value]).toEqual([
-    true,
-    "loading",
-    "on",
-  ]);
+  expect([page.isLoading.value, page.step.value]).toEqual([true, "loading"]);
   answer(found);
   await settle();
   expect([page.isLoading.value, page.step.value]).toEqual([false, "ask"]);
@@ -279,48 +271,34 @@ test("shows only what can work with the address where the server listens", async
 });
 
 test("reads the options as the game does", async () => {
-  for (const [options, access, isOpen] of [
-    [{ "white-list": "true", "online-mode": "true" }, "on", false],
-    [{ "white-list": "TRUE", "online-mode": "True" }, "on", false],
-    [{ "white-list": "false", "online-mode": "true" }, "off", false],
-    [{ "white-list": "true", "online-mode": "false" }, "on", true],
-    [{ "white-list": "FALSE", "online-mode": "FALSE" }, "off", true],
+  for (const [options, expected] of [
+    [{ "white-list": "true", "online-mode": "true" }, []],
+    [{ "white-list": "TRUE", "online-mode": "True" }, []],
+    [{ "white-list": "false", "online-mode": "true" }, ["noWhitelist"]],
+    [{ "white-list": "true", "online-mode": "false" }, ["falseNames"]],
+    [{ "white-list": "FALSE", "online-mode": "FALSE" }, ["noWhitelist", "falseNames"]],
     // For the game, only the word alone is true
-    [{ "white-list": "true ", "online-mode": "true " }, "off", true],
-    [{ "white-list": "yes", "online-mode": "" }, "off", true],
+    [{ "white-list": "true ", "online-mode": "true " }, ["noWhitelist", "falseNames"]],
+    [{ "white-list": "yes", "online-mode": "" }, ["noWhitelist", "falseNames"]],
     // It adds the ones that are missing: without a whitelist, and with a check of the accounts
-    [{ motd: "Hi" }, "off", false],
+    [{ motd: "Hi" }, ["noWhitelist"]],
     // The server has not created its file yet
-    [{}, "unknown", false],
+    [{}, ["unknown"]],
   ] as const) {
     vi.mocked(api.gameOptions).mockResolvedValue(options);
-    const page = await open("stopped");
-    expect([page.access.value, page.allowsFalseNames.value], JSON.stringify(options)).toEqual([
-      access,
-      isOpen,
-    ]);
+    const { dangers } = await open("stopped");
+    expect(dangers.value, JSON.stringify(options)).toEqual(expected);
   }
 });
 
 test("a volume of Docker hides the whitelist and the check of the accounts", async () => {
   vi.mocked(api.gameOptions).mockRejectedValueOnce("code:notFound");
-  expect((await open("stopped")).access.value).toBe("unknown");
+  expect((await open("stopped")).dangers.value).toEqual(["unknown"]);
   vi.mocked(api.gameOptions).mockClear();
-  expect((await open("stopped", null)).access.value).toBe("unknown");
+  expect((await open("stopped", null)).dangers.value).toEqual(["unknown"]);
   expect(api.gameOptions).not.toHaveBeenCalled();
   expect(es.invite.access.unknown).toMatch(/whitelist.*cuentas/);
   expect(en.invite.access.unknown).toMatch(/whitelist.*accounts/);
-});
-
-test("the address of Hamachi needs the port unless it is the usual one", async () => {
-  const text = async (changes: Partial<api.Invitation>) => {
-    vi.mocked(api.invitation).mockResolvedValue({ ...found, ...changes });
-    return (await open("stopped")).hamachiText.value;
-  };
-  expect(await text({})).toBe("invite.hamachi.addressAndPort");
-  expect(await text({ port: 25565 })).toBe("invite.hamachi.address");
-  expect(await text({ port: null })).toBe("invite.hamachi.address");
-  expect(await text({ hamachi: "25.10.20.30:25570" })).toBe("invite.hamachi.yours");
 });
 
 test("the step of the router keeps what the app knows", () => {
@@ -347,7 +325,7 @@ const textOf = (texts: object, key: string) =>
 
 test("every state has its own text in both languages", () => {
   for (const texts of [en, es]) {
-    for (const keys of [OUTSIDE_TEXTS, ACCESS_TEXTS, REACH_TEXTS]) {
+    for (const keys of [OUTSIDE_TEXTS, DANGER_TEXTS, REACH_TEXTS]) {
       const all = Object.values(keys).map((key) => textOf(texts, key));
       expect(all.every((text) => typeof text === "string" && text)).toBe(true);
       expect(new Set(all).size).toBe(all.length);

@@ -92,7 +92,6 @@ async function addWritten(list: ListName) {
         <div class="flex flex-wrap items-start justify-between gap-3">
           <div>
             <h3 :id="`${id}-${list}`" class="font-medium">{{ t(`access.${list}`) }}</h3>
-            <p class="text-sm text-muted">{{ t(`access.${list}Text`) }}</p>
             <p v-if="list === 'whitelist'" role="status" class="text-sm text-muted">
               {{ isReloaded ? t("access.reloaded") : "" }}
             </p>

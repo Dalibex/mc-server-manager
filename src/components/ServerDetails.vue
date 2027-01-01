@@ -55,8 +55,6 @@ const emit = defineEmits<{
   /** The user has read why the last action failed. */
   forgetFailure: [];
 }>();
-/** The page to invite friends is on the screen, in the place of the rest. */
-const isInviting = defineModel<boolean>("inviting", { required: true });
 const { t, d } = useI18n();
 
 const errorText = useErrorText();
@@ -65,6 +63,7 @@ const TABS = [
   "summary",
   "console",
   "players",
+  "invite",
   "access",
   "backups",
   "tasks",
@@ -80,6 +79,7 @@ const tabTexts = computed(() => ({
   summary: t("tabs.summary"),
   console: t("tabs.console"),
   players: t("tabs.players"),
+  invite: t("tabs.invite"),
   access: t("tabs.access"),
   backups: t("tabs.backups"),
   tasks: t("tabs.tasks"),
@@ -136,11 +136,6 @@ function forgetFailure() {
   controls.value?.focus();
 }
 
-function openAccess() {
-  tab.value = "access";
-  isInviting.value = false;
-}
-
 const port = computed(() => state?.port ?? server.port);
 const isOff = computed(() => state?.state === "stopped");
 const reason = computed(() => (state && "reason" in state ? state.reason : null));
@@ -161,15 +156,7 @@ async function goTo(name: (typeof TABS)[number]) {
 </script>
 
 <template>
-  <ServerInvite
-    v-if="isInviting"
-    :key="`invite-${server.path}`"
-    :server="server"
-    :state="state"
-    @back="isInviting = false"
-    @open-access="openAccess"
-  />
-  <article v-else class="flex min-h-full flex-col gap-5">
+  <article class="flex min-h-full flex-col gap-5">
     <header class="grid grid-cols-[minmax(0,1fr)] gap-3">
       <!-- A narrow window needs the room for the name and the buttons -->
       <div class="@container overflow-hidden rounded-2xl bg-raised">
@@ -188,13 +175,13 @@ async function goTo(name: (typeof TABS)[number]) {
             <div class="flex min-w-0 items-center gap-4">
               <button
                 type="button"
-                class="group/icon relative grid size-14 shrink-0 place-items-center rounded-xl bg-line transition-colors not-disabled:hover:bg-line/70"
+                class="group/icon relative grid size-18 shrink-0 place-items-center rounded-xl bg-line transition-colors not-disabled:hover:bg-line/70"
                 :disabled="server.data === null"
                 :aria-label="t('icon.change')"
                 :title="server.data === null ? undefined : t('icon.change')"
                 @click="isChoosingIcon = true"
               >
-                <ServerIcon :server="server" class="size-10" :class="{ breathing: isChanging }" />
+                <ServerIcon :server="server" class="size-14" :class="{ breathing: isChanging }" />
                 <span
                   v-if="server.data !== null"
                   class="absolute -right-1.5 -bottom-1.5 grid size-6 place-items-center rounded-full border-2 border-raised bg-line text-muted transition-colors group-hover/icon:text-text"
@@ -225,24 +212,19 @@ async function goTo(name: (typeof TABS)[number]) {
                 </p>
               </div>
             </div>
-            <div class="flex flex-wrap items-center gap-2">
-              <button type="button" class="btn btn-brand" @click="isInviting = true">
-                {{ t("invite.action") }}
-              </button>
-              <ServerControls
-                v-if="state"
-                ref="controls"
-                :key="server.path"
-                :name="server.name"
-                :state="state"
-                :names="onlineNames"
-                :busy="busy || waitText !== null"
-                @start="emit('start')"
-                @stop="emit('stop')"
-                @restart="emit('restart')"
-                @kill="emit('kill')"
-              />
-            </div>
+            <ServerControls
+              v-if="state"
+              ref="controls"
+              :key="server.path"
+              :name="server.name"
+              :state="state"
+              :names="onlineNames"
+              :busy="busy || waitText !== null"
+              @start="emit('start')"
+              @stop="emit('stop')"
+              @restart="emit('restart')"
+              @kill="emit('kill')"
+            />
           </div>
         </div>
       </div>
@@ -331,6 +313,13 @@ async function goTo(name: (typeof TABS)[number]) {
         :state="state"
         :online="online"
         :online-count="onlineCount"
+      />
+      <ServerInvite
+        v-else-if="tab === 'invite'"
+        :key="`invite-${server.path}`"
+        :server="server"
+        :state="state"
+        @go="goTo"
       />
       <ServerAccess
         v-else-if="tab === 'access'"

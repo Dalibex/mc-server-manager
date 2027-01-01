@@ -14,13 +14,16 @@ use std::{
 use mcsm_core::{Closing, Manager as Servers, NeedsApp, StartRequest, Status, WantedStart};
 use serde::Serialize;
 use tauri::{
-    AppHandle, Emitter, Manager, State, WebviewWindowBuilder, Window,
+    AppHandle, Emitter, Manager, State, Window,
     image::Image,
     tray::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent},
 };
 use tauri_plugin_dialog::{DialogExt, MessageDialogButtons, MessageDialogKind};
 
-use crate::tray::{self, Action, Entry, Losses, TrayTexts};
+use crate::{
+    tray::{self, Action, Entry, Losses, TrayTexts},
+    window,
+};
 
 const TRAY: &str = "background";
 
@@ -688,6 +691,10 @@ pub fn take_wanted_start(background: State<'_, Background>) -> Option<WantedStar
 
 /// Shows the window, or creates it again after `keep_in_background`.
 pub fn open_window(app: &AppHandle) {
+    // The first one is about to appear
+    if app.try_state::<window::HasOpened>().is_none() {
+        return;
+    }
     let app = app.clone();
     // On Windows, creating a window inside an event blocks the app
     thread::spawn(move || show_window(app));
@@ -710,12 +717,8 @@ pub fn show_window(app: AppHandle) {
             let _ = window.set_focus();
             return;
         }
-        let Some(config) = app.config().app.windows.first() else {
-            return;
-        };
         servers.stay_open(|| background.is_active.store(false, Ordering::SeqCst));
-        let window = WebviewWindowBuilder::from_config(&app, config).and_then(|w| w.build());
-        if window.is_ok() {
+        if window::open(&app).is_ok() {
             // The new window has the color of the dark theme
             if let Ok(settings) = crate::load_settings(app.clone()) {
                 crate::apply_theme(&app, settings.preferences.theme);

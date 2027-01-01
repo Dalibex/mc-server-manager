@@ -56,24 +56,3 @@ test("the page of a new server stays while the list changes", async () => {
   await load();
   expect(page.value).toBe("home");
 });
-
-test("the page of the invitations belongs to the server on the screen", async () => {
-  const { load, select, goHome, isInviting } = open();
-  await load("alpha", "beta");
-  const [alpha, beta] = list("alpha", "beta");
-  for (const leave of [
-    () => select(beta),
-    // The user presses the same server in the panel
-    () => select(alpha),
-    () => goHome(),
-    () => load("beta"),
-  ]) {
-    await load("alpha", "beta");
-    select(alpha);
-    isInviting.value = true;
-    await load("alpha", "beta");
-    expect(isInviting.value).toBe(true);
-    await leave();
-    expect(isInviting.value).toBe(false);
-  }
-});

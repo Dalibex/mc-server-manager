@@ -4,6 +4,7 @@ mod settings;
 mod shutdown;
 mod tray;
 mod updates;
+mod window;
 
 use std::{
     collections::BTreeMap,
@@ -15,9 +16,9 @@ use std::{
 use background::Background;
 use mcsm_core::{
     Arrived, Backup, ComposeOptions, ConsoleLines, CrashReport, CreateError, DockerUsage,
-    GameVersions, IconPlace, Invitation, KnownPlayer, LaunchChanges, LaunchOptions, Link, Manager,
-    NeedsApp, NewServer, Offer, Outside, Place, PlayHour, PlayerLists, PlayerTime, PortUser,
-    Proposal, Release, Server, ServerState, ServerTasks, Skins, StartAgain, StartProblem,
+    GameStone, GameVersions, IconPlace, Invitation, KnownPlayer, LaunchChanges, LaunchOptions,
+    Link, Manager, NeedsApp, NewServer, Offer, Outside, Place, PlayHour, PlayerLists, PlayerTime,
+    PortUser, Proposal, Release, Server, ServerState, ServerTasks, Skins, StartAgain, StartProblem,
     StartRequest, Task, UsageHistory, WorkError, WorldTimes, explain, json_file,
 };
 use serde::Serialize;
@@ -44,7 +45,7 @@ fn change_settings(app: &AppHandle, change: impl FnOnce(&mut Settings)) -> Resul
     settings::change(&settings_file(app)?, change).map_err(explain)
 }
 
-/// The title bar and the color behind the page. The page follows them for the theme of the system.
+/// The menus of the system and the color behind the page. The page follows them for the theme of the system.
 fn apply_theme(app: &AppHandle, theme: Theme) {
     let theme = match theme {
         Theme::System => None,
@@ -59,11 +60,11 @@ fn apply_theme(app: &AppHandle, theme: Theme) {
     }
 }
 
-/// The same color as `--color-base` in `src/style.css`. It shows before the page and around it.
+/// The same color as `--color-panel` in `src/style.css`, with the usual main color. It shows before the page and around it.
 fn paint_background(window: &WebviewWindow, theme: tauri::Theme) {
     let color = match theme {
-        tauri::Theme::Light => Color(242, 244, 247, 255),
-        _ => Color(22, 24, 28, 255),
+        tauri::Theme::Light => Color(227, 225, 241, 255),
+        _ => Color(35, 34, 46, 255),
     };
     let _ = window.set_background_color(Some(color));
 }
@@ -582,6 +583,13 @@ fn game_items(language: String) -> Result<Response, String> {
     Ok(Response::new(answer))
 }
 
+/// Returns the bytes of a PNG file, and none without the game.
+#[tauri::command(async)]
+fn game_stone(stone: GameStone) -> Result<Response, String> {
+    let picture = mcsm_core::game_stone(stone).map_err(explain)?;
+    Ok(Response::new(picture.unwrap_or_default()))
+}
+
 /// The interface makes the PNG file, of 64 by 64, from the image that the user chooses.
 #[tauri::command(async)]
 fn save_server_icon(known: State<'_, Known>, server: PathBuf, icon: Vec<u8>) -> Result<(), String> {
@@ -678,6 +686,16 @@ fn open_mods(known: State<'_, Known>, server: PathBuf) -> Result<(), String> {
 #[tauri::command(async)]
 fn open_link(link: Link) -> Result<(), String> {
     mcsm_core::open_link(link).map_err(explain)
+}
+
+/// Opens the page of the router of this computer in the browser of the user.
+#[tauri::command(async)]
+fn open_router(
+    manager: State<'_, Manager>,
+    known: State<'_, Known>,
+    server: PathBuf,
+) -> Result<(), String> {
+    manager.open_router(&known.get(&server)?).map_err(explain)
 }
 
 /// The addresses of this computer for the people who want to join a server.
@@ -880,6 +898,7 @@ pub fn run() {
             save_server_icon,
             remove_server_icon,
             game_items,
+            game_stone,
             server_banner,
             save_server_banner,
             remove_server_banner,
@@ -889,6 +908,7 @@ pub fn run() {
             open_compose_file,
             open_folder,
             open_link,
+            open_router,
             invitation,
             check_from_outside,
             world_times,
@@ -928,9 +948,15 @@ pub fn run() {
             updates::watch(app.handle().clone());
             #[cfg(windows)]
             shutdown::watch(app.handle().clone());
-            if let Ok(settings) = load_settings(app.handle().clone()) {
-                apply_theme(app.handle(), settings.preferences.theme);
-            }
+            let preferences = load_settings(app.handle().clone())
+                .unwrap_or_default()
+                .preferences;
+            #[cfg(windows)]
+            app.manage(window::Graphics {
+                use_card: preferences.hardware_acceleration,
+            });
+            window::open_first(app.handle())?;
+            apply_theme(app.handle(), preferences.theme);
             Ok(())
         })
         .on_menu_event(|app, event| background::press(app, event.id().as_ref()))

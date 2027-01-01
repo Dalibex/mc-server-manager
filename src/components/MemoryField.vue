@@ -11,7 +11,7 @@ const { mb, min, max, step, save } = defineProps<{
   max: number;
   step: number;
   /** Where the current amount comes from. */
-  source: string;
+  source?: string;
   /** Returns whether it went well. */
   save: (mb: number) => Promise<boolean>;
 }>();
@@ -135,7 +135,7 @@ function move(event: Event, isEnd: boolean) {
         {{ memoryText(amount) }}
       </button>
     </div>
-    <p :id="`${id}-help`" class="text-sm" :class="problem ? 'text-warn' : 'text-muted'">
+    <p :id="`${id}-help`" class="text-sm text-warn" :class="{ 'sr-only': !problem }">
       <span v-if="problem" role="alert">{{ problem }}</span>
       <template v-else>
         {{ t("launch.memoryHelp", { min: gigabytes(min), max: most }) }}

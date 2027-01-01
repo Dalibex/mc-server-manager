@@ -5,7 +5,7 @@ import { useId } from "vue";
 const { isOn, save } = defineProps<{
   isOn: boolean;
   text: string;
-  note: string;
+  note?: string;
   save: (isOn: boolean) => Promise<void>;
 }>();
 const id = useId();
@@ -26,12 +26,12 @@ async function change(event: Event) {
       type="checkbox"
       class="mt-1 size-4 shrink-0"
       :checked="isOn"
-      :aria-describedby="`${id}-text`"
+      :aria-describedby="note && `${id}-text`"
       @change="change"
     />
     <div>
       <label :for="id" class="text-text">{{ text }}</label>
-      <p :id="`${id}-text`" class="text-sm">{{ note }}</p>
+      <p v-if="note" :id="`${id}-text`" class="text-sm">{{ note }}</p>
     </div>
   </div>
 </template>

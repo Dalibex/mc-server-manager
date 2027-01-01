@@ -147,7 +147,7 @@ const changing = shallowRef<Server | null>(null);
       </ul>
       <section v-if="off.length" class="grid gap-3">
         <h3 v-if="on.length" class="font-medium text-muted">{{ offTitle }}</h3>
-        <ul class="grid gap-3">
+        <ul class="@container grid gap-3">
           <HomeRow
             v-for="item in off"
             :key="item.server.path"

@@ -37,7 +37,7 @@ async function press() {
 <template>
   <PanelButton
     class="btn"
-    :class="{ 'text-brand': state === 'done' }"
+    :class="{ 'text-good': state === 'done' }"
     :text="text"
     :is-collapsed="isCollapsed"
     :disabled="disabled && state !== 'busy'"

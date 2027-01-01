@@ -2,6 +2,7 @@
 import { computed } from "vue";
 import { useI18n } from "vue-i18n";
 import type { Server, ServerState } from "../api";
+import GripDots from "./GripDots.vue";
 import MenuButton from "./MenuButton.vue";
 import MenuItem from "./MenuItem.vue";
 import PanelHelp from "./PanelHelp.vue";
@@ -51,14 +52,14 @@ function moveTo(other: number | null) {
       isDragged
         ? 'outline-2 -outline-offset-2 outline-control outline-dashed *:opacity-0'
         : 'hover:bg-raised',
-      { 'bg-raised': isSelected && !isDragged },
+      { 'bg-brand/15!': isSelected && !isDragged },
     ]"
     :data-path="server.path"
   >
     <button
       type="button"
       class="relative flex min-w-0 flex-1 items-center gap-3 rounded-lg py-2 text-left focus-visible:-outline-offset-2"
-      :class="isCollapsed ? 'justify-center' : 'px-3'"
+      :class="isCollapsed ? 'justify-center' : 'pr-3 pl-5.5'"
       :aria-current="isSelected ? 'true' : undefined"
       aria-keyshortcuts="Alt+ArrowUp Alt+ArrowDown"
       :title="title"
@@ -67,6 +68,7 @@ function moveTo(other: number | null) {
       @keydown.alt.up.exact.prevent="emit('step', -1)"
       @keydown.alt.down.exact.prevent="emit('step', 1)"
     >
+      <span v-if="!isCollapsed" class="row-grip"><GripDots class="h-3" /></span>
       <ServerIcon :server="server" class="size-8" />
       <ServerStatus
         v-if="isCollapsed"

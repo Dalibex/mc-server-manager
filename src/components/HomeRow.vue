@@ -33,13 +33,18 @@ const backup = computed(() => {
   if (times.backup === "none") return t("home.backup.none");
   return t(`home.backup.${dayOf(times.backup, now)}`, { date: d(times.backup, "day") });
 });
+const lastTimes = computed(() => [closed.value, backup.value].filter(Boolean).join(". "));
+/** A long text does not fit in its line. The button covers the card, so its title has all of them. */
+const title = computed(() =>
+  [item.server.name, item.warning, item.note, lastTimes.value].filter(Boolean).join("\n"),
+);
 </script>
 
 <template>
-  <li class="server-card flex items-center gap-4 pr-4">
+  <li class="server-card flex h-28 items-center gap-4 pr-4">
     <!-- Over the button of the card, to know when the pointer is on the banner -->
     <div
-      class="group/banner relative z-10 min-h-20 w-32 shrink-0 self-stretch sm:w-44"
+      class="group/banner relative z-10 w-36 shrink-0 self-stretch @2xl:w-52"
       @click="emit('open')"
     >
       <ServerBanner :server="item.server" class="absolute! inset-0" />
@@ -49,18 +54,22 @@ const backup = computed(() => {
         @click.stop="emit('changeBanner')"
       />
     </div>
-    <ServerIcon :server="item.server" class="size-9" />
-    <div class="min-w-0 flex-1 py-3">
-      <h3 class="font-semibold">
-        <button type="button" class="whole-card" @click="emit('open')">
-          <span class="line-clamp-2">{{ item.server.name }}</span>
+    <ServerIcon :server="item.server" class="size-12" />
+    <!-- One line for each text, so that every row has the same height -->
+    <div class="min-w-0 flex-1">
+      <h3 class="text-lg font-semibold">
+        <button
+          type="button"
+          class="whole-card block max-w-full truncate"
+          :title="title"
+          @click="emit('open')"
+        >
+          {{ item.server.name }}
         </button>
       </h3>
-      <p v-if="item.warning" class="text-sm text-warn">{{ item.warning }}</p>
-      <p v-if="item.note" class="text-sm wrap-anywhere text-muted">{{ item.note }}</p>
-      <p v-if="closed || backup" class="text-sm text-muted">
-        {{ [closed, backup].filter(Boolean).join(". ") }}
-      </p>
+      <p v-if="item.warning" class="truncate text-sm text-warn">{{ item.warning }}</p>
+      <p v-if="item.note" class="truncate text-sm text-muted">{{ item.note }}</p>
+      <p v-if="lastTimes" class="truncate text-sm text-muted">{{ lastTimes }}</p>
       <p v-else-if="!item.state || !looksClosed(item.state)" class="text-sm">
         <ServerStatus :status="item.state" />
       </p>

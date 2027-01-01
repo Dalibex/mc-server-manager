@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { onBeforeUnmount, onMounted, useId, useTemplateRef } from "vue";
+import TitleBar from "./TitleBar.vue";
 
 defineProps<{ title: string }>();
 const emit = defineEmits<{ close: [] }>();
@@ -12,15 +13,25 @@ onMounted(() => dialog.value?.showModal());
 onBeforeUnmount(() => dialog.value?.close());
 </script>
 
+<!-- It fills the window, because nothing out of an open dialog answers, and the user must still be able
+     to move and close the window -->
 <template>
   <dialog
     ref="dialog"
     :aria-labelledby="titleId"
-    class="m-auto w-full max-w-xl overscroll-contain rounded-2xl border border-line bg-panel p-6 text-text backdrop:bg-black/60"
+    class="size-full max-h-none max-w-none grid-rows-[auto_minmax(0,1fr)] bg-transparent text-text outline-none backdrop:bg-black/60 open:grid"
     @close="emit('close')"
   >
-    <h1 :id="titleId" class="text-lg font-semibold wrap-anywhere">{{ title }}</h1>
-    <div class="mt-2 grid grid-cols-[minmax(0,1fr)] gap-3 wrap-anywhere text-muted"><slot /></div>
-    <div class="mt-6 flex flex-wrap justify-end gap-2"><slot name="actions" /></div>
+    <div class="row-start-2 grid min-h-0 place-items-center p-4">
+      <div
+        class="dialog-box max-h-full w-full max-w-xl overflow-y-auto overscroll-contain rounded-2xl border border-line bg-panel p-6"
+      >
+        <h1 :id="titleId" class="text-lg font-semibold wrap-anywhere">{{ title }}</h1>
+        <div class="mt-2 grid grid-cols-[minmax(0,1fr)] gap-3 wrap-anywhere text-muted"><slot /></div>
+        <div class="mt-6 flex flex-wrap justify-end gap-2"><slot name="actions" /></div>
+      </div>
+    </div>
+    <!-- After the rest, so that the focus begins in the question -->
+    <TitleBar class="row-start-1" />
   </dialog>
 </template>

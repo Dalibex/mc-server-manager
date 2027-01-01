@@ -2,6 +2,7 @@
 
 use std::{
     env, fs, io,
+    net::Ipv4Addr,
     path::{Path, PathBuf},
     process::{Command, Stdio},
     thread,
@@ -69,17 +70,27 @@ pub fn open_mods(data: &Path) -> io::Result<()> {
 
 /// Opens a page in the browser of the user.
 pub fn open_link(link: Link) -> io::Result<()> {
-    start(browser(link))
+    start(browser(link.address()))
 }
 
-fn browser(link: Link) -> Command {
+/// Opens the page of a router of this computer in the browser of the user.
+pub(crate) fn open_router(router: Ipv4Addr) -> io::Result<()> {
+    start(browser(&page_of(router)))
+}
+
+/// Routers in a home seldom have a certificate. The ones that have it send the browser to it.
+fn page_of(router: Ipv4Addr) -> String {
+    format!("http://{router}")
+}
+
+fn browser(address: &str) -> Command {
     // Both programs give a link to the browser that the user has chosen
     let mut command = if cfg!(windows) {
         Command::new(windows_folder().join("explorer.exe"))
     } else {
         Command::new("xdg-open")
     };
-    command.arg(link.address());
+    command.arg(address);
     command
 }
 
@@ -144,9 +155,10 @@ mod tests {
     #[test]
     fn opens_only_the_links_of_the_app() {
         let link: Link = serde_json::from_str(r#""hamachi""#).unwrap();
-        let command = browser(link);
+        let command = browser(link.address());
         let arguments: Vec<_> = command.get_args().collect();
         assert_eq!(arguments, ["https://vpn.net"]);
+        assert_eq!(page_of([192, 168, 1, 1].into()), "http://192.168.1.1");
         assert!(serde_json::from_str::<Link>(r#""https://example.com""#).is_err());
     }
 

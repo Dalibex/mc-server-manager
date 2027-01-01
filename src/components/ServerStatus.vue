@@ -12,7 +12,7 @@ const { t } = useI18n();
 
 const colors = {
   checking: "bg-line",
-  running: "bg-brand",
+  running: "bg-good",
   starting: "bg-warn",
   stopping: "bg-warn",
   stopped: "bg-danger",

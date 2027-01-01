@@ -25,11 +25,16 @@ This file lists the changes that a user of the app can notice. It follows [Keep 
 - The players who are inside are in the summary with their faces, and with how long each one has been playing.
 - Tasks for each server: a restart, a message in the chat or a command, at the hour and on the days that you choose. A restart can warn the players and wait until nobody plays. The app has to be open, or in the hidden icons.
 - Option to start a server again when it closes by itself, without Docker. Its summary then says when it closed and why, until you have read it.
-- Button that opens a page to invite friends to a server. It has the address for the people in your home and the one for the people outside, and checks from the internet whether the server answers, only when you ask for it. It explains how to do it with Hamachi or with the router, and says whether the whitelist is on.
+- Tab to invite friends to a server, with the address for each way to play: in your home, with Hamachi, or through the router. It checks from the internet whether the server answers, only when you ask for it, and warns you if anybody can join.
+- Options to turn off the animations, the blur with the shadows and, on Windows, the hardware acceleration, for a slow computer.
 
 ### Changed
 
 - The app opens on the home page, and no longer on the first server.
+- Shorter texts. The app explains errors, dangers and what leaves your computer, and little more. The question before a restore no longer says how much space the saved world takes.
+- The options of `server.properties` are together in one card, with the search on top.
+- The app has its own title bar, with its icon and its name, and the page has a round corner.
+- The main color of the app is amethyst. You can choose emerald, diamond, cherry or copper in the settings of the app. Green only means that something goes well. If you have Minecraft installed, the title bar shows the stone of your color.
 - The question before a stop or a restart says so when the app does not know whether somebody is inside.
 
 ### Fixed

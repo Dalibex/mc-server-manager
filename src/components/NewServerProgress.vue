@@ -40,8 +40,7 @@ const amount = computed(() => {
       <p role="status">{{ step }}</p>
       <p class="tabular-nums">{{ amount }}</p>
     </div>
-    <div class="flex flex-wrap items-center justify-between gap-3">
-      <p class="min-w-0 flex-1 basis-64 text-sm text-muted">{{ t("newServer.goesOn") }}</p>
+    <div class="flex justify-end">
       <button type="button" class="btn" :disabled="creation.isCancelling" @click="cancelNewServer">
         {{ t("cancel") }}
       </button>

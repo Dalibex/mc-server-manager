@@ -97,15 +97,10 @@ test("an hour without data does not look like one without players", async () => 
 
 test("without three days of data, the page says that the app needs some days", async () => {
   const empty = await render(PlayWeek, { hours: [] });
-  expect(empty).toContain("Lleva menos de 1 hora midiendo.");
+  expect(empty).toContain("La app necesita unos días para saberlo.");
   expect(empty).not.toContain("<table");
-  expect(await render(PlayWeek, { hours: daysFrom(2, () => 1) })).toContain(
-    "Lleva 48 horas midiendo.",
-  );
-  i18n.global.locale.value = "en";
-  expect(await render(PlayWeek, { hours: daysFrom(1, () => 1).slice(0, 1) })).toContain(
-    "It has measured for 1 hour.",
-  );
+  const short = await render(PlayWeek, { hours: daysFrom(2, () => 1) });
+  expect(short).toContain("La app necesita unos días para saberlo.");
 });
 
 const player = (name: string | null, hours: number, lastSeen: Date | null): PlayerTime => ({

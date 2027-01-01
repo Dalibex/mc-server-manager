@@ -12,9 +12,6 @@ import {
 import { useErrorText } from "./errors";
 import { isTrue } from "./gameFields";
 
-/** The game adds this port by itself. */
-const USUAL_PORT = 25565;
-
 /** What the page says about the server from outside. */
 export const OUTSIDE_TEXTS = {
   loading: "invite.outside.loading",
@@ -39,13 +36,13 @@ export const OUTSIDE_TEXTS = {
   noInternet: "invite.outside.noInternet",
 } as const satisfies Record<Outside["result"], string> & Record<string, string>;
 
-/** Whether the whitelist is on. */
-export const ACCESS_TEXTS = {
-  loading: "invite.access.loading",
-  on: "invite.access.on",
-  off: "invite.access.off",
+/** What to know before the port is open for everybody. */
+export const DANGER_TEXTS = {
+  noWhitelist: "invite.access.noWhitelist",
+  falseNames: "invite.access.falseNames",
   unknown: "invite.access.unknown",
 } as const;
+export type Danger = keyof typeof DANGER_TEXTS;
 
 /** Why the page does not show all the addresses. */
 export const REACH_TEXTS = {
@@ -183,19 +180,16 @@ export function useInvite(server: () => Server, state: () => ServerState | undef
     isChecking.value = false;
   });
 
-  const access = computed<keyof typeof ACCESS_TEXTS>(() => {
-    if (options.value === undefined) return "loading";
+  const dangers = computed<Danger[]>(() => {
+    const now = options.value;
+    if (now === undefined) return [];
     // Without any option, the server has not created its file yet
-    if (options.value === null || !Object.keys(options.value).length) return "unknown";
-    return isTrue(options.value["white-list"] ?? "false") ? "on" : "off";
-  });
-  /** The server does not check the accounts of Minecraft. */
-  const allowsFalseNames = computed(() => !isTrue(options.value?.["online-mode"] ?? "true"));
-
-  const hamachiText = computed(() => {
-    if (addresses.value?.hamachi) return "invite.hamachi.yours";
-    const port = addresses.value?.port ?? USUAL_PORT;
-    return port === USUAL_PORT ? "invite.hamachi.address" : "invite.hamachi.addressAndPort";
+    if (now === null || !Object.keys(now).length) return ["unknown"];
+    const found: Danger[] = [];
+    if (!isTrue(now["white-list"] ?? "false")) found.push("noWhitelist");
+    // The server does not check the accounts of Minecraft
+    if (!isTrue(now["online-mode"] ?? "true")) found.push("falseNames");
+    return found;
   });
 
   return {
@@ -214,8 +208,6 @@ export function useInvite(server: () => Server, state: () => ServerState | undef
     canCheck,
     failure,
     check,
-    access,
-    allowsFalseNames,
-    hamachiText,
+    dangers,
   };
 }

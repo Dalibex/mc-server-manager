@@ -16,6 +16,15 @@ The core is separate so that another front end, such as a web page for a phone, 
 
 The app opens no network port.
 
+## Window
+
+The app draws its own title bar, with its icon, its name and the three buttons of a window. The side panel and the bar are one surface, and the page is a sheet with a round corner over it.
+
+- **The system still does the work.** On Windows, the bar is a caption for the system (`app-region`), so a drag, a double click, a finger and the menu of the right button work as in any window. On Linux, Tauri moves the window. On both, Tauri changes its size from the borders.
+- **The menu of Windows 11 with the places for a window does not open from the button to maximize.** The page cannot tell Windows which button that is. The menu still opens with the Windows key and Z, and when the user drags the window to the top of the screen.
+- **The bar also works with a question open.** Nothing out of an open dialog answers, so each dialog fills the window and has the bar too. The user can move the window to read something behind it, and a second X answers the question before the app closes.
+- **The buttons do not take the focus**, as the ones of the system. The keyboard has Alt and F4, and the Windows key with the arrows.
+
 ## Detection
 
 The app looks at the direct subfolders of the folder that the user chooses:
@@ -222,7 +231,7 @@ The user puts the servers of the side panel in groups and in any order. The home
 - **The time of each player starts when the app first sees the name.** If the player was already inside, the app says "more than". A name can be missing in one check, and a server can fail to answer for some moments, and the time goes on. After three minutes without a look, such as with the computer asleep, the app no longer knows and says "more than" again. A restart begins again, but the app cannot see one of a container that happens between two looks.
 - **An answer without a number of players is not an empty server.** The app then asks with `list` if it can, or says that the server does not tell. Some plugins write messages in the place of the names, so if one of them cannot be a name, or if there are more names than players, the app takes none.
 - **The skins come from Mojang.** The core asks for them, because the interface cannot reach the internet. We do not use other web services for them, because they would receive the names of the players.
-- **A server without account check invents the identifiers**, so the app looks for the skin by name. It can be the skin of another person with that name, and the app says so.
+- **A server without account check invents the identifiers**, so the app looks for the skin by name. It can be the skin of another person with that name.
 - **The hours of each player come from the statistics of the world**, so they also have the time from before the app. The game has changed the name of that count twice, and Minecraft 26.1 moved the files to `players/stats`. The names come from `usercache.json`, so a player who has not come for a month has no name. Two accounts with the same name count as one player.
 
 ## When people play
@@ -237,7 +246,7 @@ A table with the days of the week and the hours shows the average of players in 
 
 ## Invite friends
 
-The page of a server has a button that opens another page, with the address for the friends in the same home and the one for the friends outside. The app only explains how to make it work. It does not open the port of the router by itself or send the game through another company.
+A tab of the server has one card for each way to play: in the same home, with Hamachi, and through the router. Each card has the address for the friends, and few words. The app only says what to do. It does not open the port of the router by itself or send the game through another company.
 
 - **The address in the home comes from a real card**, with a cable or Wi-Fi, that has a private address and a router in the same network. The adapters of a VPN, Docker or WSL do not count. With two networks, the page shows both, and first the one that is the way to the internet. A cable and Wi-Fi to the same router are one network. An address has the port only when that is not 25565, because the game adds that one.
 - **A VPN changes the public address**, so the page asks to turn it off before the check. The app notices it because the way to the internet leaves by an adapter that a program made.
@@ -245,12 +254,12 @@ The page of a server has a button that opens another page, with the address for 
 - **Only the internet can tell whether a server answers from outside.** From the same home, a router can answer in another way. The app asks two services, and only when the user presses the button, after the page has said who receives the address: `one.one.one.one`, of Cloudflare, tells the public address of the user, and `api.mcstatus.io` looks whether the server answers there.
 - **A check that fails says nothing about the server.** The page tells apart a server that answers, one that does not, a service that failed and a computer without internet. With `enable-status=false` nobody can check the server, so the app asks nobody and says why.
 - **Another server can answer at the public address**, because the router can send the port to another computer. The app compares the version, the message and the maximum of players with the ones that the server gives here. Only another version means another server, because a plugin can change the rest, and then the page says that it does not know.
-- **Without IPv4, the public address is one of IPv6.** Only friends with IPv6 can use it, and the steps for the router do not help, so the page recommends Hamachi.
-- **Opening the page asks nothing more to the server.** The port comes from the check that the app already repeats, because one more without an answer can make a slow server look closed.
+- **Without IPv4, the public address is one of IPv6.** Only friends with IPv6 can use it. The steps for the router do not help, so the page hides them.
+- **Opening the tab asks nothing more to the server.** The port comes from the check that the app already repeats, because one more without an answer can make a slow server look closed.
 - **mcstatus.io repeats an answer for one minute.** The page says so, because the user opens the port and checks again at once.
-- **Without touching the router, the page explains Hamachi**, with a link to its site. The app does not install it. If this computer already has an address of Hamachi, in `25.0.0.0/8` and on the adapter of that name, the page shows it.
-- **The core has the list of the links.** The interface chooses one by its name, so an error in it cannot open another page.
-- **The page also says who can enter.** It warns when the whitelist is off, and when the server does not check the accounts of Minecraft. It reads the options as the game does: only `true`, also in capital letters, is true.
+- **Hamachi is for the friends who cannot touch the router.** Its card has a link to the site of Hamachi, and the app does not install it. When this computer has an address of Hamachi, in `25.0.0.0/8` and on the adapter of that name, the address takes the place of the link.
+- **The interface never sends the address of a page.** The core has the list of the links, and the interface chooses one by its name. For the page of the router, the core looks for the router again. An error in the interface cannot open another page.
+- **An open port is for everybody.** The card of the router warns when the whitelist is off, and when the server does not check the accounts of Minecraft. Without a danger, it says nothing. The warning is there too when the app does not know who can reach the address of the server. It reads the options as the game does: only `true`, also in capital letters, is true.
 - **The page says what it does not know**, such as the port or the options in a volume of Docker, because the user does in the router what the page says.
 
 ## Backups
@@ -290,15 +299,21 @@ The app looks for a new version on GitHub when it opens and once a day, and down
 - **Each installer has a signature**, also for its version number, so nobody can offer an old version as a new one. A job of its own signs them, so the programs that build the app never see the private key. That key is only in the secrets of the repository and with the maintainer. Without it, the installed apps could not update again.
 - **A draft release reaches nobody.** The apps read the last release that is public.
 
-## Theme and language
+## Theme, color and language
 
-The user chooses the theme and the language, or leaves both to the system. The interface uses only the color names of `src/style.css`, and each theme gives them values. Text has a contrast of 4.5 or more in both themes. The console and the preview of the message are always dark, as in the game.
+The user chooses the theme and the language, or leaves both to the system. The interface uses only the color names of `src/style.css`, and each theme gives them values. Text has a contrast of 4.5 or more in both themes and with each main color. The console and the preview of the message are always dark, as in the game.
 
-The settings live in the core. The page also keeps the last theme and language in its own storage, only to paint the first frame with the right colors. The width of the side panel, and whether it is collapsed, live only there, because the core does not need them.
+- **The main color is a stone of the game**: amethyst, or another one that the user chooses. The grays take a little of it. The main buttons are cut as a gem. Under the pointer, their border lights up and they grow a little.
+- **Green only says that something goes well**, such as a server that runs. It is not a color of the buttons, unless the user chooses emerald.
+- **The stone in the title bar belongs to Mojang**, so the app does not contain it. It comes from the Minecraft on the computer. Without the game, or with a version from before that stone, its place is empty.
+
+The settings live in the core. The page also keeps the last look in its own storage, only to paint the first frame with the right colors. The width of the side panel, and whether it is collapsed, live only there, because the core does not need them.
 
 ## Motion
 
 The game runs on the same computer, so the interface moves only when something changes. The only animations without an end are the ones of a server that starts or stops, and the ones of a backup. They use `transform` and `opacity`, and they follow the option of the system that reduces the motion.
+
+A slow computer can do without three things, each one with its own option: the motion, the blur with the shadows, and the graphics card. The last one is only for Windows, where the browser inside the app takes it as an argument. All the windows of a run share that browser, so a change waits until the app opens again.
 
 ## Not decided
 

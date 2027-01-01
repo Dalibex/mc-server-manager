@@ -7,7 +7,8 @@
     "beforeDevCommand": "pnpm dev",
     "devUrl": "http://localhost:1420",
     "beforeBuildCommand": "pnpm build",
-    "frontendDist": "../dist"
+    "frontendDist": "../dist",
+    "removeUnusedCommands": true
   },
   "app": {
     "windows": [
@@ -17,7 +18,9 @@
         "height": 720,
         "minWidth": 760,
         "minHeight": 520,
-        "backgroundColor": "#16181c"
+        "backgroundColor": "#23222e",
+        "decorations": false,
+        "create": false
       }
     ],
     "security": {

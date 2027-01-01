@@ -1,4 +1,10 @@
 {
+  "window": {
+    "minimize": "Minimizar",
+    "maximize": "Maximizar",
+    "restore": "Restaurar",
+    "close": "Cerrar"
+  },
   "servers": "Servers",
   "home": {
     "title": "Inicio",
@@ -38,7 +44,7 @@
     "optionsOf": "Opciones de {name}",
     "moveTo": "Mover a",
     "moveToNew": "Mover a un grupo nuevo",
-    "help": "También puedes arrastrarlo, o moverlo con Alt + ↑ ↓.",
+    "help": "Alt + ↑ ↓ también lo mueve.",
     "name": "Nombre del grupo",
     "create": "Crear",
     "rename": "Cambiar el nombre",
@@ -241,9 +247,9 @@
     "unprotected": "Esta versión tiene un fallo de seguridad (Log4Shell) con el que un jugador puede controlar tu PC. La app no ha podido poner la protección de Mojang en la carpeta del server, así que no lo ha encendido: {reason}"
   },
   "log4shell": {
-    "unknown": "La app no sabe qué versión de Minecraft usa este server. Las versiones de la 1.7 a la 1.16.5 tienen un fallo de seguridad (Log4Shell) con el que un jugador puede controlar tu PC. Si es una de ellas, usa la última versión de su loader y mira en su web que lo corrige.",
-    "open": "Minecraft {version} tiene un fallo de seguridad (Log4Shell) con el que un jugador puede controlar tu PC. En un server con mods o plugins solo puede cerrarlo su loader: usa su última versión para Minecraft {version} y mira en su web que lo corrige.",
-    "closed": "Minecraft {version} tiene un fallo de seguridad (Log4Shell). La app lo enciende siempre con la protección de Mojang. Si lo enciendes sin la app, no la lleva."
+    "unknown": "La app no sabe qué versión es este server. De la 1.7 a la 1.16.5 hay un fallo de seguridad (Log4Shell) con el que un jugador puede controlar tu PC: si es una de ellas, actualiza su loader y mira en su web que lo corrige.",
+    "open": "Minecraft {version} tiene un fallo de seguridad (Log4Shell) con el que un jugador puede controlar tu PC. Actualiza el loader de este server y mira en su web que lo corrige.",
+    "closed": "La app protege este server del fallo Log4Shell. Si lo enciendes fuera de ella, no."
   },
   "launch": {
     "title": "Arranque",
@@ -251,18 +257,14 @@
     "error": "No se han podido leer o guardar los ajustes",
     "memory": "Memoria máxima",
     "memoryFromFile": "de {file}",
-    "memoryFrom": {
-      "user": "elegida por ti",
-      "app": "propuesta por la app"
-    },
     "resetMemory": "Volver a {memory}",
     "java": "Java",
     "automatic": "Automático",
     "automaticVersion": "Automático: Java {version} (recomendado)",
-    "neededJava": "Esta versión de Minecraft necesita Java {version} o superior.",
+    "neededJava": "Necesita Java {version} o superior.",
     "advanced": "Opciones avanzadas",
     "extraArgs": "Opciones adicionales para Java",
-    "memoryHelp": "Escribe una cantidad, como 2048 MB u 8 GB. De {min} a {max}.",
+    "memoryHelp": "De {min} a {max}.",
     "memoryUnknown": "Escribe un número con MB o GB, como 2048 MB u 8 GB.",
     "memoryLow": "El mínimo es {memory}.",
     "memoryHigh": "Este PC tiene {memory} en total.",
@@ -277,11 +279,11 @@
       "unsaved": "Hay cambios sin guardar"
     },
     "text": {
-      "servers": "Si cierras la app, antes guarda el mundo y apaga el server. También puedes dejarlo encendido, y la app se queda en los iconos ocultos hasta que se apague.",
-      "backups": "Tu server sigue encendido sin la app, pero sus copias automáticas y sus tareas solo se hacen con ella abierta. Puede quedarse en los iconos ocultos.",
-      "tray": "Están en la barra de tareas, en la flecha que hay junto al reloj. Desde ahí la app sigue cuidando tus servers y haciendo las copias automáticas, y puedes volver a abrirla. Para que no lo haga, cámbialo en Ajustes.",
+      "servers": "Se guarda el mundo y se apaga el server. O déjalo encendido, con la app en los iconos ocultos.",
+      "backups": "Tu server sigue encendido, pero sin la app no hay copias automáticas ni tareas.",
+      "tray": "La app sigue en la flecha que hay junto al reloj. Puedes cambiarlo en Ajustes.",
       "unsaved": "Las opciones de algún server tienen cambios que no has guardado. Si cierras la app, se pierden.",
-      "trayOther": "Su icono está con los demás iconos del sistema. Desde ahí la app sigue cuidando tus servers y haciendo las copias automáticas, y puedes volver a abrirla. Para que no lo haga, cámbialo en Ajustes."
+      "trayOther": "La app sigue con los demás iconos del sistema. Puedes cambiarlo en Ajustes."
     },
     "drafts": "Hay opciones con cambios sin guardar. Si cierras la app, se pierden.",
     "restarting": "Un server se está reiniciando. Si cierras la app, se queda apagado.",
@@ -315,6 +317,7 @@
     "summary": "Resumen",
     "console": "Consola",
     "players": "Jugadores",
+    "invite": "Invitar",
     "backups": "Copias",
     "tasks": "Tareas",
     "settings": "Ajustes",
@@ -356,15 +359,13 @@
       "unanswered": "Hecho. Este comando no devuelve nada.",
       "maybeInLog": "Enviado. Si hay respuesta, saldrá en el registro."
     },
-    "guess": "Sacado del registro. Con RCON activado, cada respuesta llega aparte.",
+    "guess": "Sacado del registro.",
     "lookInLog": "La respuesta está en el registro del server."
   },
   "backups": {
     "create": "Hacer copia ahora",
     "createTitle": "¿Hacer ahora una copia de {name}?",
-    "createText": "La app guarda el mundo como está ahora en una copia nueva.",
-    "createSize": "Ocupará unos {size}, si es como la última. No se borra sola.",
-    "createFirst": "Es la primera copia, así que la app todavía no sabe cuánto ocupará. No se borra sola.",
+    "createSize": "Ocupará unos {size}.",
     "createAction": "Hacer copia",
     "automatic": "Copias automáticas de la app",
     "period": "Frecuencia",
@@ -375,8 +376,8 @@
     "keep": "Copias que se conservan",
     "customNumber": "Personalizado",
     "copies": "copias",
-    "needed": "Si es como la última, {n} copia ocupará unos {size}. Cuando haya más, la app borra la automática más antigua. | Si son como la última, {n} copias ocuparán unos {size}. Cuando haya más, la app borra la automática más antigua.",
-    "automaticText": "Solo cuenta el tiempo con jugadores dentro y la app abierta, también en los iconos ocultos. Las copias manuales no se borran solas.",
+    "needed": "{n} copia: unos {size}. | {n} copias: unos {size}.",
+    "automaticText": "Solo cuenta el tiempo con gente jugando y la app abierta. Las automáticas más antiguas se borran.",
     "empty": "Todavía no hay copias de este server.",
     "total": "{n} copia, {size} | {n} copias, {size} en total",
     "restore": "Restaurar",
@@ -384,14 +385,13 @@
     "restoreTitle": "¿Restaurar esta copia de {name}?",
     "restoreText": "El mundo volverá a estar como el {date}.",
     "savedFirst": "Tu mundo actual no se pierde: se guarda antes en una copia nueva.",
-    "savedFirstText": "Ocupará unos {size} y saldrá en la lista como «Antes de restaurar». No se borra sola.",
     "saveAndRestore": "Guardar y restaurar",
     "delete": "Borrar",
     "deleteOne": "Borrar la copia del {date}",
     "deleteTitle": "¿Borrar esta copia de {name}?",
     "deleteText": "La copia del {date} se borra para siempre.",
     "stopToRestore": "Apaga el server para restaurar una copia.",
-    "openDockerToRestore": "Abre Docker para restaurar una copia. Así la app sabe que el server no va a arrancar a la vez.",
+    "openDockerToRestore": "Abre Docker para restaurar una copia.",
     "keepDockerClosed": "Docker está cerrado. No lo abras hasta que termine la copia: el server podría arrancar solo, y la app descartaría la copia.",
     "notNow": "Espera a que el server esté encendido o apagado del todo.",
     "noCommands": "La app no puede pedirle que guarde, porque se abrió fuera y no tiene RCON. Apágalo para hacer la copia.",
@@ -411,12 +411,12 @@
       "dockerClosed": "Docker está cerrado, y sin él la app no sabe si el server está apagado. Ábrelo y vuelve a intentarlo.",
       "worldChanged": "El server o Docker se ha abierto, o el mundo ha cambiado, antes de terminar. La app lo ha dejado, y tu mundo sigue como estaba. Vuelve a intentarlo."
     },
-    "otherProgram": "Este server también tiene copias de otro programa. Si ese programa las hace solo, no actives las de la app: dos copias a la vez pueden estropearse."
+    "otherProgram": "Hay copias de otro programa. Dos copias a la vez pueden estropearse."
   },
   "tasks": {
     "add": "Añadir tarea",
     "needsApp": "La app tiene que estar abierta, o en los iconos ocultos.",
-    "empty": "Todavía no hay tareas. Puedes poner, por ejemplo, un reinicio cada noche.",
+    "empty": "Todavía no hay tareas.",
     "error": "No se han podido leer o guardar las tareas",
     "unknown": "Hay {n} tarea de otra versión de la app, y esta no la hace. | Hay {n} tareas de otra versión de la app, y esta no las hace.",
     "kind": {
@@ -486,8 +486,8 @@
       "noWarning": "Sin avisar",
       "before": "{minutes} minutos antes",
       "wait": "Esperar si hay alguien jugando",
-      "waitText": "Reinicia cuando no quede nadie. Si a las 3 horas sigue habiendo alguien, ese día no reinicia.",
-      "surprise": "El server se reiniciará aunque haya gente jugando, y nadie lo sabrá antes.",
+      "waitText": "Espera hasta 3 horas a que no quede nadie.",
+      "surprise": "Se reiniciará sin avisar, aunque haya gente jugando.",
       "text": "Mensaje para el chat",
       "command": "Comando",
       "commandHelp": "Como en la consola, por ejemplo: time set day",
@@ -505,9 +505,8 @@
     },
     "startAgain": {
       "title": "Encender si se cae",
-      "text": "Si el server se cierra solo, la app espera 10 segundos y lo vuelve a encender. No lo hace si lo apagas tú.",
+      "text": "No lo hace si lo apagas tú.",
       "times": "Veces seguidas",
-      "timesText": "Después de la última, la app deja de intentarlo y lo dice. La cuenta vuelve a empezar cuando el server aguanta 30 minutos.",
       "givenUp": "El server se ha cerrado solo demasiadas veces seguidas, así que la app ha dejado de encenderlo. Mira sus últimas líneas antes de encenderlo tú."
     },
     "chat": {
@@ -549,9 +548,9 @@
   },
   "playWeek": {
     "title": "Cuándo se juega",
-    "text": "Es la media de las últimas 4 semanas. La app solo mide mientras está abierta.",
+    "text": "Media de las últimas 4 semanas, con la app abierta.",
     "caption": "Media de jugadores en cada hora de la semana",
-    "early": "La app necesita unos días para saberlo. Lleva menos de 1 hora midiendo. | La app necesita unos días para saberlo. Lleva 1 hora midiendo. | La app necesita unos días para saberlo. Lleva {n} horas midiendo.",
+    "early": "La app necesita unos días para saberlo.",
     "nobodyPlayed": "Nadie ha jugado mientras la app medía.",
     "usual": "Sobre todo de {from} a {to}.",
     "usualAndBest": "Sobre todo de {from} a {to}, y más que nunca {best}.",
@@ -577,7 +576,6 @@
   },
   "playerTimes": {
     "title": "Horas de cada uno",
-    "text": "Las horas salen del mundo del server, así que también cuentan el tiempo de antes de usar la app.",
     "unknown": "Jugador desconocido",
     "now": "Jugando ahora",
     "seen": {
@@ -585,7 +583,7 @@
       "yesterday": "Estuvo ayer",
       "earlier": "Estuvo el {date}"
     },
-    "nobody": "Todavía no hay horas. El server las escribe cada pocos minutos y cuando un jugador sale."
+    "nobody": "Todavía no hay horas."
   },
   "usage": {
     "memory": "Memoria",
@@ -637,8 +635,8 @@
     "wasInside": "Ya estaba dentro"
   },
   "game": {
-    "title": "Opciones del juego",
-    "docker": "Con Docker, la imagen escribe estas opciones a partir del archivo Compose. Cambia arriba las más usadas, y el resto en ese archivo.",
+    "title": "Opciones (server.properties)",
+    "docker": "Las demás opciones están en el archivo Compose.",
     "stopFirst": "Apaga el server para cambiarlas.",
     "error": "No se han podido leer o guardar las opciones",
     "empty": "El server crea sus opciones la primera vez que se enciende.",
@@ -652,10 +650,9 @@
     "open": "Abrir el archivo",
     "openAction": "Abrir",
     "openTitle": "¿Abrir server.properties en el editor de texto?",
-    "openPassword": "Ahí se ven todas las opciones, también la contraseña de RCON. Ten cuidado si estás compartiendo pantalla.",
-    "openRunning": "El server está encendido. Puede volver a escribir el archivo y perder tus cambios, así que apágalo antes de editarlo.",
-    "openDocker": "Con Docker, la imagen vuelve a escribir este archivo cuando el server arranca. Para conservar un cambio, edita el archivo Compose.",
-    "otherText": "La app no explica estas. Cámbialas solo si sabes lo que hacen.",
+    "openPassword": "Se ven las contraseñas. Cuidado si compartes pantalla.",
+    "openRunning": "El server puede perder tus cambios. Apágalo antes de editarlo.",
+    "openDocker": "Docker vuelve a escribir este archivo. Edita el Compose.",
     "groups": {
       "basic": "Lo básico",
       "access": "Acceso y seguridad",
@@ -819,29 +816,25 @@
     },
     "guide": {
       "title": "Cómo funcionan los colores",
-      "codes": "Cada color o estilo es el símbolo § y una letra o un número. Cambia el texto que va detrás.",
-      "order": "Un color quita los estilos, así que pon el estilo después del color.",
-      "reset": "Con §r vuelves al texto normal.",
-      "lists": "Algunas listas de servers solo muestran la primera línea, o no muestran los colores."
+      "codes": "§ y una letra o un número dan color o estilo al texto que va detrás.",
+      "order": "Pon el estilo después del color.",
+      "reset": "Con §r vuelves al texto normal."
     }
   },
   "access": {
     "startFirst": "Enciende el server desde la app, o con RCON, para cambiar estas listas.",
     "startFirstList": "Enciende el server desde la app, o con RCON, para cambiar esta lista.",
     "whitelist": "Whitelist",
-    "whitelistText": "Los jugadores que pueden entrar cuando está activada.",
     "whitelistOn": "Activar whitelist",
     "whitelistOff": "Desactivar whitelist",
     "whitelistIsOff": "Está desactivada: puede entrar cualquiera.",
     "whitelistNotYet": "Está desactivada. Enciende el server una vez para poder activarla.",
-    "asksMojang": "Para encontrar la cuenta, Mojang recibe el nombre de cada jugador que añades.",
-    "sameCapitals": "Escribe el nombre con las mismas mayúsculas que usa el jugador. Con un proxy (Velocity, BungeeCord), añade al jugador con el server encendido, porque su identificador es otro.",
+    "asksMojang": "Mojang recibe el nombre, para encontrar la cuenta.",
+    "sameCapitals": "Usa las mismas mayúsculas que el jugador. Con un proxy, añádelo con el server encendido.",
     "reload": "Recargar whitelist",
     "reloaded": "Enviado. El server vuelve a leer su whitelist.",
     "operators": "Operadores",
-    "operatorsText": "Pueden usar todos los comandos del juego.",
     "banned": "Bloqueados",
-    "bannedText": "No pueden entrar.",
     "empty": "No hay nadie.",
     "name": "Nombre del jugador",
     "nameHelp": "Hasta 16 letras, números o guiones bajos.",
@@ -854,7 +847,7 @@
   },
   "java": {
     "asking": "Buscando una descarga oficial…",
-    "offer": "La app puede descargar Eclipse Temurin {version} ({size}), el Java libre y oficial del proyecto Adoptium. Se guarda en la carpeta de la app y no cambia tu sistema.",
+    "offer": "Eclipse Temurin {version} ({size}), el Java libre de Adoptium. No cambia tu sistema.",
     "download": "Descargar Java",
     "downloading": "Descargando Java",
     "none": "No hay una descarga oficial para este sistema. Instala Java a mano.",
@@ -862,95 +855,72 @@
     "error": "No se ha podido descargar"
   },
   "invite": {
-    "action": "Invitar amigos",
-    "title": "Invitar a {name}",
-    "back": "Volver al server",
-    "text": "Tus amigos escriben una de estas direcciones en Minecraft, en Multijugador y después en Añadir servidor. Tienen que usar la misma versión del juego que el server.",
-    "mods": "Este server usa {loader}, así que tus amigos suelen necesitar los mismos mods.",
-    "loading": "Buscando las direcciones de este PC.",
     "copy": "Copiar",
     "copied": "Copiada",
     "copyFailed": "No se ha podido copiar. Selecciona la dirección y cópiala tú.",
+    "loading": "Buscando las direcciones de este PC.",
     "error": "No se han podido leer las direcciones de este PC",
-    "unknownPort": "La app no sabe el puerto de este server. Si no es 25565, tus amigos tienen que escribirlo al final de la dirección, después de dos puntos.",
-    "vpn": "Parece que hay una VPN encendida. Apágala antes de comprobar: mientras tanto, la dirección pública es la de la VPN y no la de tu casa.",
+    "unknownPort": "La app no sabe el puerto de este server. Si no es 25565, va al final de la dirección, después de dos puntos.",
+    "vpn": "Hay una VPN encendida. Apágala antes de comprobar.",
     "reach": {
-      "onlyHere": "Este server solo acepta jugadores en este PC, así que nadie puede entrar desde otro.",
-      "home": "Este server solo acepta jugadores en {only}, la dirección de este PC en una de sus redes. Por eso no aparecen las demás.",
-      "hamachi": "Este server solo acepta jugadores en {only}, la dirección de este PC en Hamachi. Por eso no aparecen las demás.",
-      "outside": "Este server solo acepta jugadores en {only}, la dirección pública de este PC. Por eso no aparecen las demás.",
-      "other": "Este server solo acepta jugadores en {only}, y la app no sabe quién puede llegar a esa dirección. Por eso no aparece ninguna.",
+      "onlyHere": "Solo acepta jugadores en este PC.",
+      "home": "Este server solo acepta jugadores en {only}, la dirección de este PC en una de sus redes.",
+      "hamachi": "Este server solo acepta jugadores en {only}, la dirección de este PC en Hamachi.",
+      "outside": "Este server solo acepta jugadores en {only}, la dirección pública de este PC.",
+      "other": "Este server solo acepta jugadores en {only}, y la app no sabe quién puede llegar a esa dirección.",
       "unknown": "La app no puede leer en qué dirección acepta jugadores este server, así que alguna de estas puede no servir.",
-      "fixNative": "Para que los acepte en todas las direcciones de este PC, apágalo, deja vacía la opción «{option}» en la pestaña Ajustes y vuelve a encenderlo.",
-      "fixDocker": "Para que los acepte en todas las direcciones de este PC, apágalo, quita la que hay delante del puerto en su archivo Compose y vuelve a encenderlo."
+      "fixNative": "Para aceptarlos en todas las direcciones, apágalo y vacía «{option}» en Ajustes.",
+      "fixDocker": "Para aceptarlos en todas las direcciones, apágalo y quita la que hay delante del puerto en su archivo Compose."
     },
     "home": {
-      "title": "En tu casa",
-      "text": "Para quien use la misma red que este PC, por cable o por wifi.",
-      "several": "Este PC está en varias redes a la vez. Da la dirección de la red en la que estén tus amigos.",
-      "none": "La app no encuentra una red con router en este PC. Comprueba que está conectado por cable o por wifi.",
-      "change": "Puede cambiar. Para que sea siempre la misma, reserva la dirección de este PC en el router. Suele estar en «DHCP»."
+      "title": "Misma red",
+      "none": "La app no encuentra una red con router. Conecta este PC por cable o por wifi."
+    },
+    "hamachi": {
+      "title": "Hamachi",
+      "install": "Instaladlo todos y entrad en la misma red.",
+      "open": "Abrir la web de Hamachi"
+    },
+    "router": {
+      "title": "Abriendo el puerto del router",
+      "enter": "Entra en tu router desde el navegador: {router}",
+      "enterUsual": "Entra en tu router desde el navegador. Suele ser 192.168.1.1.",
+      "add": "Abre el puerto {port} TCP hacia este PC: {computer}",
+      "addPort": "Abre el puerto {port} TCP hacia este PC.",
+      "addComputer": "Abre el puerto del server, TCP, hacia este PC: {computer}",
+      "addUnknown": "Abre el puerto del server, TCP, hacia este PC."
     },
     "outside": {
-      "title": "Desde fuera",
+      "title": "Por internet",
       "check": "Comprobar",
       "again": "Volver a comprobar",
       "loading": "Mirando cómo está el server.",
-      "closed": "Enciende primero el server. Después, la app puede comprobar si contesta desde fuera de tu casa.",
-      "stopping": "El server se está apagando. Para comprobarlo, vuelve a encenderlo cuando termine.",
-      "unknown": "La app no sabe si el server está encendido, así que no puede comprobar si contesta desde fuera.",
+      "closed": "Enciende el server para comprobarlo.",
+      "stopping": "El server se está apagando.",
+      "unknown": "La app no sabe si el server está encendido.",
       "noPort": "La app no puede comprobarlo, porque no sabe el puerto de este server.",
-      "ask": "Para comprobarlo, la app pregunta a dos servicios de internet: Cloudflare le dice tu dirección pública, y mcstatus.io mira si el server contesta en ella. Los dos reciben esa dirección, y mcstatus.io también el puerto.",
+      "ask": "Para comprobarlo, Cloudflare y mcstatus.io reciben tu dirección pública, y mcstatus.io también el puerto.",
       "checking": "Comprobando. Puede tardar unos segundos.",
-      "answers": "El server contesta desde fuera. Esta es la dirección para tus amigos.",
-      "another": "En esa dirección contesta un server, pero no parece este, porque tiene otra versión. Puede que el puerto lleve a otro PC.",
-      "unsure": "En esa dirección contesta un server, pero la app no sabe si es este: no ha podido compararlos, o su mensaje o su máximo de jugadores son distintos. Pide a un amigo que pruebe a entrar.",
-      "silent": "El server no contesta desde fuera. Usa Hamachi o abre el puerto en el router. Si el puerto ya está abierto, puede que lo bloquee el firewall de este PC.",
-      "silentRouter": "El server no contesta desde fuera. Abre el puerto en el router. Si ya está abierto, puede que lo bloquee el firewall de este PC.",
-      "silentFirewall": "El server no contesta desde fuera. Puede que lo bloquee el firewall de este PC.",
-      "silentIpv6": "El server no contesta desde fuera. Usa Hamachi. También puede que lo bloquee el firewall de este PC.",
+      "answers": "Funciona. Esta es la dirección para tus amigos.",
+      "another": "Ahí contesta otro server, con otra versión. Puede que el puerto lleve a otro PC.",
+      "unsure": "Ahí contesta un server, pero la app no sabe si es este. Pide a un amigo que pruebe a entrar.",
+      "silent": "El server no contesta desde fuera. Revisa el puerto del router y el firewall de este PC. Algunas compañías de internet no dejan abrir puertos (CG-NAT): en ese caso, usa Hamachi.",
+      "silentRouter": "El server no contesta desde fuera. Revisa el puerto del router y el firewall de este PC.",
+      "silentFirewall": "El server no contesta desde fuera. Revisa el firewall de este PC.",
+      "silentIpv6": "El server no contesta desde fuera. Usa Hamachi, o revisa el firewall de este PC.",
       "silentOnly": "El server no contesta desde fuera, porque esta conexión a internet usa IPv6 y él solo acepta jugadores en {only}.",
-      "oldNote": "Si acabas de cambiar algo, espera un minuto: mcstatus.io repite su última respuesta durante ese tiempo.",
-      "hidden": "Este server se oculta de la lista de servers del juego, así que nadie puede comprobar si contesta. Para comprobarlo, activa su opción «{option}» y reinícialo.",
-      "unchecked": "La app no ha podido hablar con el servicio que lo comprueba, así que no sabe si el server contesta desde fuera. Vuelve a probar dentro de un rato.",
-      "noInternet": "La app no ha podido conectarse, así que no sabe si el server contesta desde fuera. Revisa tu conexión a internet y vuelve a probar.",
-      "ipv6": "Es una dirección IPv6. Solo sirve a los amigos que también tienen IPv6, y puede cambiar a menudo.",
-      "change": "Esta dirección puede cambiar. Si tus amigos dejan de poder entrar, vuelve a comprobarla aquí."
-    },
-    "hamachi": {
-      "title": "Sin tocar el router, con Hamachi",
-      "text": "Hamachi es un programa que une varios PC como si estuvieran en la misma casa. Es gratis hasta 5 PC, contando el tuyo.",
-      "open": "Abrir la web de Hamachi",
-      "install": "Instalad Hamachi tú y tus amigos.",
-      "network": "Crea una red en Hamachi, y da su nombre y su contraseña a tus amigos.",
-      "address": "Dales la dirección que Hamachi muestra para este PC.",
-      "addressAndPort": "Dales la dirección que Hamachi muestra para este PC, con :{port} al final.",
-      "yours": "Dales la dirección de este PC en Hamachi, que está aquí debajo.",
-      "better": "Es mejor usar Hamachi.",
-      "instead": "En ese caso, usa Hamachi."
-    },
-    "router": {
-      "title": "O abriendo el puerto en el router",
-      "text": "Así tus amigos no tienen que instalar nada.",
-      "ipv6": "Tu conexión a internet usa IPv6, y los pasos para abrir el puerto en el router son para IPv4.",
-      "enter": "Entra en tu router: escribe {router} en el navegador. La contraseña suele estar en una pegatina del router.",
-      "enterUsual": "Entra en tu router desde el navegador. Suele estar en 192.168.1.1, y la contraseña, en una pegatina del router.",
-      "find": "Busca «Abrir puertos» o «Port forwarding».",
-      "add": "Añade el puerto {port}, TCP, hacia {computer}, que es este PC.",
-      "addPort": "Añade el puerto {port}, TCP, hacia la dirección de este PC en tu red.",
-      "addComputer": "Añade el puerto del server, TCP, hacia {computer}, que es este PC.",
-      "addUnknown": "Añade el puerto del server, TCP, hacia la dirección de este PC en tu red.",
-      "check": "Vuelve aquí y comprueba otra vez si el server contesta desde fuera.",
-      "sharedAddress": "Con algunas compañías de internet esto no funciona nunca, porque varias casas comparten la misma dirección (CG-NAT)."
+      "oldNote": "Si acabas de cambiar algo, espera un minuto.",
+      "hidden": "Este server se oculta, así que nadie puede comprobar si contesta. Activa su opción «{option}» y reinícialo.",
+      "unchecked": "El servicio que lo comprueba no responde, así que la app no sabe si el server contesta desde fuera. Prueba dentro de un rato.",
+      "noInternet": "La app no ha podido conectarse, así que no sabe si el server contesta desde fuera. Revisa tu internet y vuelve a probar.",
+      "ipv6": "Es IPv6: solo sirve a los amigos que también la tengan."
     },
     "access": {
-      "title": "Quién puede entrar",
-      "open": "Ir a Acceso",
-      "loading": "Leyendo las opciones del server.",
-      "on": "La whitelist está activada: solo entran los jugadores de la lista.",
-      "off": "La whitelist está desactivada: puede entrar cualquiera que tenga la dirección.",
-      "unknown": "La app no puede leer las opciones de este server, así que no sabe si la whitelist está activada ni si comprueba las cuentas de Minecraft.",
-      "falseNames": "Este server no comprueba las cuentas de Minecraft, así que cualquiera puede entrar con el nombre de otro jugador, también si está en la whitelist."
+      "noWhitelist": "Sin whitelist, puede entrar cualquiera que tenga la dirección.",
+      "falseNames": "No comprueba las cuentas: cualquiera puede entrar con el nombre de otro jugador.",
+      "unknown": "La app no puede leer si la whitelist está activada ni si el server comprueba las cuentas.",
+      "access": "Ir a Acceso",
+      "settings": "Ir a Ajustes"
     }
   },
   "errors": {
@@ -1025,7 +995,6 @@
     "hidden": "Un jugador más. El server no dice su nombre. | {count} jugadores más. El server no dice sus nombres.",
     "noneBefore": "El server todavía no recuerda a nadie.",
     "noMatch": "Ningún jugador se llama así.",
-    "forgets": "El server olvida a quien lleva un mes sin entrar.",
     "connected": "Conectado",
     "lastSeen": "Última vez: {date}",
     "neverJoined": "Nunca ha entrado en este mundo",
@@ -1044,14 +1013,14 @@
     "startFirst": "Enciende el server desde la app, o con RCON, para administrar a los jugadores.",
     "unreachable": "Los jugadores de este server están en un volumen de Docker, y la app no puede leerlos.",
     "showSkins": "Mostrar las skins",
-    "showSkinsText": "La app se las pide a Mojang con el nombre o el identificador de cada jugador, y las guarda en este PC. En un server que no comprueba las cuentas, un nombre puede mostrar la skin de otra persona.",
+    "showSkinsText": "Mojang recibe el nombre o el identificador de cada jugador.",
     "kickTitle": "¿Expulsar a {name}?",
     "kickText": "Puede volver a entrar enseguida.",
     "banTitle": "¿Bloquear a {name}?",
-    "banText": "Sale del server y no puede volver a entrar hasta que lo desbloquees.",
+    "banText": "No podrá volver a entrar hasta que lo desbloquees.",
     "opTitle": "¿Hacer operador a {name}?",
-    "opText": "Los operadores pueden usar todos los comandos del juego, incluso apagar el server.",
-    "notTold": "El server no dice ahora quién está conectado. Puede estar ocupado o tener desactivada la opción enable-status."
+    "opText": "Podrá usar todos los comandos, incluso apagar el server.",
+    "notTold": "El server no dice ahora quién está conectado."
   },
   "refreshing": "Actualizando",
   "refreshed": "Actualizado",
@@ -1066,18 +1035,30 @@
     "language": "Idioma",
     "systemLanguage": "Sistema",
     "stayInTray": "Seguir en los iconos ocultos al cerrar la ventana",
-    "stayInTrayText": "La app sigue midiendo los servers y haciendo las copias automáticas, y tus servers siguen encendidos. Para cerrarla del todo, usa el menú de su icono.",
+    "stayInTrayText": "Así siguen las copias automáticas y las tareas.",
     "error": "No se ha podido guardar el cambio",
     "close": "Cerrar",
     "findUpdates": "Mantener la app actualizada",
-    "findUpdatesText": "Al abrirse y una vez al día, la app pregunta a GitHub si hay una versión nueva. Si la encuentra al abrirse y no hay servers de la app encendidos, la instala.",
-    "findUpdatesTextOther": "Al abrirse y una vez al día, la app pregunta a GitHub si hay una versión nueva. Te avisa cuando la hay.",
-    "version": "Versión {version}"
+    "findUpdatesText": "Pregunta a GitHub una vez al día y la instala al abrirse.",
+    "findUpdatesTextOther": "Pregunta a GitHub una vez al día.",
+    "version": "Versión {version}",
+    "accent": "Color",
+    "accents": {
+      "amethyst": "Amatista",
+      "emerald": "Esmeralda",
+      "diamond": "Diamante",
+      "cherry": "Cerezo",
+      "copper": "Cobre"
+    },
+    "animations": "Animaciones",
+    "effects": "Desenfoque y sombras",
+    "hardwareAcceleration": "Aceleración por hardware",
+    "hardwareAccelerationText": "Cambia al cerrar la app del todo y volver a abrirla."
   },
   "update": {
     "install": "Instalar la {version}",
     "text": "Hay una versión nueva de la app. Al instalarla, se cierra unos segundos y se vuelve a abrir.",
-    "busy": "Hay una versión nueva de la app. Para instalarla, espera a que la app termine lo que está haciendo, apaga los servers y guarda tus cambios.",
+    "busy": "Hay una versión nueva. Para instalarla, espera a que termine lo que está en marcha, apaga los servers y guarda tus cambios.",
     "installing": "Actualizando la app",
     "installingText": "Se está instalando la versión {version}. La app se cierra y se vuelve a abrir sola.",
     "failed": "No se ha podido actualizar"
@@ -1085,25 +1066,24 @@
   "icon": {
     "change": "Cambiar el icono",
     "title": "Icono de {name}",
-    "text": "El mismo icono sale en esta app y en la lista de servers del juego.",
     "choose": "Elegir una imagen",
     "remove": "Quitar el icono",
-    "bestSize": "Lo ideal es {size} × {size} píxeles. Si es más grande, la puedes encuadrar.",
+    "bestSize": "{size} × {size} píxeles o más.",
     "frame": "Encuadre de la imagen",
-    "frameHelp": "Arrastra la imagen para moverla, o usa las flechas del teclado. Acércala con la barra o con la rueda del ratón.",
+    "frameHelp": "Arrástrala o usa las flechas. Acércala con la barra.",
     "zoom": "Acercar",
     "ours": "O uno de estos:",
     "gray": "Cubo gris",
     "game": "O un objeto de Minecraft:",
     "gameSearch": "Buscar, por ejemplo: espada",
-    "gameMore": "Escribe para buscar entre los {count} objetos y bloques de tu Minecraft.",
+    "gameMore": "{count} objetos y bloques.",
     "gameTooMany": "Hay {n} más. Escribe algo más para encontrarlo. | Hay {n} más. Escribe algo más para encontrarlos.",
     "gameFound": "{n} objeto encontrado. | {n} objetos encontrados.",
     "gameNone": "La app no tiene ningún dibujo con ese nombre.",
-    "restart": "La app lo enseña enseguida. En el juego sale cuando reinicies el server.",
+    "restart": "En el juego sale al reiniciar el server.",
     "wrongImage": "No se ha podido abrir ese archivo como imagen. Prueba con un PNG, JPG o WebP.",
     "save": "Guardar",
-    "docker": "Con Docker, la opción ICON del archivo Compose puede poner otro icono cuando el server arranca.",
+    "docker": "La opción ICON del archivo Compose puede cambiarlo.",
     "chosen": "Elegido: {name}",
     "none": "Sin icono propio"
   },
@@ -1114,7 +1094,7 @@
     "text": "Solo se ve en esta app.",
     "remove": "Restablecer",
     "none": "El banner de siempre",
-    "bestSize": "El mejor tamaño es {width} × {height} píxeles. Puedes elegir la parte de una más grande.",
+    "bestSize": "{width} × {height} píxeles o más.",
     "plain": "O un color liso:",
     "colors": {
       "none": "Nada, solo gris",
@@ -1138,10 +1118,8 @@
   "newServer": {
     "open": "Crear server",
     "title": "Crear un server",
-    "text": "Con esto basta para jugar. Lo demás se puede cambiar después.",
     "name": "Nombre",
     "namePlaceholder": "Por ejemplo: Server de verano",
-    "nameHelp": "Es el nombre de su carpeta y el que sale en la lista de servers del juego.",
     "nameProblem": {
       "empty": "Escribe un nombre.",
       "tooLong": "Es demasiado largo. Usa 60 letras como mucho.",
@@ -1160,7 +1138,7 @@
     "found": "{n} versión | {n} versiones",
     "noVersion": "Ninguna versión coincide. Mojang ofrece servers desde la 1.2.5.",
     "otherKind": "Aquí no hay ninguna, pero en «{kind}» sí.",
-    "snapshotNote": "Las snapshots son versiones de prueba: pueden fallar o dañar el mundo, y tus amigos necesitan la misma.",
+    "snapshotNote": "Son versiones de prueba: pueden dañar el mundo.",
     "askingVersions": "Preguntando a Mojang qué versiones hay",
     "port": "Puerto",
     "portFree": "Está libre.",
@@ -1172,7 +1150,6 @@
     "noName": "Todavía sin nombre",
     "memory": "Memoria",
     "place": "Se crea en",
-    "source": "La app descarga el juego de la web de Mojang y comprueba el archivo.",
     "createAndStart": "Crear y encender",
     "create": "Solo crear",
     "creating": "Creando {name}",
@@ -1182,7 +1159,6 @@
     "arrived": "{done} de {size}",
     "finishing": "Comprobando el archivo",
     "cancelling": "Cancelando",
-    "goesOn": "Mientras tanto, puedes ir a otra página. Al terminar, se abre la del server nuevo.",
     "failed": "No se ha podido crear el server",
     "error": {
       "cancelled": "Has cancelado la creación.",
@@ -1200,7 +1176,7 @@
     "elsewhere": "El server nuevo no está en la carpeta que tienes abierta. Se ha creado en {path}."
   },
   "folders": {
-    "text": "Si ya tienes servers, elige la carpeta que los contiene. La app no cambia nada en ella hasta que tú se lo pidas.",
+    "text": "Elige la carpeta donde están tus servers.",
     "none": "Si todavía no tienes, la app puede crear la carpeta:",
     "home": "En tu carpeta de usuario",
     "minecraft": "Dentro de la carpeta de Minecraft",
@@ -1209,8 +1185,7 @@
   },
   "docker": {
     "title": "Opciones de Docker",
-    "text": "Están en el archivo Compose del server. La app cambia solo esos valores y antes guarda una copia del archivo.",
-    "onlyShown": "La app no cambia el tipo ni la versión, porque eso puede dañar el mundo.",
+    "onlyShown": "El tipo y la versión no se cambian aquí: podría dañar el mundo.",
     "blocked": {
       "shape": "La app no puede cambiar este archivo sin riesgo, por la forma en que está escrito. Ábrelo y cámbialo tú.",
       "elsewhere": "Este server también toma opciones de otros archivos o de otra parte de este, y la app no sabe cuáles cuentan. Ábrelos y cámbialas tú."
@@ -1223,9 +1198,9 @@
     },
     "open": "Abrir el archivo Compose",
     "openTitle": "¿Abrir el archivo Compose en el editor de texto?",
-    "openPassword": "Ahí se ve todo el archivo, también las contraseñas que tenga. Ten cuidado si estás compartiendo pantalla.",
-    "openRunning": "El server está encendido. Lo que cambies se aplica la próxima vez que lo enciendas desde la app.",
-    "applies": "Un cambio se aplica al encender el server desde esta app. Si Docker abre el contenedor por su cuenta, como al arrancar el PC, sigue con las opciones de antes.",
+    "openPassword": "Se ven las contraseñas. Cuidado si compartes pantalla.",
+    "openRunning": "Los cambios se aplican al volver a encenderlo.",
+    "applies": "Se aplica al encender el server desde la app.",
     "origin": {
       "server": "No está en el archivo",
       "image": "Predeterminado",

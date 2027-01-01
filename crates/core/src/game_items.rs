@@ -58,6 +58,43 @@ pub fn game_items(language: &str) -> io::Result<Option<GameItems>> {
     items_of(&game, language)
 }
 
+/// What the interface shows next to each one of its main colors.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum GameStone {
+    Amethyst,
+    Emerald,
+    Diamond,
+    Cherry,
+    Copper,
+}
+
+impl GameStone {
+    fn texture(self) -> &'static str {
+        match self {
+            Self::Amethyst => "block/amethyst_cluster",
+            Self::Emerald => "item/emerald",
+            Self::Diamond => "item/diamond",
+            Self::Cherry => "block/cherry_sapling",
+            Self::Copper => "item/copper_ingot",
+        }
+    }
+}
+
+/// Reads one picture of the newest version that has it, or nothing if there is none.
+pub fn game_stone(stone: GameStone) -> io::Result<Option<Vec<u8>>> {
+    game_folder().map_or(Ok(None), |game| stone_of(&game, stone))
+}
+
+fn stone_of(game: &Path, stone: GameStone) -> io::Result<Option<Vec<u8>>> {
+    let name = format!("assets/minecraft/textures/{}.png", stone.texture());
+    let found = versions(game)?.into_iter().find_map(|version| {
+        let mut jar = open_version(game, &version).ok()?;
+        read(&mut jar, &name).ok()?
+    });
+    Ok(found)
+}
+
 /// Some folders have no `.jar` file, and a mod can leave a strange one. The first version with items
 /// is good enough.
 fn items_of(game: &Path, language: &str) -> io::Result<Option<GameItems>> {
@@ -330,6 +367,22 @@ mod tests {
 
     use super::*;
 
+    #[test]
+    fn a_stone_comes_from_the_newest_version_that_has_it() {
+        let game = tempfile::tempdir().unwrap();
+        assert_eq!(stone_of(game.path(), GameStone::Diamond).unwrap(), None);
+        install(game.path(), "1.16.5", 2586, "stone");
+        install(game.path(), "1.20.1", 3465, "stone");
+        let diamond = stone_of(game.path(), GameStone::Diamond).unwrap();
+        assert_eq!(diamond.unwrap(), b"diamond of 1.20.1");
+        // From before the amethyst, or a program that is not the game
+        assert_eq!(stone_of(game.path(), GameStone::Amethyst).unwrap(), None);
+        let broken = game.path().join("versions/broken");
+        fs::create_dir_all(&broken).unwrap();
+        fs::write(broken.join("broken.jar"), "no").unwrap();
+        assert!(stone_of(game.path(), GameStone::Diamond).unwrap().is_some());
+    }
+
     /// Writes a version of the game with a stone, an apple and a furnace.
     fn install(game: &Path, version: &str, world: u32, stone: &str) {
         let folder = game.join("versions").join(version);
@@ -377,6 +430,7 @@ mod tests {
             (&format!("{textures}/item/apple.png"), "apple".into()),
             (&format!("{textures}/block/stone.png"), stone.into()),
             (&format!("{textures}/block/front.png"), "front".into()),
+            (&format!("{textures}/item/diamond.png"), format!("diamond of {version}")),
         ] {
             zip.start_file(name, SimpleFileOptions::default()).unwrap();
             zip.write_all(text.as_bytes()).unwrap();

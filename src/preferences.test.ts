@@ -48,3 +48,34 @@ test("starts with the last look, and ignores a strange one", async () => {
   const second = await import("./preferences");
   expect(second.preferences.value.theme).toBe("system");
 });
+
+test("the last look also has the color and what the user turned off", async () => {
+  const look = async (text: string) => {
+    vi.resetModules();
+    stored.set("last-look", text);
+    const { accent, animations, effects } = (await import("./preferences")).preferences.value;
+    return [accent, animations, effects];
+  };
+  expect(await look("dark es copper still flat")).toEqual(["copper", false, false]);
+  expect(await look("dark es diamond flat")).toEqual(["diamond", true, false]);
+  // From before the colors, and from another version
+  expect(await look("dark es")).toEqual(["amethyst", true, true]);
+  expect(await look("dark es ruby")).toEqual(["amethyst", true, true]);
+});
+
+test("takes from the core only what is a preference", async () => {
+  const { preferences, setPreferences } = await import("./preferences");
+  const chosen: api.Preferences = {
+    showSkins: true,
+    theme: "light",
+    accent: "cherry",
+    language: "en",
+    stayInTray: false,
+    findUpdates: false,
+    animations: false,
+    effects: false,
+    hardwareAcceleration: false,
+  };
+  setPreferences(Object.assign({ serversFolder: "C:/servers" }, chosen));
+  expect(preferences.value).toEqual(chosen);
+});

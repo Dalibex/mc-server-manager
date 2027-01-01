@@ -258,9 +258,6 @@ async function switchSkins(event: Event) {
       >
         {{ t("players.more", { count: Math.min(PAGE, group.rest) }) }}
       </button>
-      <p v-if="group.name === 'before' && before.length" class="text-sm text-muted">
-        {{ t("players.forgets") }}
-      </p>
     </section>
 
     <div class="flex items-start gap-3 rounded-xl bg-raised p-4">
