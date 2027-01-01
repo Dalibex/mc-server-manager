@@ -229,9 +229,6 @@ watch(
       <p>{{ t(`backups.${asked.action}Text`, { date: date(asked.backup) }) }}</p>
       <div v-if="asked.action === 'restore'" class="grid gap-1 border-l-2 border-brand pl-3">
         <p class="font-medium text-text">{{ t("backups.savedFirst") }}</p>
-        <p class="text-sm">
-          {{ t("backups.savedFirstText", { size: size((newest ?? asked.backup).size) }) }}
-        </p>
       </div>
       <template #actions>
         <button type="button" class="btn" autofocus @click="asked = null">{{ t("cancel") }}</button>

@@ -33,7 +33,7 @@ const memorySource = computed(() => {
   const { source } = options.value.memory;
   return source.from === "file"
     ? t("launch.memoryFromFile", { file: source.file })
-    : t(`launch.memoryFrom.${source.from}`);
+    : undefined;
 });
 const isJavaEnough = computed(() => {
   const { java, neededJava } = options.value ?? {};

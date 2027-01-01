@@ -90,7 +90,6 @@ onUnmounted(forgetCreationFailure);
   <div class="appear flex min-h-full flex-col gap-6">
     <header>
       <h2 ref="heading" class="text-2xl font-semibold" tabindex="-1">{{ t("newServer.title") }}</h2>
-      <p class="text-muted">{{ t("newServer.text") }}</p>
     </header>
     <NewServerProgress v-if="creation" :creation="creation" />
     <template v-else>
@@ -122,7 +121,6 @@ onUnmounted(forgetCreationFailure);
             <div :id="`${id}-name-help`" class="text-sm">
               <!-- A new element, so that a screen reader says it -->
               <p v-if="nameProblem" role="alert" class="text-warn">{{ nameProblem }}</p>
-              <p v-else class="text-muted">{{ t("newServer.nameHelp") }}</p>
             </div>
           </div>
           <VersionField
@@ -137,7 +135,6 @@ onUnmounted(forgetCreationFailure);
               :min="MEMORY_STEP * 2"
               :max="proposal.totalMb"
               :step="MEMORY_STEP"
-              :source="t(`launch.memoryFrom.${form.memoryMb === null ? 'app' : 'user'}`)"
               :save="chooseMemory"
             />
             <PortField

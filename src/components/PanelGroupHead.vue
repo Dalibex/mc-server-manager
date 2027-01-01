@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { useI18n } from "vue-i18n";
 import type { ServerGroup } from "../panelOrder";
+import GripDots from "./GripDots.vue";
 import MenuButton from "./MenuButton.vue";
 import MenuItem from "./MenuItem.vue";
 import PanelHelp from "./PanelHelp.vue";
@@ -29,13 +30,13 @@ const { t } = useI18n();
 <template>
   <div
     class="group/row flex items-center rounded-lg text-muted transition-colors hover:bg-raised"
-    :class="{ 'bg-raised': hasSelected }"
+    :class="{ 'bg-brand/15!': hasSelected }"
   >
     <h2 class="min-w-0 flex-1 text-sm font-semibold">
       <button
         type="button"
         class="relative flex min-h-9 w-full items-center gap-2 rounded-lg text-left focus-visible:-outline-offset-2"
-        :class="isCollapsed ? 'justify-center' : 'pr-3 pl-2'"
+        :class="isCollapsed ? 'justify-center' : 'pr-3 pl-5.5'"
         :aria-expanded="!group.isClosed"
         aria-keyshortcuts="Alt+ArrowUp Alt+ArrowDown"
         :title="[group.name, warning].filter(Boolean).join('. ')"
@@ -44,6 +45,7 @@ const { t } = useI18n();
         @keydown.alt.up.exact.prevent="emit('step', -1)"
         @keydown.alt.down.exact.prevent="emit('step', 1)"
       >
+        <span v-if="!isCollapsed" class="row-grip"><GripDots class="h-3" /></span>
         <svg
           viewBox="0 0 16 16"
           class="size-4 shrink-0 transition-transform duration-150 ease-out"
@@ -62,7 +64,7 @@ const { t } = useI18n();
         <span class="min-w-0 truncate" :class="{ 'sr-only': isCollapsed }">{{ group.name }}</span>
         <span
           v-if="hasRunning"
-          class="size-2 shrink-0 rounded-full bg-brand"
+          class="size-2 shrink-0 rounded-full bg-good"
           :class="isCollapsed ? 'absolute right-1.5 bottom-1.5' : 'ml-auto'"
           aria-hidden="true"
         />

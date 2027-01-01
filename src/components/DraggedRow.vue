@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import type { ServerState } from "../api";
 import type { Dragged } from "../usePanelDrag";
+import GripDots from "./GripDots.vue";
 import ServerIcon from "./ServerIcon.vue";
 import ServerStatus from "./ServerStatus.vue";
 
@@ -24,19 +25,9 @@ defineProps<{
   >
     <div
       class="flex -rotate-2 items-center gap-2 rounded-xl border border-control bg-line py-2 shadow-xl shadow-black/40"
-      :class="isCollapsed ? 'justify-center' : 'pr-3 pl-1.5'"
+      :class="isCollapsed ? 'justify-center' : 'px-3'"
     >
-      <svg
-        v-if="!isCollapsed"
-        viewBox="0 0 16 16"
-        class="size-4 shrink-0 text-muted"
-        fill="currentColor"
-      >
-        <template v-for="y in [3, 8, 13]" :key="y">
-          <circle cx="5.500" :cy="y" r="1.300" />
-          <circle cx="10.500" :cy="y" r="1.300" />
-        </template>
-      </svg>
+      <GripDots v-if="!isCollapsed" class="h-3.5 shrink-0 text-muted" />
       <template v-if="item.kind === 'server'">
         <ServerIcon :server="item.server" class="size-8" />
         <span v-if="!isCollapsed" class="min-w-0">

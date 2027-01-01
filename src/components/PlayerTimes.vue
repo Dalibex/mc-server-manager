@@ -64,7 +64,7 @@ const rows = computed(() => {
                 <span
                   v-if="row.detail"
                   class="text-sm"
-                  :class="row.isOnline ? 'text-brand' : 'text-muted'"
+                  :class="row.isOnline ? 'text-good' : 'text-muted'"
                   >{{ row.detail }}</span
                 >
               </span>
@@ -87,7 +87,6 @@ const rows = computed(() => {
       >
         {{ t("players.more", { count: Math.min(PAGE, rest) }) }}
       </button>
-      <p class="text-sm text-muted">{{ t("playerTimes.text") }}</p>
     </template>
   </section>
 </template>

@@ -2,6 +2,7 @@
 import { computed, shallowRef, watch } from "vue";
 import { parseMotd, type MotdPart } from "../motd";
 import { startPolling } from "../polling";
+import { preferences } from "../preferences";
 import { isWindowVisible } from "../windowVisible";
 
 /** One row of the list of servers of the game, drawn by us. */
@@ -44,7 +45,8 @@ watch(
     if (!lines.some((line) => line.some((part) => part.obfuscated))) return;
     const polling = startPolling({
       task: async () => {
-        scrambled.value = reducedMotion.matches ? null : lines.map((line) => line.map(scramble));
+        const isStill = reducedMotion.matches || !preferences.value.animations;
+        scrambled.value = isStill ? null : lines.map((line) => line.map(scramble));
       },
       pause: 80,
       isVisible: isWindowVisible,

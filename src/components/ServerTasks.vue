@@ -158,12 +158,10 @@ async function chooseTimes(event: Event) {
             :id="`${id}-times`"
             class="field text-text"
             :value="plan.startAgain.times"
-            :aria-describedby="`${id}-times-text`"
             @change="chooseTimes"
           >
             <option v-for="times in TIMES" :key="times" :value="times">{{ times }}</option>
           </select>
-          <p :id="`${id}-times-text`" class="text-sm">{{ t("tasks.startAgain.timesText") }}</p>
         </div>
         <p v-if="plan.hasGivenUp" role="status" class="text-sm text-warn">
           {{ t("tasks.startAgain.givenUp") }}

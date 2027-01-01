@@ -66,7 +66,6 @@ function noticeToggle(event: Event) {
       <div class="flex flex-wrap items-start justify-between gap-3">
         <div class="min-w-0 flex-1">
           <h3 :id="`${id}-title`" class="font-medium">{{ t("docker.title") }}</h3>
-          <p class="text-sm text-muted">{{ t("docker.text") }}</p>
           <p class="text-sm text-muted">{{ t("docker.applies") }}</p>
           <p v-if="state?.state === 'unknown'" class="text-sm text-muted">{{ t("game.notSure") }}</p>
           <p v-else-if="!isOff" class="text-sm text-muted">{{ t("game.stopFirst") }}</p>

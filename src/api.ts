@@ -182,16 +182,26 @@ export type StartProblem =
   | { kind: "lowMemory"; neededMb: number; freeMb: number }
   | { kind: "unprotected"; reason: string };
 
+/** The main color of the app. `src/style.css` has the values of each one. */
+export const ACCENTS = ["amethyst", "emerald", "diamond", "cherry", "copper"] as const;
+export type Accent = (typeof ACCENTS)[number];
+
 /** What the user chooses for the whole app. */
 export interface Preferences {
   /** Whether the app may ask Mojang for the skins of the players. */
   showSkins: boolean;
   theme: "system" | "dark" | "light";
+  accent: Accent;
   language: "system" | "en" | "es";
   /** The app goes on in the hidden icons after the window closes. */
   stayInTray: boolean;
   /** The app asks GitHub for its new versions. */
   findUpdates: boolean;
+  animations: boolean;
+  /** The blur and the shadows. */
+  effects: boolean;
+  /** The page can use the graphics card. It counts from the next time that the app opens. */
+  hardwareAcceleration: boolean;
 }
 
 /** How the user orders the servers in the side panel. It names each one by its folder, also the ones
@@ -557,6 +567,9 @@ export const removeServerIcon = (server: Server) =>
 /** The items of the Minecraft on this computer. `readGameItems` explains the answer. */
 export const gameItems = (language: string) => invoke<ArrayBuffer>("game_items", { language });
 
+/** The PNG file of the stone of a main color, or nothing without the game. */
+export const gameStone = (stone: Accent) => invoke<ArrayBuffer>("game_stone", { stone });
+
 /** The PNG file of the banner of a server, which is empty if the user has not chosen any. */
 export const serverBanner = (server: Server) =>
   invoke<ArrayBuffer>("server_banner", { server: server.path });
@@ -657,6 +670,10 @@ export const openFolder = (server: Server) =>
 
 /** Opens a page in the browser of the user. The core knows its address. */
 export const openLink = (link: "hamachi") => invoke<void>("open_link", { link });
+
+/** Opens the page of the router, the one of the first network in the invitation. */
+export const openRouter = (server: Server) =>
+  invoke<void>("open_router", { server: server.path });
 
 /** The addresses of this computer for the people who want to join a server. */
 export interface Invitation {

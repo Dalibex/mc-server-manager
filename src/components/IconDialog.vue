@@ -159,7 +159,6 @@ onMounted(async () => {
 
 <template>
   <AppDialog :title="t('icon.title', { name: server.name })" @close="emit('close')">
-    <p>{{ t("icon.text") }}</p>
     <MotdPreview
       :text="options.motd ?? 'A Minecraft Server'"
       :name="server.name"

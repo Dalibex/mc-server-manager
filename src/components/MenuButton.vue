@@ -83,7 +83,7 @@ function press(event: KeyboardEvent) {
       popover
       role="menu"
       :aria-label="label"
-      class="fixed inset-auto overflow-y-auto overscroll-contain rounded-xl border border-line bg-raised p-1 text-text shadow-xl shadow-black/30"
+      class="fixed inset-auto overflow-y-auto overscroll-contain glass rounded-xl border border-line p-1 text-text shadow-xl shadow-black/30"
       :style="place"
       @beforetoggle="prepare"
       @toggle="notice"

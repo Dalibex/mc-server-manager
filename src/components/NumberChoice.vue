@@ -65,7 +65,6 @@ function pick(event: Event) {
     <div :id="`${id}-help`" class="text-sm">
       <!-- A new element, so that a screen reader says it -->
       <p v-if="isWrong" role="alert" class="text-warn">{{ t("numberBetween", { min, max }) }}</p>
-      <p v-else class="text-muted">{{ t("numberBetween", { min, max }) }}</p>
     </div>
   </div>
 </template>

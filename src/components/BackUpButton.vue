@@ -47,11 +47,7 @@ const size = (bytes: number) => gigabytes(bytes / 1024 ** 2);
       :title="t('backups.createTitle', { name: server.name })"
       @close="backUp.close"
     >
-      <p>{{ t("backups.createText") }}</p>
-      <p class="font-medium text-text">
-        <template v-if="last">{{ t("backups.createSize", { size: size(last.size) }) }}</template>
-        <template v-else-if="backups">{{ t("backups.createFirst") }}</template>
-      </p>
+      <p v-if="last">{{ t("backups.createSize", { size: size(last.size) }) }}</p>
       <p v-if="isDockerClosed(state)" class="text-warn">{{ t("backups.keepDockerClosed") }}</p>
       <!-- The server can close or open meanwhile -->
       <p v-if="backUp.whyNot" role="status" class="text-warn">{{ t(backUp.whyNot) }}</p>

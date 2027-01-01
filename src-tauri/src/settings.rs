@@ -51,11 +51,19 @@ pub struct Preferences {
     #[serde(deserialize_with = "known_or_default")]
     pub theme: Theme,
     #[serde(deserialize_with = "known_or_default")]
+    pub accent: Accent,
+    #[serde(deserialize_with = "known_or_default")]
     pub language: Language,
     /// The app goes on in the hidden icons after the window closes, also without servers.
     pub stay_in_tray: bool,
     /// GitHub receives a request at the start and once a day.
     pub find_updates: bool,
+    /// Only the interface uses it.
+    pub animations: bool,
+    /// The blur and the shadows. Only the interface uses it.
+    pub effects: bool,
+    /// The page can use the graphics card. Only Windows lets the app choose.
+    pub hardware_acceleration: bool,
 }
 
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -65,6 +73,18 @@ pub enum Theme {
     System,
     Dark,
     Light,
+}
+
+/// The main color of the app. Only the interface uses it.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum Accent {
+    #[default]
+    Amethyst,
+    Emerald,
+    Diamond,
+    Cherry,
+    Copper,
 }
 
 /// Only the interface uses it.
@@ -82,9 +102,13 @@ impl Default for Preferences {
         Self {
             show_skins: true,
             theme: Theme::default(),
+            accent: Accent::default(),
             language: Language::default(),
             stay_in_tray: true,
             find_updates: true,
+            animations: true,
+            effects: true,
+            hardware_acceleration: true,
         }
     }
 }
@@ -151,9 +175,13 @@ mod tests {
             preferences: Preferences {
                 show_skins: false,
                 theme: Theme::Light,
+                accent: Accent::Copper,
                 language: Language::En,
                 stay_in_tray: false,
                 find_updates: false,
+                animations: false,
+                effects: false,
+                hardware_acceleration: false,
             },
         };
         save(&file, &settings).unwrap();
@@ -266,9 +294,13 @@ mod tests {
             "panel": { "groups": [], "loose": [] },
             "showSkins": true,
             "theme": "system",
+            "accent": "amethyst",
             "language": "system",
             "stayInTray": true,
-            "findUpdates": true
+            "findUpdates": true,
+            "animations": true,
+            "effects": true,
+            "hardwareAcceleration": true
         });
         assert_eq!(serde_json::to_value(Settings::default()).unwrap(), shape);
     }

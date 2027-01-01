@@ -129,7 +129,7 @@ const facts = computed(() => health.value?.facts.map(textOf).join(" "));
         v-else
         viewBox="0 0 16 16"
         class="mt-0.5 size-6 shrink-0"
-        :class="health.mood === 'good' ? 'text-brand' : 'text-muted'"
+        :class="health.mood === 'good' ? 'text-good' : 'text-muted'"
         aria-hidden="true"
       >
         <path
@@ -146,7 +146,7 @@ const facts = computed(() => health.value?.facts.map(textOf).join(" "));
         <h3
           :id="id"
           class="text-lg font-semibold"
-          :class="{ 'text-brand': health.mood === 'good', 'text-warn': health.mood === 'bad' }"
+          :class="{ 'text-good': health.mood === 'good', 'text-warn': health.mood === 'bad' }"
         >
           <span role="status">{{ textOf(health.title) }}</span>
         </h3>

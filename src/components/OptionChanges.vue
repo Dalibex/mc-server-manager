@@ -31,7 +31,7 @@ const waitText = computed(() => {
   <Transition name="rise">
     <div
       v-if="canChange && count"
-      class="sticky bottom-0 flex flex-wrap items-center gap-3 rounded-xl border border-line bg-panel p-3 shadow-lg"
+      class="sticky bottom-0 flex flex-wrap items-center gap-3 glass rounded-xl border border-line p-3 shadow-lg"
     >
       <p class="flex-1 text-sm">{{ t("game.changes", count) }}</p>
       <button type="button" class="btn" @click="emit('discard')">{{ t("game.discard") }}</button>

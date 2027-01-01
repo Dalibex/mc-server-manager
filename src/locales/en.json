@@ -1,4 +1,10 @@
 {
+  "window": {
+    "minimize": "Minimize",
+    "maximize": "Maximize",
+    "restore": "Restore",
+    "close": "Close"
+  },
   "servers": "Servers",
   "home": {
     "title": "Home",
@@ -38,7 +44,7 @@
     "optionsOf": "Options of {name}",
     "moveTo": "Move to",
     "moveToNew": "Move to a new group",
-    "help": "You can also drag it, or move it with Alt + ↑ ↓.",
+    "help": "Alt + ↑ ↓ also moves it.",
     "name": "Name of the group",
     "create": "Create",
     "rename": "Rename",
@@ -241,9 +247,9 @@
     "unprotected": "This version has a security hole (Log4Shell) that lets a player control your computer. The app could not put the protection of Mojang in the folder of the server, so it has not started it: {reason}"
   },
   "log4shell": {
-    "unknown": "The app does not know which version of Minecraft this server uses. The ones from 1.7 to 1.16.5 have a security hole (Log4Shell) that lets a player control your computer. If it is one of them, use the last version of its loader, and look on its site that it fixes this.",
-    "open": "Minecraft {version} has a security hole (Log4Shell) that lets a player control your computer. In a server with mods or plugins, only its loader can close it: use its last version for Minecraft {version}, and look on its site that it fixes this.",
-    "closed": "Minecraft {version} has a security hole (Log4Shell). The app always starts it with the protection of Mojang. If you start it without the app, it has none."
+    "unknown": "The app does not know the version of this server. From 1.7 to 1.16.5 there is a security hole (Log4Shell) that lets a player control your computer: if it is one of them, update its loader and look on its site that it fixes this.",
+    "open": "Minecraft {version} has a security hole (Log4Shell) that lets a player control your computer. Update the loader of this server and look on its site that it fixes this.",
+    "closed": "The app protects this server from the Log4Shell hole. If you start it outside the app, it does not."
   },
   "launch": {
     "title": "Start options",
@@ -251,18 +257,14 @@
     "error": "The options could not be read or saved",
     "memory": "Maximum memory",
     "memoryFromFile": "from {file}",
-    "memoryFrom": {
-      "user": "chosen by you",
-      "app": "proposed by the app"
-    },
     "resetMemory": "Go back to {memory}",
     "java": "Java",
     "automatic": "Automatic",
     "automaticVersion": "Automatic: Java {version} (recommended)",
-    "neededJava": "This version of Minecraft needs Java {version} or newer.",
+    "neededJava": "It needs Java {version} or newer.",
     "advanced": "Advanced options",
     "extraArgs": "More options for Java",
-    "memoryHelp": "Write an amount, such as 2048 MB or 8 GB. From {min} to {max}.",
+    "memoryHelp": "From {min} to {max}.",
     "memoryUnknown": "Write a number with MB or GB, such as 2048 MB or 8 GB.",
     "memoryLow": "The minimum is {memory}.",
     "memoryHigh": "This computer has {memory} in total.",
@@ -277,11 +279,11 @@
       "unsaved": "There are changes without saving"
     },
     "text": {
-      "servers": "If you close the app, it saves the world and stops the server first. You can also leave it running, and the app stays in the hidden icons until the server stops.",
-      "backups": "Your server continues without the app, but its automatic backups and its tasks only work while the app is open. It can stay in the hidden icons.",
-      "tray": "They are in the taskbar, behind the arrow next to the clock. From there, the app goes on with your servers and their automatic backups, and you can open it again. To change it, go to the settings of the app.",
+      "servers": "The world is saved and the server stops. Or leave it on, with the app in the hidden icons.",
+      "backups": "Your server stays on, but without the app there are no automatic backups or tasks.",
+      "tray": "The app goes on in the arrow next to the clock. You can change this in the settings.",
       "unsaved": "The options of a server have changes that you have not saved. If you close the app, they are lost.",
-      "trayOther": "Its icon is with the other icons of the system. From there, the app goes on with your servers and their automatic backups, and you can open it again. To change it, go to the settings of the app."
+      "trayOther": "The app goes on with the other icons of the system. You can change this in the settings."
     },
     "drafts": "Some options have changes without saving. If you close the app, they are lost.",
     "restarting": "A server is restarting. If you close the app, it stays off.",
@@ -315,6 +317,7 @@
     "summary": "Summary",
     "console": "Console",
     "players": "Players",
+    "invite": "Invite",
     "backups": "Backups",
     "tasks": "Tasks",
     "settings": "Settings",
@@ -356,15 +359,13 @@
       "unanswered": "Done. This command gives no answer.",
       "maybeInLog": "Sent. If there is an answer, it appears in the log."
     },
-    "guess": "Taken from the log. With RCON on, each answer arrives on its own.",
+    "guess": "Taken from the log.",
     "lookInLog": "The answer is in the server log."
   },
   "backups": {
     "create": "Back up now",
     "createTitle": "Back up {name} now?",
-    "createText": "The app saves the world as it is now in a new backup.",
-    "createSize": "It will take about {size}, if it is like the last one. The app does not delete it by itself.",
-    "createFirst": "This is the first backup, so the app does not know yet how much space it will take. The app does not delete it by itself.",
+    "createSize": "It will take about {size}.",
     "createAction": "Back up",
     "automatic": "Automatic backups of the app",
     "period": "Frequency",
@@ -375,8 +376,8 @@
     "keep": "Backups to keep",
     "customNumber": "Custom",
     "copies": "backups",
-    "needed": "If it is like the last one, {n} backup will take about {size}. When there are more, the app deletes the oldest automatic one. | If they are like the last one, {n} backups will take about {size}. When there are more, the app deletes the oldest automatic one.",
-    "automaticText": "Only the time with players counts, while the app is open or in the hidden icons. The app never deletes manual backups by itself.",
+    "needed": "{n} backup: about {size}. | {n} backups: about {size}.",
+    "automaticText": "It only counts the time with people playing and the app open. The oldest automatic ones are deleted.",
     "empty": "This server has no backups yet.",
     "total": "{n} backup, {size} | {n} backups, {size} in total",
     "restore": "Restore",
@@ -384,13 +385,12 @@
     "restoreTitle": "Restore this backup of {name}?",
     "restoreText": "The world goes back to how it was on {date}.",
     "savedFirst": "You do not lose your current world: the app saves it first in a new backup.",
-    "savedFirstText": "It will take about {size}, and the list shows it as \"Before a restore\". The app does not delete it by itself.",
     "saveAndRestore": "Save and restore",
     "delete": "Delete",
     "deleteOne": "Delete the backup of {date}",
     "deleteTitle": "Delete this backup of {name}?",
     "deleteText": "The backup of {date} is deleted forever.",
-    "openDockerToRestore": "Open Docker to restore a backup. The app then knows that the server does not start at the same time.",
+    "openDockerToRestore": "Open Docker to restore a backup.",
     "keepDockerClosed": "Docker is closed. Do not open it until the backup ends: the server could start by itself, and the app would discard the backup.",
     "stopToRestore": "Stop the server to restore a backup.",
     "notNow": "Wait until the server is fully running or stopped.",
@@ -411,12 +411,12 @@
       "dockerClosed": "Docker is closed, and without it the app does not know whether the server is stopped. Open it and try again.",
       "worldChanged": "The server or Docker opened, or the world changed, before the end. The app stopped, and your world is as it was. Try again."
     },
-    "otherProgram": "This server also has backups of another program. If that program creates them by itself, keep the ones of the app off: two backups at once can spoil each other."
+    "otherProgram": "There are backups of another program. Two backups at once can be damaged."
   },
   "tasks": {
     "add": "Add a task",
     "needsApp": "The app has to be open, or in the hidden icons.",
-    "empty": "There are no tasks yet. You can add a restart every night, for example.",
+    "empty": "There are no tasks yet.",
     "error": "The tasks could not be read or saved",
     "unknown": "There is {n} task of another version of the app, and this one does not do it. | There are {n} tasks of another version of the app, and this one does not do them.",
     "kind": {
@@ -486,8 +486,8 @@
       "noWarning": "No warning",
       "before": "{minutes} minutes before",
       "wait": "Wait if somebody plays",
-      "waitText": "It restarts when nobody is left. If somebody still plays after 3 hours, it does not restart that day.",
-      "surprise": "The server restarts even if people are playing, and nobody knows it before.",
+      "waitText": "It waits up to 3 hours until nobody is inside.",
+      "surprise": "It will restart without a warning, also with people playing.",
       "text": "Message for the chat",
       "command": "Command",
       "commandHelp": "As in the console, for example: time set day",
@@ -505,9 +505,8 @@
     },
     "startAgain": {
       "title": "Start it again if it crashes",
-      "text": "If the server closes by itself, the app waits 10 seconds and starts it again. It does not do it when you stop it.",
+      "text": "Not if you stop it.",
       "times": "Times in a row",
-      "timesText": "After the last one, the app stops trying and says it. The count begins again when the server runs for 30 minutes.",
       "givenUp": "The server closed by itself too many times in a row, so the app has stopped starting it. Look at its last lines before you start it."
     },
     "chat": {
@@ -549,9 +548,9 @@
   },
   "playWeek": {
     "title": "When people play",
-    "text": "This is the average of the last 4 weeks. The app only measures while it is open.",
+    "text": "Average of the last 4 weeks, with the app open.",
     "caption": "Average of players at each hour of the week",
-    "early": "The app needs some days to know it. It has measured for less than 1 hour. | The app needs some days to know it. It has measured for 1 hour. | The app needs some days to know it. It has measured for {n} hours.",
+    "early": "The app needs some days to know it.",
     "nobodyPlayed": "Nobody has played while the app was measuring.",
     "usual": "Mostly from {from} to {to}.",
     "usualAndBest": "Mostly from {from} to {to}, and most of all {best}.",
@@ -577,7 +576,6 @@
   },
   "playerTimes": {
     "title": "Hours of each player",
-    "text": "The hours come from the world of the server, so they also count the time from before you used the app.",
     "unknown": "Unknown player",
     "now": "Playing now",
     "seen": {
@@ -585,7 +583,7 @@
       "yesterday": "Was here yesterday",
       "earlier": "Was here on {date}"
     },
-    "nobody": "There are no hours yet. The server writes them every few minutes, and when a player leaves."
+    "nobody": "There are no hours yet."
   },
   "usage": {
     "memory": "Memory",
@@ -637,8 +635,8 @@
     "wasInside": "Was already in"
   },
   "game": {
-    "title": "Game options",
-    "docker": "With Docker, the image writes these options from the Compose file. Change the usual ones above, and the rest in that file.",
+    "title": "Options (server.properties)",
+    "docker": "The other options are in the Compose file.",
     "stopFirst": "Stop the server to change them.",
     "error": "The options could not be read or saved",
     "empty": "The server creates its options the first time that it starts.",
@@ -652,10 +650,9 @@
     "open": "Open the file",
     "openAction": "Open",
     "openTitle": "Open server.properties in the text editor?",
-    "openPassword": "There you can see all the options, also the password of RCON. Be careful if you are sharing your screen.",
-    "openRunning": "The server is on. It can write the file again and lose your changes, so stop it before you edit it.",
-    "openDocker": "With Docker, the image writes this file again when the server starts. To keep a change, edit the Compose file.",
-    "otherText": "The app does not explain these ones. Change them only if you know what they do.",
+    "openPassword": "It shows the passwords. Be careful if you share your screen.",
+    "openRunning": "The server can lose your changes. Stop it before you edit it.",
+    "openDocker": "Docker writes this file again. Edit the Compose file.",
     "groups": {
       "basic": "Basics",
       "access": "Access and safety",
@@ -819,29 +816,25 @@
     },
     "guide": {
       "title": "How colors work",
-      "codes": "Each color or style is the symbol § and a letter or a number. It changes the text after it.",
-      "order": "A color removes the styles, so put the style after the color.",
-      "reset": "§r goes back to normal text.",
-      "lists": "Some server lists show only the first line, or no colors."
+      "codes": "§ and a letter or a number give color or style to the text after it.",
+      "order": "Put the style after the color.",
+      "reset": "§r goes back to normal text."
     }
   },
   "access": {
     "startFirst": "Start the server from the app, or with RCON, to change these lists.",
     "startFirstList": "Start the server from the app, or with RCON, to change this list.",
     "whitelist": "Whitelist",
-    "whitelistText": "The players who can join when it is on.",
     "whitelistOn": "Turn whitelist on",
     "whitelistOff": "Turn whitelist off",
     "whitelistIsOff": "It is off: anyone can join.",
     "whitelistNotYet": "It is off. Start the server once to be able to turn it on.",
-    "asksMojang": "To find the account, Mojang receives the name of each player that you add.",
-    "sameCapitals": "Write the name with the same capital letters that the player uses. With a proxy (Velocity, BungeeCord), add the player while the server is running, because their identifier is another one.",
+    "asksMojang": "Mojang receives the name, to find the account.",
+    "sameCapitals": "Use the same capitals as the player. With a proxy, add them while the server is running.",
     "reload": "Reload whitelist",
     "reloaded": "Sent. The server reads its whitelist again.",
     "operators": "Operators",
-    "operatorsText": "They can use all the commands of the game.",
     "banned": "Banned",
-    "bannedText": "They cannot join.",
     "empty": "There is nobody.",
     "name": "Name of the player",
     "nameHelp": "Up to 16 letters, numbers or underscores.",
@@ -854,7 +847,7 @@
   },
   "java": {
     "asking": "Looking for an official download…",
-    "offer": "The app can download Eclipse Temurin {version} ({size}), the free and official Java of the Adoptium project. It goes to the folder of the app and does not change your system.",
+    "offer": "Eclipse Temurin {version} ({size}), the free Java of Adoptium. It does not change your system.",
     "download": "Download Java",
     "downloading": "Downloading Java",
     "none": "There is no official download for this system. Install Java yourself.",
@@ -862,95 +855,72 @@
     "error": "The download failed"
   },
   "invite": {
-    "action": "Invite friends",
-    "title": "Invite to {name}",
-    "back": "Back to the server",
-    "text": "Your friends write one of these addresses in Minecraft, in Multiplayer and then in Add Server. They need the same version of the game as the server.",
-    "mods": "This server uses {loader}, so your friends usually need the same mods.",
-    "loading": "Looking for the addresses of this computer.",
     "copy": "Copy",
     "copied": "Copied",
     "copyFailed": "It could not be copied. Select the address and copy it yourself.",
+    "loading": "Looking for the addresses of this computer.",
     "error": "The addresses of this computer could not be read",
-    "unknownPort": "The app does not know the port of this server. If it is not 25565, your friends must write it at the end of the address, after a colon.",
-    "vpn": "It looks like a VPN is on. Turn it off before you check: until then, the public address is the one of the VPN and not the one of your home.",
+    "unknownPort": "The app does not know the port of this server. If it is not 25565, it goes at the end of the address, after a colon.",
+    "vpn": "A VPN is on. Turn it off before you check.",
     "reach": {
-      "onlyHere": "This server only accepts players on this computer, so nobody can join from another one.",
-      "home": "This server only accepts players at {only}, the address of this computer in one of its networks. That is why the others are not here.",
-      "hamachi": "This server only accepts players at {only}, the address of this computer in Hamachi. That is why the others are not here.",
-      "outside": "This server only accepts players at {only}, the public address of this computer. That is why the others are not here.",
-      "other": "This server only accepts players at {only}, and the app does not know who can reach that address. That is why there is none here.",
+      "onlyHere": "It only accepts players on this computer.",
+      "home": "This server only accepts players at {only}, the address of this computer in one of its networks.",
+      "hamachi": "This server only accepts players at {only}, the address of this computer in Hamachi.",
+      "outside": "This server only accepts players at {only}, the public address of this computer.",
+      "other": "This server only accepts players at {only}, and the app does not know who can reach that address.",
       "unknown": "The app cannot read at which address this server accepts players, so some of these may not work.",
-      "fixNative": "To accept them at every address of this computer, stop it, leave the option \"{option}\" empty in the Settings tab and start it again.",
-      "fixDocker": "To accept them at every address of this computer, stop it, remove the one before the port in its Compose file and start it again."
+      "fixNative": "To accept them at every address, stop it and empty “{option}” in its settings.",
+      "fixDocker": "To accept them at every address, stop it and remove the one before the port in its Compose file."
     },
     "home": {
-      "title": "In your home",
-      "text": "For the people in the same network as this computer, with a cable or wifi.",
-      "several": "This computer is in several networks at once. Give the address of the network where your friends are.",
-      "none": "The app cannot find a network with a router on this computer. Check that it is connected with a cable or wifi.",
-      "change": "It can change. To keep it always the same, reserve the address of this computer in the router. It is usually in \"DHCP\"."
+      "title": "Same network",
+      "none": "The app cannot find a network with a router. Connect this computer with a cable or wifi."
+    },
+    "hamachi": {
+      "title": "Hamachi",
+      "install": "Everybody installs it and joins the same network.",
+      "open": "Open the Hamachi website"
+    },
+    "router": {
+      "title": "Opening the port in the router",
+      "enter": "Open your router in the browser: {router}",
+      "enterUsual": "Open your router in the browser. It is usually 192.168.1.1.",
+      "add": "Open the port {port} TCP to this computer: {computer}",
+      "addPort": "Open the port {port} TCP to this computer.",
+      "addComputer": "Open the port of the server, TCP, to this computer: {computer}",
+      "addUnknown": "Open the port of the server, TCP, to this computer."
     },
     "outside": {
-      "title": "From outside",
+      "title": "Over the internet",
       "check": "Check",
       "again": "Check again",
       "loading": "Looking at the state of the server.",
-      "closed": "Start the server first. Then the app can check whether it answers from outside your home.",
-      "stopping": "The server is stopping. To check it, start it again when it ends.",
-      "unknown": "The app does not know whether the server is on, so it cannot check whether it answers from outside.",
+      "closed": "Start the server to check it.",
+      "stopping": "The server is stopping.",
+      "unknown": "The app does not know whether the server is on.",
       "noPort": "The app cannot check it, because it does not know the port of this server.",
-      "ask": "To check it, the app asks two services on the internet: Cloudflare tells it your public address, and mcstatus.io looks whether the server answers there. Both receive that address, and mcstatus.io also receives the port.",
+      "ask": "To check it, Cloudflare and mcstatus.io receive your public address, and mcstatus.io also the port.",
       "checking": "Checking. It can take some seconds.",
-      "answers": "The server answers from outside. This is the address for your friends.",
-      "another": "A server answers at that address, but it does not look like this one, because it has another version. The port may lead to another computer.",
-      "unsure": "A server answers at that address, but the app does not know whether it is this one: it could not compare them, or its message or its maximum of players is different. Ask a friend to try to join.",
-      "silent": "The server does not answer from outside. Use Hamachi or open the port in the router. If the port is already open, the firewall of this computer may block it.",
-      "silentRouter": "The server does not answer from outside. Open the port in the router. If it is already open, the firewall of this computer may block it.",
-      "silentFirewall": "The server does not answer from outside. The firewall of this computer may block it.",
-      "silentIpv6": "The server does not answer from outside. Use Hamachi. The firewall of this computer may also block it.",
+      "answers": "It works. This is the address for your friends.",
+      "another": "Another server answers there, with another version. The port may lead to another computer.",
+      "unsure": "A server answers there, but the app does not know whether it is this one. Ask a friend to try to join.",
+      "silent": "The server does not answer from outside. Check the port in the router and the firewall of this computer. Some internet companies do not let you open ports (CG-NAT): in that case, use Hamachi.",
+      "silentRouter": "The server does not answer from outside. Check the port in the router and the firewall of this computer.",
+      "silentFirewall": "The server does not answer from outside. Check the firewall of this computer.",
+      "silentIpv6": "The server does not answer from outside. Use Hamachi, or check the firewall of this computer.",
       "silentOnly": "The server does not answer from outside, because this internet connection uses IPv6 and it only accepts players at {only}.",
-      "oldNote": "If you have just changed something, wait a minute: mcstatus.io repeats its last answer during that time.",
-      "hidden": "This server hides itself from the server list of the game, so nobody can check whether it answers. To check it, turn on its option \"{option}\" and restart it.",
-      "unchecked": "The app could not reach the service that checks it, so it does not know whether the server answers from outside. Try again in a while.",
-      "noInternet": "The app could not connect, so it does not know whether the server answers from outside. Check your internet connection and try again.",
-      "ipv6": "It is an IPv6 address. It only works for the friends who have IPv6 too, and it can change often.",
-      "change": "This address can change. If your friends cannot join any more, check it here again."
-    },
-    "hamachi": {
-      "title": "Without touching the router, with Hamachi",
-      "text": "Hamachi is a program that joins several computers as if they were in the same home. It is free for up to 5 computers, with yours.",
-      "open": "Open the Hamachi website",
-      "install": "You and your friends install Hamachi.",
-      "network": "Create a network in Hamachi, and give its name and password to your friends.",
-      "address": "Give them the address that Hamachi shows for this computer.",
-      "addressAndPort": "Give them the address that Hamachi shows for this computer, with :{port} at the end.",
-      "yours": "Give them the address of this computer in Hamachi, which is below.",
-      "better": "It is better to use Hamachi.",
-      "instead": "In that case, use Hamachi."
-    },
-    "router": {
-      "title": "Or opening the port in the router",
-      "text": "This way, your friends do not have to install anything.",
-      "ipv6": "Your internet connection uses IPv6, and the steps to open the port in the router are for IPv4.",
-      "enter": "Enter your router: write {router} in the browser. The password is usually on a sticker on the router.",
-      "enterUsual": "Enter your router from the browser. It is usually at 192.168.1.1, and the password is usually on a sticker on the router.",
-      "find": "Look for \"Port forwarding\" or \"Virtual servers\".",
-      "add": "Add the port {port}, TCP, to {computer}, which is this computer.",
-      "addPort": "Add the port {port}, TCP, to the address of this computer in your network.",
-      "addComputer": "Add the port of the server, TCP, to {computer}, which is this computer.",
-      "addUnknown": "Add the port of the server, TCP, to the address of this computer in your network.",
-      "check": "Come back here and check again whether the server answers from outside.",
-      "sharedAddress": "With some internet companies this never works, because several homes share the same address (CG-NAT)."
+      "oldNote": "If you have just changed something, wait a minute.",
+      "hidden": "This server hides itself, so nobody can check whether it answers. Turn on its option “{option}” and restart it.",
+      "unchecked": "The service that checks it does not answer, so the app does not know whether the server answers from outside. Try again in a while.",
+      "noInternet": "The app could not connect, so it does not know whether the server answers from outside. Check your internet and try again.",
+      "ipv6": "It is IPv6: it only works for friends who also have it."
     },
     "access": {
-      "title": "Who can join",
-      "open": "Go to Access",
-      "loading": "Reading the options of the server.",
-      "on": "The whitelist is on: only the players of the list can join.",
-      "off": "The whitelist is off: anyone with the address can join.",
-      "unknown": "The app cannot read the options of this server, so it does not know whether the whitelist is on or whether the server checks Minecraft accounts.",
-      "falseNames": "This server does not check Minecraft accounts, so anyone can join with the name of another player, also one of the whitelist."
+      "noWhitelist": "Without a whitelist, anybody with the address can join.",
+      "falseNames": "It does not check the accounts: anybody can join with the name of another player.",
+      "unknown": "The app cannot read whether the whitelist is on or whether the server checks the accounts.",
+      "access": "Go to Access",
+      "settings": "Go to Settings"
     }
   },
   "errors": {
@@ -1025,7 +995,6 @@
     "hidden": "One more player. The server does not say the name. | {count} more players. The server does not say their names.",
     "noneBefore": "The server does not remember anybody yet.",
     "noMatch": "No player has that name.",
-    "forgets": "The server forgets a player who has not come for a month.",
     "connected": "Connected",
     "lastSeen": "Last time: {date}",
     "neverJoined": "Has never joined this world",
@@ -1044,14 +1013,14 @@
     "startFirst": "Start the server from the app, or with RCON, to manage the players.",
     "unreachable": "The players of this server are in a volume of Docker, and the app cannot read them.",
     "showSkins": "Show the skins",
-    "showSkinsText": "The app asks Mojang for them with the name or the identifier of each player, and keeps them on this computer. In a server without account check, a name can show the skin of somebody else.",
+    "showSkinsText": "Mojang receives the name or the identifier of each player.",
     "kickTitle": "Kick {name}?",
     "kickText": "They can join again at once.",
     "banTitle": "Ban {name}?",
-    "banText": "They leave the server and cannot join again until you unban them.",
+    "banText": "They cannot join again until you unban them.",
     "opTitle": "Make {name} an operator?",
-    "opText": "Operators can use all the commands of the game, and even stop the server.",
-    "notTold": "The server does not say who is connected now. It can be busy, or have the option enable-status off."
+    "opText": "They can use every command, and even stop the server.",
+    "notTold": "The server does not say now who is connected."
   },
   "refreshing": "Refreshing",
   "refreshed": "Up to date",
@@ -1066,18 +1035,30 @@
     "language": "Language",
     "systemLanguage": "System",
     "stayInTray": "Stay in the hidden icons when I close the window",
-    "stayInTrayText": "The app goes on measuring the servers and making the automatic backups, and your servers stay open. To close it, use the menu of its icon.",
+    "stayInTrayText": "So the automatic backups and the tasks go on.",
     "error": "The change could not be saved",
     "close": "Close",
     "findUpdates": "Keep the app up to date",
-    "findUpdatesText": "When it opens and once a day, the app asks GitHub for a new version. If it finds one when it opens and no server of the app is running, it installs it.",
-    "findUpdatesTextOther": "When it opens and once a day, the app asks GitHub for a new version. It tells you when there is one.",
-    "version": "Version {version}"
+    "findUpdatesText": "It asks GitHub once a day, and installs it when it opens.",
+    "findUpdatesTextOther": "It asks GitHub once a day.",
+    "version": "Version {version}",
+    "accent": "Color",
+    "accents": {
+      "amethyst": "Amethyst",
+      "emerald": "Emerald",
+      "diamond": "Diamond",
+      "cherry": "Cherry",
+      "copper": "Copper"
+    },
+    "animations": "Animations",
+    "effects": "Blur and shadows",
+    "hardwareAcceleration": "Hardware acceleration",
+    "hardwareAccelerationText": "It changes when you quit the app and open it again."
   },
   "update": {
     "install": "Install {version}",
     "text": "There is a new version of the app. To install it, the app closes for some seconds and opens again.",
-    "busy": "There is a new version of the app. To install it, wait until the app ends what it is doing, stop the servers and save your changes.",
+    "busy": "There is a new version. To install it, wait until the current work ends, stop the servers and save your changes.",
     "installing": "Updating the app",
     "installingText": "Version {version} is being installed. The app closes and opens again by itself.",
     "failed": "The app could not update"
@@ -1085,25 +1066,24 @@
   "icon": {
     "change": "Change the icon",
     "title": "Icon of {name}",
-    "text": "The same icon appears in this app and in the server list of the game.",
     "choose": "Choose an image",
     "remove": "Remove the icon",
-    "bestSize": "The best size is {size} × {size} pixels. You can choose the part of a larger one.",
+    "bestSize": "{size} × {size} pixels or more.",
     "frame": "Part of the image",
-    "frameHelp": "Drag the image to move it, or use the arrow keys. Zoom with the bar or the mouse wheel.",
+    "frameHelp": "Drag it or use the arrow keys. Zoom with the bar.",
     "zoom": "Zoom",
     "ours": "Or one of these:",
     "game": "Or an item of Minecraft:",
     "gameSearch": "Search, for example: sword",
-    "gameMore": "Write to search in the {count} items and blocks of your Minecraft.",
+    "gameMore": "{count} items and blocks.",
     "gameTooMany": "There is {n} more. Write more to find it. | There are {n} more. Write more to find them.",
     "gameFound": "{n} item found. | {n} items found.",
     "gameNone": "The app has no picture with that name.",
     "gray": "Gray cube",
-    "restart": "The app shows it at once. The game shows it after you restart the server.",
+    "restart": "The game shows it after a restart.",
     "wrongImage": "That file could not be opened as an image. Try a PNG, JPG or WebP file.",
     "save": "Save",
-    "docker": "With Docker, the ICON option of the Compose file can put another icon when the server starts.",
+    "docker": "The option ICON of the Compose file can change it.",
     "chosen": "Chosen: {name}",
     "none": "Without an icon of its own"
   },
@@ -1114,7 +1094,7 @@
     "text": "Only this app shows it.",
     "remove": "Reset",
     "none": "The usual banner",
-    "bestSize": "The best size is {width} × {height} pixels. You can choose the part of a larger one.",
+    "bestSize": "{width} × {height} pixels or more.",
     "plain": "Or a plain color:",
     "colors": {
       "none": "Nothing, only gray",
@@ -1138,10 +1118,8 @@
   "newServer": {
     "open": "Create server",
     "title": "Create a server",
-    "text": "This is enough to play. You can change the rest later.",
     "name": "Name",
     "namePlaceholder": "For example: Summer server",
-    "nameHelp": "It is the name of its folder, and the one in the server list of the game.",
     "nameProblem": {
       "empty": "Write a name.",
       "tooLong": "It is too long. Use 60 letters at most.",
@@ -1160,7 +1138,7 @@
     "found": "{n} version | {n} versions",
     "noVersion": "No version matches. Mojang has servers from 1.2.5.",
     "otherKind": "There is none here, but there is in “{kind}”.",
-    "snapshotNote": "Snapshots are test versions: they can fail or damage the world, and your friends need the same one.",
+    "snapshotNote": "They are test versions: they can damage the world.",
     "askingVersions": "Asking Mojang for the versions",
     "port": "Port",
     "portFree": "It is free.",
@@ -1172,7 +1150,6 @@
     "noName": "No name yet",
     "memory": "Memory",
     "place": "Its folder",
-    "source": "The app downloads the game from the site of Mojang and checks the file.",
     "createAndStart": "Create and start",
     "create": "Only create",
     "creating": "Creating {name}",
@@ -1182,7 +1159,6 @@
     "arrived": "{done} of {size}",
     "finishing": "Checking the file",
     "cancelling": "Cancelling",
-    "goesOn": "You can go to another page in the meantime. At the end, the page of the new server opens.",
     "failed": "The server could not be created",
     "error": {
       "cancelled": "You have cancelled it.",
@@ -1200,7 +1176,7 @@
     "elsewhere": "The new server is not in the folder that is open. It was created in {path}."
   },
   "folders": {
-    "text": "If you already have servers, choose the folder that contains them. The app changes nothing in it until you ask.",
+    "text": "Choose the folder where your servers are.",
     "none": "If you have none yet, the app can create the folder:",
     "home": "In your user folder",
     "minecraft": "Inside the folder of Minecraft",
@@ -1209,8 +1185,7 @@
   },
   "docker": {
     "title": "Docker options",
-    "text": "They are in the Compose file of the server. The app changes only those values, and first saves a copy of the file.",
-    "onlyShown": "The app does not change the type or the version, because that can damage the world.",
+    "onlyShown": "The type and the version do not change here: it could damage the world.",
     "blocked": {
       "shape": "The app cannot change this file without risk, because of the way it is written. Open it and change it yourself.",
       "elsewhere": "This server also takes options from other files or from another part of this one, and the app does not know which ones count. Open them and change them yourself."
@@ -1223,9 +1198,9 @@
     },
     "open": "Open the Compose file",
     "openTitle": "Open the Compose file in the text editor?",
-    "openPassword": "There you can see the whole file, also the passwords that it has. Be careful if you are sharing your screen.",
-    "openRunning": "The server is on. Your changes apply the next time that you start it from the app.",
-    "applies": "A change applies when you start the server from this app. If Docker opens the container by itself, such as when the computer starts, it goes on with the old options.",
+    "openPassword": "It shows the passwords. Be careful if you share your screen.",
+    "openRunning": "The changes apply when you start it again.",
+    "applies": "It applies when you start the server from the app.",
     "origin": {
       "server": "Not in the file",
       "image": "Default",

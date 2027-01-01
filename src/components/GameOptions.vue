@@ -84,83 +84,89 @@ async function checkAndSave() {
     :aria-labelledby="`${id}-title`"
     @submit.prevent="checkAndSave"
   >
-    <div class="grid gap-3 rounded-xl bg-raised p-4">
-      <div class="flex flex-wrap items-start justify-between gap-3">
-        <div class="min-w-0 flex-1">
-          <h3 :id="`${id}-title`" class="font-medium">{{ t("game.title") }}</h3>
-          <p v-if="server.runtime === 'docker'" class="text-sm text-muted">{{ t("game.docker") }}</p>
-          <p v-else-if="state?.state === 'unknown'" class="text-sm text-muted">
-            {{ t("game.notSure") }}
-          </p>
-          <p v-else-if="!isOff" class="text-sm text-muted">{{ t("game.stopFirst") }}</p>
+    <!-- One card, because the search looks in all the groups -->
+    <div class="rounded-xl bg-raised">
+      <div class="grid gap-3 p-4">
+        <div class="flex flex-wrap items-start justify-between gap-3">
+          <div class="min-w-0 flex-1">
+            <h3 :id="`${id}-title`" class="font-medium">{{ t("game.title") }}</h3>
+            <p v-if="server.runtime === 'docker'" class="text-sm text-muted">
+              {{ t("game.docker") }}
+            </p>
+            <p v-else-if="state?.state === 'unknown'" class="text-sm text-muted">
+              {{ t("game.notSure") }}
+            </p>
+            <p v-else-if="!isOff" class="text-sm text-muted">{{ t("game.stopFirst") }}</p>
+          </div>
+          <GameFile v-if="saved && fields.length" :server="server" :is-off="isOff" />
         </div>
-        <GameFile v-if="saved && fields.length" :server="server" :is-off="isOff" />
+        <p v-if="error" role="alert" class="break-words text-warn select-text">
+          {{ t("game.error") }}: {{ error }}
+        </p>
+        <p v-if="saved && !fields.length" class="text-muted">{{ t("game.empty") }}</p>
+        <input
+          v-else-if="saved"
+          v-model="search"
+          type="search"
+          class="field"
+          autocomplete="off"
+          spellcheck="false"
+          :aria-label="t('game.search')"
+          :placeholder="t('game.search')"
+          @keydown.enter.prevent
+        />
       </div>
-      <p v-if="error" role="alert" class="break-words text-warn select-text">
-        {{ t("game.error") }}: {{ error }}
-      </p>
-      <p v-if="saved && !fields.length" class="text-muted">{{ t("game.empty") }}</p>
-      <input
-        v-else-if="saved"
-        v-model="search"
-        type="search"
-        class="field"
-        autocomplete="off"
-        spellcheck="false"
-        :aria-label="t('game.search')"
-        :placeholder="t('game.search')"
-        @keydown.enter.prevent
-      />
-    </div>
 
-    <p v-if="search && !groups.length" class="text-sm text-muted">{{ t("game.noMatch") }}</p>
-    <details
-      v-for="group in groups"
-      :key="group.name"
-      class="group rounded-xl bg-raised"
-      :open="isSearching || open.has(group.name)"
-      @toggle="toggle(group.name, $event)"
-      @invalid.capture="showInvalid(group.name)"
-    >
-      <summary
-        class="flex cursor-pointer list-none items-center gap-3 rounded-xl p-4 font-medium hover:bg-line/40"
+      <p v-if="search && !groups.length" class="border-t border-line p-4 text-sm text-muted">
+        {{ t("game.noMatch") }}
+      </p>
+      <details
+        v-for="group in groups"
+        :key="group.name"
+        class="group border-t border-line"
+        :open="isSearching || open.has(group.name)"
+        @toggle="toggle(group.name, $event)"
+        @invalid.capture="showInvalid(group.name)"
       >
-        <svg
-          viewBox="0 0 16 16"
-          class="size-4 shrink-0 text-muted transition-transform group-open:rotate-90"
-          aria-hidden="true"
+        <summary
+          class="flex cursor-pointer list-none items-center gap-3 p-4 font-medium hover:bg-line/40 focus-visible:-outline-offset-2 [details:last-child:not([open])>&]:rounded-b-xl"
         >
-          <path d="M6 3.5 10.5 8 6 12.5" fill="none" stroke="currentColor" stroke-width="2" />
-        </svg>
-        <span class="flex-1">{{ t(`game.groups.${group.name}`) }}</span>
-        <span class="text-sm font-normal text-muted tabular-nums">{{ group.fields.length }}</span>
-      </summary>
-      <fieldset class="grid gap-5 p-4 pt-1" :disabled="!canChange">
-        <p v-if="group.name === 'other'" class="text-sm text-muted">{{ t("game.otherText") }}</p>
-        <template v-for="field in group.fields" :key="field.key">
-          <div v-if="field.control.kind === 'motd'" class="grid gap-1 pl-3.5">
-            <label :for="`${id}-motd`">{{ t("game.options.motd") }}</label>
-            <p class="text-sm text-muted">{{ t("game.options.motd-text") }}</p>
-            <MotdEditor
-              :id="`${id}-motd`"
+          <svg
+            viewBox="0 0 16 16"
+            class="size-4 shrink-0 text-muted transition-transform group-open:rotate-90"
+            aria-hidden="true"
+          >
+            <path d="M6 3.5 10.5 8 6 12.5" fill="none" stroke="currentColor" stroke-width="2" />
+          </svg>
+          <span class="flex-1">{{ t(`game.groups.${group.name}`) }}</span>
+          <span class="text-sm font-normal text-muted tabular-nums">{{ group.fields.length }}</span>
+        </summary>
+        <fieldset class="grid gap-5 p-4 pt-1" :disabled="!canChange">
+          <template v-for="field in group.fields" :key="field.key">
+            <div v-if="field.control.kind === 'motd'" class="grid gap-1 pl-3.5">
+              <label :for="`${id}-motd`">{{ t("game.options.motd") }}</label>
+              <p class="text-sm text-muted">{{ t("game.options.motd-text") }}</p>
+              <MotdEditor
+                :id="`${id}-motd`"
+                :model-value="valueOf(field.key)"
+                :name="server.name"
+                :players="`0/${valueOf('max-players') || 20}`"
+                :icon="icon"
+                :disabled="!canChange"
+                @update:model-value="change(field.key, $event)"
+              />
+            </div>
+            <GameOptionField
+              v-else
               :model-value="valueOf(field.key)"
-              :name="server.name"
-              :players="`0/${valueOf('max-players') || 20}`"
-              :icon="icon"
-              :disabled="!canChange"
+              :field="field"
+              :is-changed="canChange && changes[field.key] !== undefined"
               @update:model-value="change(field.key, $event)"
             />
-          </div>
-          <GameOptionField
-            v-else
-            :model-value="valueOf(field.key)"
-            :field="field"
-            :is-changed="canChange && changes[field.key] !== undefined"
-            @update:model-value="change(field.key, $event)"
-          />
-        </template>
-      </fieldset>
-    </details>
+          </template>
+        </fieldset>
+      </details>
+    </div>
 
     <OptionChanges
       :state="state"

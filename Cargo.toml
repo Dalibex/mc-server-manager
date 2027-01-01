@@ -2,7 +2,20 @@
 members = ["crates/core", "src-tauri"]
 resolver = "3"
 
+# The window does little work, so its code is small. What reads and writes whole worlds is fast.
 [profile.release]
 codegen-units = 1
 lto = true
+opt-level = "s"
 strip = true
+
+[profile.release.package]
+crc32fast.opt-level = 3
+flate2.opt-level = 3
+md-5.opt-level = 3
+mcsm-core.opt-level = 3
+miniz_oxide.opt-level = 3
+sha1.opt-level = 3
+sha2.opt-level = 3
+zip.opt-level = 3
+zlib-rs.opt-level = 3

@@ -77,14 +77,14 @@ function restoreWidth() {
 
 <template>
   <aside
-    class="relative flex min-h-0 shrink-0 flex-col gap-3 border-r border-line bg-panel py-3"
+    class="relative flex min-h-0 shrink-0 flex-col gap-3 pt-1 pb-3"
     :class="isCollapsed ? 'px-2' : 'px-3'"
     :style="{ width: `${width}px` }"
   >
     <div class="flex items-center gap-2" :class="{ 'flex-col-reverse': isCollapsed }">
       <PanelButton
         class="rounded-lg py-2 transition-colors hover:bg-raised"
-        :class="{ 'bg-raised': isHome }"
+        :class="{ 'bg-brand/15!': isHome }"
         :text="t('home.title')"
         :is-collapsed="isCollapsed"
         :aria-current="isHome ? 'page' : undefined"
@@ -134,7 +134,7 @@ function restoreWidth() {
     />
     <div class="grid gap-2"><slot :is-collapsed="isCollapsed" /></div>
     <div
-      class="group absolute inset-y-0 -right-1.5 z-10 flex w-3 cursor-col-resize touch-none justify-center"
+      class="group absolute top-6 -right-1.5 bottom-0 z-10 flex w-3 cursor-col-resize touch-none justify-center"
       role="separator"
       tabindex="0"
       aria-orientation="vertical"

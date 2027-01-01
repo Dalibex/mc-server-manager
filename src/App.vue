@@ -27,6 +27,7 @@ import SidePanel from "./components/SidePanel.vue";
 import PanelButton from "./components/PanelButton.vue";
 import RefreshButton from "./components/RefreshButton.vue";
 import StartDialog from "./components/StartDialog.vue";
+import TitleBar from "./components/TitleBar.vue";
 import UpdateNotice from "./components/UpdateNotice.vue";
 import { loadBanners } from "./serverBanners";
 import { loadIcons } from "./serverIcons";
@@ -63,7 +64,7 @@ useKeptPage({
     failures.value.size > 0 || blocked.value !== null || creationFailure.value !== null,
   problemCount: () => starting.problemCount.value + failedCreations.value,
 });
-const { selected, page, isInviting, select, openNew, goHome } = useSelection(servers);
+const { selected, page, select, openNew, goHome } = useSelection(servers);
 const main = useTemplateRef("main");
 async function showStart() {
   await nextTick();
@@ -73,7 +74,7 @@ async function showStart() {
   if (document.activeElement !== document.body) return;
   main.value.querySelector("h2")?.focus({ preventScroll: true });
 }
-watch([page, () => selected.value?.path, isInviting], showStart);
+watch([page, () => selected.value?.path], showStart);
 const loading = ref(true);
 /** Before that, nobody knows whether there is a folder. */
 const hasSettings = ref(false);
@@ -222,139 +223,144 @@ onMounted(async () => {
 </script>
 
 <template>
-  <div class="flex h-screen">
-    <SidePanel
-      :servers="servers"
-      :states="states"
-      :failures="failures"
-      :selected="selected"
-      :is-home="servers.length > 0 && page === 'home'"
-      @select="select"
-      @home="goHome"
-    >
-      <template #create="{ isCollapsed }">
-        <PanelButton
-          v-if="folder"
-          class="btn"
-          :text="newServerText"
-          :is-collapsed="isCollapsed"
-          :aria-current="page === 'new' ? 'page' : undefined"
-          @click="openNew"
-        >
-          <path
-            d="M8 3v10M3 8h10"
-            fill="none"
-            class="stroke-brand"
-            stroke-width="2"
-            stroke-linecap="round"
-          />
-        </PanelButton>
-      </template>
-      <template #default="{ isCollapsed }">
-        <UpdateNotice
-          v-if="update?.next"
-          :status="update"
-          :failure="updateFailure"
-          :is-busy="cannotClose"
-          :is-collapsed="isCollapsed"
-          @install="installUpdate"
-        />
-        <template v-if="folder">
-          <RefreshButton
-            :action="refreshAndTell"
-            :disabled="loading"
-            :is-collapsed="isCollapsed"
-          />
-          <PanelButton
-            class="btn"
-            :text="t('changeFolder')"
-            :note="folderNote"
-            :is-collapsed="isCollapsed"
-            :disabled="loading || hasOwnServers || isRestarting || isChecking || creation !== null"
-            @click="chooseFolder"
-          >
-            <path
-              d="M1.750 4.500V12a1.250 1.250 0 0 0 1.250 1.250h10A1.250 1.250 0 0 0 14.250 12V6A1.250 1.250 0 0 0 13 4.750H8L6.500 2.750H3A1.250 1.250 0 0 0 1.750 4Z"
-              fill="none"
-              stroke="currentColor"
-              stroke-width="1.500"
-              stroke-linejoin="round"
-            />
-          </PanelButton>
-          <p v-if="folderNote && !isCollapsed" class="px-3 text-xs text-muted">
-            {{ folderNote }}
-          </p>
-        </template>
-        <AppSettings :is-collapsed="isCollapsed" :version="update?.current" />
-      </template>
-    </SidePanel>
-
-    <main ref="main" class="min-w-0 flex-1 overflow-y-auto p-6 [scrollbar-gutter:stable]">
-      <p v-if="error" role="alert" class="mb-4 rounded-xl border border-warn p-4 text-warn">
-        {{ error }}
-      </p>
-      <p v-if="orderFailure" role="alert" class="mb-4 rounded-xl border border-warn p-4 text-warn">
-        {{ t("groups.notSaved") }}: {{ errorText(orderFailure) }}
-      </p>
-      <NewServer
-        v-if="folder && page === 'new'"
-        :key="folder"
-        :folder="folder"
-        @create="createServer"
-      />
-      <p v-else-if="loading && !servers.length && (folder || !hasSettings)" class="text-muted">
-        {{ t("loading") }}
-      </p>
-      <ServerDetails
-        v-else-if="selected"
-        v-model:inviting="isInviting"
-        :server="selected"
-        :state="states.get(selected.path)"
-        :busy="busy"
-        :failure="failures.has(selected.path) ? errorText(failures.get(selected.path)) : null"
-        :waiting-for="waitingFor"
-        @start="starting.start(selected)"
-        @stop="starting.stop(selected)"
-        @restart="starting.restart(selected)"
-        @kill="starting.kill(selected)"
-        @cancel="starting.stopWaiting(selected)"
-        @changed="refreshStates"
-        @rescan="refresh"
-        @dismiss="dismiss(selected)"
-        @forget-failure="starting.forgetFailure(selected)"
-      />
-      <HomePage
-        v-else-if="servers.length"
-        :servers="orderedServers"
+  <div class="surface flex h-screen flex-col">
+    <TitleBar />
+    <div class="flex min-h-0 flex-1">
+      <SidePanel
+        :servers="servers"
         :states="states"
         :failures="failures"
-        :waiting="waiting"
-        :restarting="restarting"
-        :busy="busy"
-        @open="select"
-        @act="(action, server) => starting[action](server)"
-        @create="openNew"
-      />
-      <FolderChoice
-        v-else-if="!folder"
-        :busy="loading"
-        @choose="chooseFolder"
-        @create="createFolder"
-      />
-      <section
-        v-else-if="!error"
-        class="mx-auto grid h-full max-w-md content-center justify-items-center gap-4 text-center"
+        :selected="selected"
+        :is-home="servers.length > 0 && page === 'home'"
+        @select="select"
+        @home="goHome"
       >
-        <h2 class="text-2xl font-semibold" tabindex="-1">{{ t("emptyTitle") }}</h2>
-        <p class="text-muted">{{ t("emptyText") }}</p>
-        <div class="flex flex-wrap justify-center gap-2">
-          <button type="button" class="btn btn-brand" @click="openNew">
-            {{ t("newServer.open") }}
-          </button>
-          <button type="button" class="btn" @click="chooseFolder">{{ t("chooseFolder") }}</button>
-        </div>
-      </section>
-    </main>
+        <template #create="{ isCollapsed }">
+          <PanelButton
+            v-if="folder"
+            class="btn"
+            :text="newServerText"
+            :is-collapsed="isCollapsed"
+            :aria-current="page === 'new' ? 'page' : undefined"
+            @click="openNew"
+          >
+            <path
+              d="M8 3v10M3 8h10"
+              fill="none"
+              class="stroke-brand"
+              stroke-width="2"
+              stroke-linecap="round"
+            />
+          </PanelButton>
+        </template>
+        <template #default="{ isCollapsed }">
+          <UpdateNotice
+            v-if="update?.next"
+            :status="update"
+            :failure="updateFailure"
+            :is-busy="cannotClose"
+            :is-collapsed="isCollapsed"
+            @install="installUpdate"
+          />
+          <template v-if="folder">
+            <RefreshButton
+              :action="refreshAndTell"
+              :disabled="loading"
+              :is-collapsed="isCollapsed"
+            />
+            <PanelButton
+              class="btn"
+              :text="t('changeFolder')"
+              :note="folderNote"
+              :is-collapsed="isCollapsed"
+              :disabled="loading || hasOwnServers || isRestarting || isChecking || creation !== null"
+              @click="chooseFolder"
+            >
+              <path
+                d="M1.750 4.500V12a1.250 1.250 0 0 0 1.250 1.250h10A1.250 1.250 0 0 0 14.250 12V6A1.250 1.250 0 0 0 13 4.750H8L6.500 2.750H3A1.250 1.250 0 0 0 1.750 4Z"
+                fill="none"
+                stroke="currentColor"
+                stroke-width="1.500"
+                stroke-linejoin="round"
+              />
+            </PanelButton>
+            <p v-if="folderNote && !isCollapsed" class="px-3 text-xs text-muted">
+              {{ folderNote }}
+            </p>
+          </template>
+          <AppSettings :is-collapsed="isCollapsed" :version="update?.current" />
+        </template>
+      </SidePanel>
+
+      <main
+        ref="main"
+        class="min-w-0 flex-1 overflow-y-auto rounded-tl-3xl sheet border-t border-l border-line p-6 [scrollbar-gutter:stable]"
+      >
+        <p v-if="error" role="alert" class="mb-4 rounded-xl border border-warn p-4 text-warn">
+          {{ error }}
+        </p>
+        <p v-if="orderFailure" role="alert" class="mb-4 rounded-xl border border-warn p-4 text-warn">
+          {{ t("groups.notSaved") }}: {{ errorText(orderFailure) }}
+        </p>
+        <NewServer
+          v-if="folder && page === 'new'"
+          :key="folder"
+          :folder="folder"
+          @create="createServer"
+        />
+        <p v-else-if="loading && !servers.length && (folder || !hasSettings)" class="text-muted">
+          {{ t("loading") }}
+        </p>
+        <ServerDetails
+          v-else-if="selected"
+          :server="selected"
+          :state="states.get(selected.path)"
+          :busy="busy"
+          :failure="failures.has(selected.path) ? errorText(failures.get(selected.path)) : null"
+          :waiting-for="waitingFor"
+          @start="starting.start(selected)"
+          @stop="starting.stop(selected)"
+          @restart="starting.restart(selected)"
+          @kill="starting.kill(selected)"
+          @cancel="starting.stopWaiting(selected)"
+          @changed="refreshStates"
+          @rescan="refresh"
+          @dismiss="dismiss(selected)"
+          @forget-failure="starting.forgetFailure(selected)"
+        />
+        <HomePage
+          v-else-if="servers.length"
+          :servers="orderedServers"
+          :states="states"
+          :failures="failures"
+          :waiting="waiting"
+          :restarting="restarting"
+          :busy="busy"
+          @open="select"
+          @act="(action, server) => starting[action](server)"
+          @create="openNew"
+        />
+        <FolderChoice
+          v-else-if="!folder"
+          :busy="loading"
+          @choose="chooseFolder"
+          @create="createFolder"
+        />
+        <section
+          v-else-if="!error"
+          class="mx-auto grid h-full max-w-md content-center justify-items-center gap-4 text-center"
+        >
+          <h2 class="text-2xl font-semibold" tabindex="-1">{{ t("emptyTitle") }}</h2>
+          <p class="text-muted">{{ t("emptyText") }}</p>
+          <div class="flex flex-wrap justify-center gap-2">
+            <button type="button" class="btn btn-brand" @click="openNew">
+              {{ t("newServer.open") }}
+            </button>
+            <button type="button" class="btn" @click="chooseFolder">{{ t("chooseFolder") }}</button>
+          </div>
+        </section>
+      </main>
+    </div>
 
     <StartDialog
       v-if="blocked"

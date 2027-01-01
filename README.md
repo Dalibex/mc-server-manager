@@ -42,12 +42,12 @@ MC Server Manager works with the servers that you already have. Choose the folde
 
 - Players with their skins, and buttons to kick, ban or make operators.
 - Whitelist, operators and banned players. The whitelist also changes while the server is stopped, except with Docker.
-- A page to invite friends, with the address for each one and a check from outside your home.
+- A tab to invite friends, with the address for each one and a check from outside your home.
 - Options of the game with an explanation, and an editor for the message of the server.
 - Memory and Java options, with a guide.
 - The usual options of a server with Docker, in its Compose file, without losing your comments.
 
-The app is in English and Spanish, with a dark theme and a light one.
+The app is in English and Spanish, with a dark theme and a light one, and five main colors.
 
 ## Supported servers
 
