@@ -21,6 +21,8 @@ This file lists the changes that a user of the app can notice. It follows [Keep 
 - The hours of each player on a server, with the time from before you used the app.
 - The summary of a server says at once whether it is doing well, or what needs attention: it runs slowly, it no longer saves its world, or its last backup failed, is old or does not exist. It also says when the last checked backup was, with a button that creates one.
 - The players who are inside are in the summary with their faces, and with how long each one has been playing.
+- Tasks for each server: a restart, a message in the chat or a command, at the hour and on the days that you choose. A restart can warn the players and wait until nobody plays. The app has to be open, or in the hidden icons.
+- Option to start a server again when it closes by itself, without Docker.
 
 ### Changed
 

@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed, onBeforeUpdate, onUpdated, shallowRef, watch } from "vue";
 import { useI18n } from "vue-i18n";
-import type { Server, ServerState } from "../api";
+import { looksClosed, type Server, type ServerState } from "../api";
 import { isOn, summaryOf, type Action, type HomeServer } from "../home";
 import { useLastTimes } from "../useLastTimes";
 import { useReasonText } from "../useReasonText";
@@ -11,7 +11,7 @@ import HomeCard from "./HomeCard.vue";
 import HomeRow from "./HomeRow.vue";
 
 /** The start of the app: every server at a glance, first the ones that are on. */
-const { servers, states, failures, waiting, restarting } = defineProps<{
+const { servers, states, failures, waiting, restarting, busy } = defineProps<{
   servers: readonly Server[];
   states: ReadonlyMap<string, ServerState>;
   /** Why the last action of each server failed. */
@@ -47,9 +47,10 @@ function workOf(state: ServerState | undefined) {
 }
 
 function waitOf({ path }: Server) {
-  const other = waiting.get(path)?.other;
+  const state = states.get(path);
+  const other = waiting.get(path)?.other ?? (state?.willStart ? path : undefined);
   if (other === undefined) return null;
-  if (other === path) return t("restarting");
+  if (other === path) return t(state && looksClosed(state) ? "startingAgain" : "restarting");
   return t("waitingFor", { name: servers.find((server) => server.path === other)?.name ?? other });
 }
 
@@ -63,8 +64,12 @@ const items = computed<HomeServer[]>(() =>
     return { server, state, warning: warnings.join(". ") || null, note };
   }),
 );
+/** The page or the core restarts it. */
+const willStart = ({ server, state }: HomeServer) =>
+  restarting.has(server.path) || state?.willStart === true;
 /** In a restart, the server stays in its place while it is off. */
-const isUp = ({ server, state }: HomeServer) => isOn(state) || restarting.has(server.path);
+const isUp = (item: HomeServer) => isOn(item.state) || willStart(item);
+const isBusy = (item: HomeServer) => busy || waiting.has(item.server.path) || willStart(item);
 const on = computed(() => items.value.filter(isUp));
 const off = computed(() => items.value.filter((item) => !isUp(item)));
 /** Without an answer about any of them, the servers would jump from one list to the other. The
@@ -75,7 +80,7 @@ const summary = computed(() => {
   if (!isReady.value) return "";
   const { running, playing, areAllOff } = summaryOf(items.value.map(({ state }) => state));
   // In a restart, the server is off only for a moment
-  if (areAllOff && !restarting.size) return t("home.allOff");
+  if (areAllOff && !items.value.some(willStart)) return t("home.allOff");
   const texts = running ? [t("home.running", running)] : [];
   if (playing) texts.push(t("home.playing", playing));
   return texts.join(", ");
@@ -134,7 +139,7 @@ const changing = shallowRef<Server | null>(null);
           :ref="(row) => keep(cards, item.server.path, row)"
           :item="item"
           :now="now"
-          :busy="busy || waiting.has(item.server.path) || restarting.has(item.server.path)"
+          :busy="isBusy(item)"
           @open="emit('open', item.server)"
           @change-banner="changing = item.server"
           @act="(action) => emit('act', action, item.server)"
@@ -150,7 +155,7 @@ const changing = shallowRef<Server | null>(null);
             :item="item"
             :times="times.get(item.server.path)"
             :now="now"
-            :busy="busy || waiting.has(item.server.path) || restarting.has(item.server.path)"
+            :busy="isBusy(item)"
             @open="emit('open', item.server)"
             @change-banner="changing = item.server"
             @act="(action) => emit('act', action, item.server)"

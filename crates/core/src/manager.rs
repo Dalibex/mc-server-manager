@@ -37,10 +37,15 @@ use crate::{
     rcon::Rcon,
     skins::{Account, Skins},
     status::{Checked, Monitor, Reason, Status, Usage, same_folder, started},
-    talk::{SLOW_COMMAND, Talk, WorkError},
+    talk::{SLOW_COMMAND, Talk, WorkError, command_of},
+    tasks::{self, Outcome, TaskLog},
     visits::{Visit, Visits},
     whitelist::{self, Found},
 };
+
+mod on_time;
+use on_time::OnTime;
+pub use on_time::{ChatTexts, WantedStart};
 
 /// The pause between two measures while nobody looks at the server.
 const MEASURE_SECONDS: u64 = 4;
@@ -84,6 +89,8 @@ pub struct Manager {
     play_hours: Mutex<PlayHours>,
     play_hours_file: OnceLock<PathBuf>,
     saving_play_hours: Mutex<()>,
+    /// Take no other lock with it.
+    task_log: Arc<TaskLog>,
 }
 
 /// The other servers that were open when the computer began to shut down. The ones of the app stop.
@@ -128,6 +135,7 @@ struct Servers {
     /// The backups and restores in progress, and how the last one of each server ended.
     work: HashMap<PathBuf, Work>,
     results: HashMap<PathBuf, WorkResult>,
+    on_time: OnTime,
     exit: Exit,
     /// The computer waits for the worlds, so nothing new can begin.
     is_shutting_down: bool,
@@ -150,6 +158,8 @@ struct Running {
     readers: Vec<JoinHandle<()>>,
     port: u16,
     was_ready: bool,
+    /// The user ended it without waiting for its world.
+    was_killed: bool,
     /// Its remote console, if nobody else used the port when it started. The user can edit the
     /// file later, but the server only reads it once.
     rcon: Option<Rcon>,
@@ -261,6 +271,7 @@ pub enum Closing {
 #[serde(rename_all = "camelCase")]
 pub enum NeedsApp {
     Servers,
+    /// Also the tasks of a server that goes on without the app.
     Backups,
 }
 
@@ -288,6 +299,8 @@ pub struct ServerState {
     pub error: Option<String>,
     pub work: Option<WorkState>,
     pub result: Option<WorkResult>,
+    /// The app is about to start it again by itself, unless the user stops it.
+    pub will_start: bool,
 }
 
 impl ServerState {
@@ -316,14 +329,18 @@ pub enum Control {
     None,
 }
 
-#[derive(Debug, Clone, Default, Deserialize)]
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(default, rename_all = "camelCase")]
 pub struct StartRequest {
     /// Instead of the port in the files of the server.
+    #[serde(skip_serializing_if = "Option::is_none")]
     pub port: Option<u16>,
     pub allow_low_memory: bool,
     /// The user knows that the hidden Java process is not this server.
     pub allow_hidden_java: bool,
+    /// Nobody has asked for it now, so it does not change the mind of an app that is about to close.
+    #[serde(skip)]
+    pub is_automatic: bool,
 }
 
 /// What the user has to solve before the server can start.
@@ -475,6 +492,15 @@ impl Manager {
         lock(&self.servers).creation.is_some()
     }
 
+    /// Cancels the creation because the app ends now, and gives it time to delete its folder.
+    pub fn end_creation(&self, patience: Duration) {
+        self.cancel_creation();
+        let start = Instant::now();
+        while self.is_creating() && start.elapsed() < patience {
+            thread::sleep(Duration::from_millis(50));
+        }
+    }
+
     /// Returns one state for each server, in the same order.
     pub fn check(&self, servers: &[Server]) -> Vec<ServerState> {
         {
@@ -624,6 +650,9 @@ impl Manager {
         if lock(&self.servers).exit == Exit::Now {
             return Err(io::Error::other("code:closing"));
         }
+        if !request.is_automatic {
+            lock(&self.servers).on_time.forget_crashes(&server.path);
+        }
         let mut monitor = lock(&self.monitor);
         let states = self.check_with(&mut monitor, servers);
         // A backup or a restore also holds `monitor` when it begins
@@ -638,7 +667,7 @@ impl Manager {
         }
         let problem = match server.runtime {
             Runtime::Native => self.start_native(server, servers, &states, request)?,
-            Runtime::Docker => self.start_docker(server, servers, &states)?,
+            Runtime::Docker => self.start_docker(server, servers, &states, request)?,
         };
         Ok(problem)
     }
@@ -677,7 +706,7 @@ impl Manager {
             memory_mb: options.memory.mb,
         };
         let mut known = lock(&self.servers);
-        known.can_start()?;
+        known.can_start_for(&server.path, request)?;
         known.spawn(&server.path, launch)?;
         Ok(None)
     }
@@ -687,6 +716,7 @@ impl Manager {
         server: &Server,
         servers: &[Server],
         states: &[ServerState],
+        request: &StartRequest,
     ) -> io::Result<Option<StartProblem>> {
         let own = servers.iter().zip(states);
         let status = own
@@ -720,15 +750,27 @@ impl Manager {
             backup::recover(data)?;
         }
         let mut known = lock(&self.servers);
-        known.can_start()?;
+        known.can_start_for(&server.path, request)?;
         let docker = self.docker.clone();
         let folder = server.path.clone();
         known.run_job(&server.path, true, move || docker.start(&folder));
         Ok(None)
     }
 
-    /// Asks a server to save its world and close. `check` tells when it has closed.
+    /// Asks a server to save its world and close, because the user wants it. `check` tells when it
+    /// has closed.
     pub fn stop(&self, server: &Server) -> io::Result<()> {
+        let result = self.begin_stop(server);
+        // The server can be closed already, and the app was about to start it again
+        let will_start = lock(&self.servers).on_time.will_start(&server.path);
+        if result.is_err() && !will_start {
+            return result;
+        }
+        self.leave_off(server);
+        Ok(())
+    }
+
+    fn begin_stop(&self, server: &Server) -> io::Result<()> {
         let rcon = {
             let mut known = lock(&self.servers);
             if known.stopping.contains_key(&server.path) {
@@ -775,8 +817,15 @@ impl Manager {
     /// Ends the process without saving, after asking the user. Not for a server that another
     /// program started.
     pub fn kill(&self, server: &Server) -> io::Result<()> {
+        self.kill_process(server)?;
+        self.leave_off(server);
+        Ok(())
+    }
+
+    fn kill_process(&self, server: &Server) -> io::Result<()> {
         let mut known = lock(&self.servers);
         if let Some(child) = known.children.get_mut(&server.path) {
+            child.was_killed = true;
             return child.process.kill();
         }
         let container = known.open.get(&server.path).cloned();
@@ -803,6 +852,18 @@ impl Manager {
         };
         // It opens many files, and nothing else may wait for it
         Some(crash::explain(server, &run, &console))
+    }
+
+    /// Whether a server that is open now could start again, as far as the app knows it before the
+    /// server closes.
+    fn can_start_again(&self, server: &Server) -> bool {
+        match server.runtime {
+            Runtime::Native => {
+                let options = self.launch_options(server);
+                options.is_ok_and(|options| is_complete(&server.path, &options))
+            }
+            Runtime::Docker => self.docker.check(&server.path).is_ok(),
+        }
     }
 
     /// Returns the new lines of the console of a server, after the ones that the interface has.
@@ -845,31 +906,33 @@ impl Manager {
     /// Sends a command of the user and returns its answer, or nothing if the answer arrives in the
     /// console, together with the rest of the text.
     pub fn send(&self, server: &Server, command: &str) -> io::Result<Option<String>> {
-        let command = command.trim().trim_start_matches('/');
-        if command.is_empty() || command.contains(['\n', '\r']) || command.starts_with('-') {
-            return Err(io::ErrorKind::InvalidInput.into());
+        match self.prepare(server, command)? {
+            Some(line) => line.send(),
+            None => Ok(None),
         }
+    }
+
+    /// Finds how a command arrives at a server, or stops the server if the command says so.
+    fn prepare(&self, server: &Server, command: &str) -> io::Result<Option<Line>> {
+        let command = command_of(command)?;
         let order = Order::of(command);
         if order == Order::Stop {
             return self.stop(server).map(|()| None);
         }
         // During a backup, it would change the world under the copy
-        let _turn = match order {
+        let turn = match order {
             Order::Save => {
                 let turn = lock(&self.servers).begin_save(&server.path);
                 Some(turn.ok_or(io::ErrorKind::ResourceBusy)?)
             }
             _ => None,
         };
-        if let Some(rcon) = self.rcon_of_child(server)
-            && let Some(answer) = rcon.try_run(command, SLOW_COMMAND)?
-        {
-            return Ok(Some(plain(&answer)));
-        }
-        // The server can need seconds to answer
-        let talk = self.talk(server).ok_or(io::ErrorKind::Unsupported)?;
-        let answer = talk.run(command)?;
-        Ok((!matches!(talk, Talk::Console { .. })).then(|| plain(&answer)))
+        Ok(Some(Line {
+            command: command.to_owned(),
+            rcon: self.rcon_of_child(server),
+            talk: self.talk(server).ok_or(io::ErrorKind::Unsupported)?,
+            _turn: turn,
+        }))
     }
 
     /// The app writes in the console of the servers that it started, but only the remote console
@@ -1463,8 +1526,7 @@ impl Manager {
         lock(&self.servers).is_shutting_down = false;
     }
 
-    /// Goes on with a shutdown, and returns whether the computer still has to wait. A new server that
-    /// is on its way does not make it wait, unless `cancel_creation` has come before.
+    /// Goes on with a shutdown, and returns whether the computer still has to wait.
     pub fn is_ending(&self, shutdown: &mut Shutdown) -> bool {
         let mut known = lock(&self.servers);
         known.notice_ends();
@@ -1488,7 +1550,6 @@ impl Manager {
         !known.children.is_empty()
             || !known.work.is_empty()
             || known.is_waiting_for_a_stop()
-            || known.is_cancelling_creation()
             || !shutdown.save.is_empty()
             || !shutdown.saving.iter().all(JoinHandle::is_finished)
     }
@@ -1503,6 +1564,9 @@ impl Manager {
             known.exit = Exit::Waiting(Instant::now());
         }
         known.stop_children();
+        let restarts = known.on_time.take_all();
+        drop(known);
+        self.cancel(restarts, &Outcome::AppClosed);
     }
 
     /// Tells the app whether it can close after `close_children`.
@@ -1612,6 +1676,10 @@ impl Servers {
             if !ended_well || child.has_crashed() {
                 self.failures.insert(path.clone(), child.failure());
                 self.failed_alone_at = Some(Instant::now());
+                let is_wanted = !requested && !child.was_killed;
+                if is_wanted && self.exit == Exit::No && !self.is_shutting_down {
+                    self.on_time.notice_crash(&path, &child);
+                }
             }
             console::lock(&child.log).is_closed = true;
             self.old_logs.insert(path, child.log);
@@ -1657,17 +1725,14 @@ impl Servers {
         !self.is_shutting_down && !self.is_busy()
     }
 
-    /// The servers of the app, the works, the orders to Docker and a new server that have not ended.
+    /// The servers of the app, also the ones that are about to start again, the works, the orders
+    /// to Docker and a new server that have not ended.
     fn is_busy(&self) -> bool {
         !self.children.is_empty()
             || !self.jobs.is_empty()
             || !self.work.is_empty()
             || self.creation.is_some()
-    }
-
-    fn is_cancelling_creation(&self) -> bool {
-        let mut creation = self.creation.iter();
-        creation.any(|cancel| cancel.load(Ordering::SeqCst))
+            || self.on_time.will_start_any()
     }
 
     fn cancel_creation(&self) -> bool {
@@ -1731,15 +1796,12 @@ impl Servers {
 
     /// The open servers that lose something when the app closes.
     fn needs_app(&self) -> Option<NeedsApp> {
-        if !self.children.is_empty() {
+        if !self.children.is_empty() || self.on_time.will_start_any() {
             return Some(NeedsApp::Servers);
         }
-        let has_backups = |path: &PathBuf| {
-            let settings = launch::load_settings(path).unwrap_or_default();
-            settings.backups.every_minutes.is_some()
-        };
+        let needs_app = |path: &PathBuf| tasks::load(path).is_ok_and(|plan| plan.needs_app());
         let mut open = self.open.keys();
-        open.any(has_backups).then_some(NeedsApp::Backups)
+        open.any(needs_app).then_some(NeedsApp::Backups)
     }
 
     /// `began` is the moment before the app looked for what it `found`.
@@ -1866,6 +1928,7 @@ impl Servers {
             error: self.errors.get(path).cloned(),
             work: self.work.get(path).map(Work::state),
             result: self.results.get(path).cloned(),
+            will_start: self.on_time.will_start(path),
         }
     }
 
@@ -1879,6 +1942,17 @@ impl Servers {
         // The user wants to continue
         self.exit = Exit::No;
         Ok(())
+    }
+
+    fn can_start_for(&mut self, server: &Path, request: &StartRequest) -> io::Result<()> {
+        if request.is_automatic && self.exit != Exit::No {
+            return Err(io::Error::other("code:closing"));
+        }
+        // The user can have stopped it while the app looked at the servers
+        if request.is_automatic && !self.on_time.will_start(server) {
+            return Err(io::ErrorKind::Interrupted.into());
+        }
+        self.can_start()
     }
 
     fn closing(&mut self) -> Closing {
@@ -1971,6 +2045,7 @@ impl Servers {
             readers,
             port: launch.port,
             was_ready: false,
+            was_killed: false,
             rcon: launch.rcon,
             memory_mb: launch.memory_mb,
             tells_delays: tells_delays(folder),
@@ -2011,6 +2086,30 @@ fn last_lines<'a>(lines: impl DoubleEndedIterator<Item = &'a str>) -> String {
     let mut last: Vec<_> = lines.rev().take(LAST_LINES).collect();
     last.reverse();
     last.join("\n")
+}
+
+/// A command on its way to a server. It has all that it needs, so it can wait for its answer in
+/// another thread.
+struct Line {
+    command: String,
+    /// The one of a server of the app, if it is open.
+    rcon: Option<Rcon>,
+    talk: Talk,
+    /// Nobody else can save the world meanwhile.
+    _turn: Option<Arc<()>>,
+}
+
+impl Line {
+    /// The server can need seconds to answer.
+    fn send(self) -> io::Result<Option<String>> {
+        if let Some(rcon) = &self.rcon
+            && let Some(answer) = rcon.try_run(&self.command, SLOW_COMMAND)?
+        {
+            return Ok(Some(plain(&answer)));
+        }
+        let answer = self.talk.run(&self.command)?;
+        Ok((!matches!(self.talk, Talk::Console { .. })).then(|| plain(&answer)))
+    }
 }
 
 impl Running {
@@ -2083,6 +2182,14 @@ fn wanted_port(server: &Server, request: &StartRequest) -> u16 {
     request
         .port
         .unwrap_or_else(|| properties::port(&properties::read(&server.path)))
+}
+
+/// Whether the folder of a server has all that a start needs. The rest depends on the other servers
+/// and on the memory of that moment.
+fn is_complete(folder: &Path, options: &LaunchOptions) -> bool {
+    options.java.is_some()
+        && launch::arguments(folder, options, None).is_some()
+        && launch::accepted_eula(folder)
 }
 
 fn find_problem(
@@ -2375,22 +2482,22 @@ mod tests {
     use super::*;
     use crate::{
         CrashCause,
-        launch::{BackupSettings, LaunchSettings},
+        launch::{BackupSettings, LaunchChanges},
         scan,
         status::tests::{Answers, accept, fake_java, until},
     };
 
     /// Two servers with the same port, and the program that pretends to be Java.
-    struct World {
+    pub(super) struct World {
         _root: tempfile::TempDir,
-        servers: Vec<Server>,
+        pub servers: Vec<Server>,
         programs: tempfile::TempDir,
-        listener: TcpListener,
-        port: u16,
+        pub listener: TcpListener,
+        pub port: u16,
     }
 
     impl World {
-        fn new() -> Self {
+        pub fn new() -> Self {
             let root = tempfile::tempdir().unwrap();
             let listener = TcpListener::bind("127.0.0.1:0").unwrap();
             let port = listener.local_addr().unwrap().port();
@@ -2411,7 +2518,7 @@ mod tests {
             }
         }
 
-        fn spawn(&self, manager: &Manager, port: u16) {
+        pub fn spawn(&self, manager: &Manager, port: u16) {
             let launch = Launch {
                 command: fake_java(self.programs.path()),
                 port,
@@ -2430,7 +2537,7 @@ mod tests {
             fs::write(self.servers[0].path.join("server.properties"), text).unwrap();
         }
 
-        fn first(&self, manager: &Manager) -> ServerState {
+        pub fn first(&self, manager: &Manager) -> ServerState {
             manager.check(&self.servers).remove(0)
         }
 
@@ -2605,6 +2712,7 @@ mod tests {
             saving_is_off: false,
             delays: None,
             visits: Vec::new(),
+            will_start: false,
         };
         for (status, online, expected) in [
             (Status::Running, Some(3), Some(3)),
@@ -3076,6 +3184,7 @@ mod tests {
             error: None,
             work: None,
             result: None,
+            will_start: false,
         };
         let states = [hidden.clone(), hidden];
         let problem = |request: &StartRequest| {
@@ -3384,7 +3493,7 @@ mod tests {
     }
 
     /// A server with Docker that runs, and its world.
-    fn docker_world() -> (tempfile::TempDir, Vec<Server>, FakeDocker, Manager) {
+    pub(super) fn docker_world() -> (tempfile::TempDir, Vec<Server>, FakeDocker, Manager) {
         let root = tempfile::tempdir().unwrap();
         let folder = root.path().join("mc");
         let data = folder.join("data/world");
@@ -3577,11 +3686,11 @@ mod tests {
         let world = World::new();
         let server = &world.servers[0];
         write_world(server, "world");
-        let settings = LaunchSettings {
-            backups: BackupSettings {
+        let settings = LaunchChanges {
+            backups: Some(BackupSettings {
                 every_minutes: Some(30),
                 keep: 2,
-            },
+            }),
             ..Default::default()
         };
         launch::save_settings(&server.path, &settings).unwrap();
@@ -3657,7 +3766,7 @@ mod tests {
     }
 
     /// A work that goes on until the answer is dropped.
-    fn keep_busy(
+    pub(super) fn keep_busy(
         manager: &Manager,
         server: &Server,
         kind: WorkKind,
@@ -4066,22 +4175,39 @@ mod tests {
     }
 
     #[test]
-    fn a_shutdown_waits_for_a_new_server_only_after_its_cancel() {
+    fn a_new_server_goes_on_until_the_app_ends() {
+        const LONG: Duration = Duration::from_secs(20);
         let manager = Manager::default();
-        let result = manager.run_creation(|cancel| {
+        // `needs` is the time between the cancel and the end
+        let create = |needs: Duration| {
+            manager.run_creation(|cancel| {
+                until(|| cancel.load(Ordering::SeqCst));
+                thread::sleep(needs);
+                Err(CreateError::Cancelled)
+            })
+        };
+        thread::scope(|scope| {
+            scope.spawn(|| create(Duration::from_millis(200)));
+            until(|| manager.is_creating());
             // The user can still change their mind about the shutdown
-            let mut shutdown = manager.begin_shutdown();
-            assert!(!manager.is_ending(&mut shutdown));
-            assert!(!cancel.load(Ordering::SeqCst));
-            // Now it is certain
-            assert!(manager.cancel_creation());
-            assert!(cancel.load(Ordering::SeqCst));
-            assert!(manager.is_ending(&mut shutdown));
-            Err(CreateError::Cancelled)
+            assert!(!manager.is_ending(&mut manager.begin_shutdown()));
+            assert!(manager.is_creating());
+            manager.cancel_shutdown();
+
+            let start = Instant::now();
+            manager.end_creation(LONG);
+            assert!(!manager.is_creating());
+            assert!(start.elapsed() < LONG);
+
+            // A dead connection takes longer than Windows waits
+            scope.spawn(|| create(Duration::from_secs(1)));
+            until(|| manager.is_creating());
+            manager.end_creation(Duration::from_millis(100));
+            assert!(manager.is_creating());
         });
-        assert_eq!(result, Err(CreateError::Cancelled));
-        assert!(!manager.is_ending(&mut manager.begin_shutdown()));
-        assert!(!manager.cancel_creation(), "there is nothing to cancel");
+        let start = Instant::now();
+        manager.end_creation(LONG);
+        assert!(start.elapsed() < Duration::from_secs(1), "there is none");
     }
 
     #[test]
@@ -4189,8 +4315,8 @@ mod tests {
             every_minutes: Some(30),
             keep: 2,
         };
-        let settings = LaunchSettings {
-            backups,
+        let settings = LaunchChanges {
+            backups: Some(backups),
             ..Default::default()
         };
         launch::save_settings(&servers[0].path, &settings).unwrap();
@@ -4374,8 +4500,8 @@ mod tests {
             every_minutes: Some(3),
             keep: 2,
         };
-        let settings = LaunchSettings {
-            backups,
+        let settings = LaunchChanges {
+            backups: Some(backups),
             ..Default::default()
         };
         launch::save_settings(&server.path, &settings).unwrap();
@@ -4676,7 +4802,7 @@ mod tests {
     /// to it: `ps.txt`, and `error.txt` if it has to fail. An order does not end while `hold.txt`
     /// exists. With `hangs.txt` it does not turn saving on, and with `closes.txt` it also writes the
     /// world, as a server that closes.
-    struct FakeDocker(tempfile::TempDir, PathBuf);
+    pub(super) struct FakeDocker(tempfile::TempDir, PathBuf);
 
     impl FakeDocker {
         /// `server` is the folder of the Compose file.
@@ -4717,7 +4843,7 @@ mod tests {
         }
 
         /// The state and the status of the container `mc`, or nothing if it does not exist.
-        fn answer(&self, state: &str) {
+        pub fn answer(&self, state: &str) {
             let line = if state.is_empty() {
                 String::new()
             } else {
@@ -4735,7 +4861,15 @@ mod tests {
             }
         }
 
-        fn calls(&self) -> String {
+        pub fn write(&self, name: &str, text: &str) {
+            fs::write(self.0.path().join(name), text).unwrap();
+        }
+
+        pub fn remove(&self, name: &str) {
+            fs::remove_file(self.0.path().join(name)).unwrap();
+        }
+
+        pub fn calls(&self) -> String {
             let calls = fs::read_to_string(self.0.path().join("calls.txt"));
             calls.unwrap_or_default().replace('\r', "")
         }

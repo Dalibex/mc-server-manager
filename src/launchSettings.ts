@@ -28,8 +28,8 @@ function inTurn<T>({ path }: Server, action: () => Promise<T>): Promise<T> {
 /** Waits for the saves on their way, so that the answer is never older than one of them. */
 export const readLaunchOptions = (server: Server) => inTurn(server, () => launchOptions(server));
 
-/** Several parts of the window change these settings, and a save sends all of them. So each one waits
- * for the one before, and changes only its own fields over the newest ones. */
+/** Several parts of the window change these settings, and a change can start from the newest ones. So
+ * each one waits for the one before, and sends only its own fields. */
 export function changeLaunchSettings(
   server: Server,
   change: (newest: LaunchOptions) => Partial<LaunchSettings>,
@@ -40,7 +40,7 @@ export function changeLaunchSettings(
   return inTurn(server, async () => {
     try {
       const newest = await launchOptions(server);
-      return await saveLaunchSettings(server, { ...newest.settings, ...change(newest) });
+      return await saveLaunchSettings(server, change(newest));
     } catch (reason) {
       failures.set(key, reason);
       throw reason;

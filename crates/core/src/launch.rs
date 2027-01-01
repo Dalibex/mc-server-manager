@@ -5,7 +5,8 @@ use std::{
     sync::{Mutex, PoisonError},
 };
 
-use serde::{Deserialize, Serialize};
+use serde::{Deserialize, Deserializer, Serialize};
+use serde_json::{Map, Value};
 use sysinfo::System;
 
 use crate::{
@@ -51,6 +52,26 @@ impl Default for BackupSettings {
             keep: 10,
         }
     }
+}
+
+/// What the user has just changed in `LaunchSettings`. Without a value, that one stays as it is in
+/// the file. An empty value inside another one leaves the choice to the app.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default, rename_all = "camelCase")]
+pub struct LaunchChanges {
+    #[serde(deserialize_with = "present", skip_serializing_if = "Option::is_none")]
+    pub java: Option<Option<u32>>,
+    #[serde(deserialize_with = "present", skip_serializing_if = "Option::is_none")]
+    pub memory_mb: Option<Option<u32>>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub extra_args: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub backups: Option<BackupSettings>,
+}
+
+/// Tells a `null` from a value that is not there.
+fn present<'de, D: Deserializer<'de>>(value: D) -> Result<Option<Option<u32>>, D::Error> {
+    Option::deserialize(value).map(Some)
 }
 
 /// How the app will start a server, and what the user can choose.
@@ -112,11 +133,35 @@ pub fn launch_options(server: &Server, own_java: Option<&Path>) -> io::Result<La
     ))
 }
 
-/// Two changes at once would use the same temporary file.
-pub fn save_settings(folder: &Path, settings: &LaunchSettings) -> io::Result<()> {
-    static WRITING: Mutex<()> = Mutex::new(());
-    let _writing = WRITING.lock().unwrap_or_else(PoisonError::into_inner);
-    json_file::save(&folder.join(SETTINGS_FILE), settings)
+pub fn save_settings(folder: &Path, changes: &LaunchChanges) -> io::Result<()> {
+    change_file(folder, |file| {
+        if let Value::Object(changes) = serde_json::to_value(changes)? {
+            file.extend(changes);
+        }
+        Ok(())
+    })
+}
+
+/// Two changes at once would use the same temporary file, and one would undo the other.
+static CHANGING: Mutex<()> = Mutex::new(());
+
+/// The whole file of the app in the folder of a server.
+pub fn read_file(folder: &Path) -> io::Result<Map<String, Value>> {
+    let _changing = CHANGING.lock().unwrap_or_else(PoisonError::into_inner);
+    json_file::load(&folder.join(SETTINGS_FILE))
+}
+
+/// Several parts of the app keep something in the same file. Each one changes only its own part, and
+/// what another version of the app wrote stays there.
+pub fn change_file(
+    folder: &Path,
+    change: impl FnOnce(&mut Map<String, Value>) -> io::Result<()>,
+) -> io::Result<()> {
+    let _changing = CHANGING.lock().unwrap_or_else(PoisonError::into_inner);
+    let path = folder.join(SETTINGS_FILE);
+    let mut file = json_file::load(&path)?;
+    change(&mut file)?;
+    json_file::save(&path, &file)
 }
 
 fn choose(
@@ -557,7 +602,7 @@ mod tests {
             // Windows asks for no permission to make this kind of link
             fs::hard_link(&outside, server.join(link)).unwrap();
         }
-        save_settings(&server, &LaunchSettings::default()).unwrap();
+        save_settings(&server, &LaunchChanges::default()).unwrap();
         assert_eq!(fs::read_to_string(&outside).unwrap(), "mine");
         accept_eula(&server).unwrap();
         assert_eq!(fs::read_to_string(&outside).unwrap(), "mine");
@@ -571,7 +616,7 @@ mod tests {
             for _ in 0..4 {
                 scope.spawn(|| {
                     for _ in 0..20 {
-                        save_settings(root.path(), &LaunchSettings::default()).unwrap();
+                        save_settings(root.path(), &LaunchChanges::default()).unwrap();
                     }
                 });
             }
@@ -579,5 +624,53 @@ mod tests {
         let settings = load_settings(root.path()).unwrap();
         assert_eq!(settings, LaunchSettings::default());
         assert_eq!(fs::read_dir(root.path()).unwrap().count(), 1);
+    }
+
+    #[test]
+    fn a_change_leaves_the_other_settings_as_they_are() {
+        let root = tempfile::tempdir().unwrap();
+        let file = root.path().join(SETTINGS_FILE);
+        let text =
+            r#"{ "java": 21, "memoryMb": 4096, "extraArgs": "-Da", "future": { "a": [1] } }"#;
+        fs::write(&file, text).unwrap();
+        // The interface sends only what has changed, and an empty value is a change too
+        let changes = serde_json::from_str(r#"{ "java": null, "extraArgs": "-Db" }"#).unwrap();
+        save_settings(root.path(), &changes).unwrap();
+        let saved: Value = serde_json::from_slice(&fs::read(&file).unwrap()).unwrap();
+        assert_eq!(
+            saved,
+            serde_json::json!({
+                "java": null,
+                "memoryMb": 4096,
+                "extraArgs": "-Db",
+                "future": { "a": [1] }
+            })
+        );
+    }
+
+    #[test]
+    fn two_parts_of_the_app_save_at_once_and_keep_both_changes() {
+        let root = tempfile::tempdir().unwrap();
+        let change = |changes: LaunchChanges| save_settings(root.path(), &changes).unwrap();
+        std::thread::scope(|scope| {
+            scope.spawn(|| {
+                for mb in 1..=40 {
+                    change(LaunchChanges {
+                        memory_mb: Some(Some(mb)),
+                        ..Default::default()
+                    });
+                }
+            });
+            scope.spawn(|| {
+                for major in 1..=40 {
+                    change(LaunchChanges {
+                        java: Some(Some(major)),
+                        ..Default::default()
+                    });
+                }
+            });
+        });
+        let settings = load_settings(root.path()).unwrap();
+        assert_eq!((settings.memory_mb, settings.java), (Some(40), Some(40)));
     }
 }

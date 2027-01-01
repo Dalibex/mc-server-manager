@@ -28,6 +28,8 @@ MC Server Manager works with the servers that you already have. Choose the folde
 - When people play on each server, and the hours of each player.
 - The right Java for each version of Minecraft, with a download if it is missing.
 - Menu in the hidden icons, so the servers continue without the window.
+- Restarts, messages in the chat and commands at the hour that you choose, while the app is open.
+- A server that closes by itself can start again on its own.
 
 **Protect**
 

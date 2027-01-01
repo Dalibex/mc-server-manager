@@ -104,6 +104,9 @@ export function useLook() {
       askQuitRestarting: t("leave.restarting"),
       askQuitCreating: t("leave.creating"),
       askQuitUnsaved: t("leave.drafts"),
+      restartIn: t("tasks.chat.restartIn", { minutes: "{minutes}" }),
+      restartInOne: t("tasks.chat.restartInOne"),
+      restartWaits: t("tasks.chat.restartWaits"),
       errors: { ...codes(tm("errors")), ...codes(tm("backups.error")) },
     };
     // Without them, the icon has its texts in English

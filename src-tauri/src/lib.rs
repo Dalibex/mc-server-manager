@@ -7,7 +7,6 @@ mod updates;
 
 use std::{
     collections::BTreeMap,
-    io::{self, ErrorKind},
     path::{Path, PathBuf},
     sync::{Mutex, PoisonError},
     time::{Duration, Instant},
@@ -16,10 +15,10 @@ use std::{
 use background::Background;
 use mcsm_core::{
     Arrived, Backup, ComposeOptions, ConsoleLines, CrashReport, CreateError, DockerUsage,
-    GameVersions, IconPlace, KnownPlayer, LaunchOptions, LaunchSettings, Manager, NeedsApp,
+    GameVersions, IconPlace, KnownPlayer, LaunchChanges, LaunchOptions, Manager, NeedsApp,
     NewServer, Offer, Place, PlayHour, PlayerLists, PlayerTime, PortUser, Proposal, Release,
-    Server, ServerState, Skins, StartProblem, StartRequest, UsageHistory, WorkError, WorldTimes,
-    json_file,
+    Server, ServerState, ServerTasks, Skins, StartAgain, StartProblem, StartRequest, Task,
+    UsageHistory, WorkError, WorldTimes, explain, json_file,
 };
 use serde::Serialize;
 use settings::{PanelOrder, Preferences, Settings, Theme};
@@ -30,22 +29,6 @@ use tauri::{
 };
 use tauri_plugin_dialog::DialogExt;
 use updates::Updates;
-
-/// The interface translates the codes. The system and Docker explain the other errors.
-fn explain(error: io::Error) -> String {
-    let code = match error.kind() {
-        _ if error.get_ref().is_some() || error.raw_os_error().is_some() => None,
-        ErrorKind::ResourceBusy => Some("busy"),
-        ErrorKind::Unsupported => Some("unsupported"),
-        ErrorKind::PermissionDenied => Some("denied"),
-        ErrorKind::InvalidInput => Some("invalid"),
-        ErrorKind::NotFound => Some("notFound"),
-        ErrorKind::TimedOut => Some("timeout"),
-        ErrorKind::BrokenPipe => Some("closed"),
-        _ => None,
-    };
-    code.map_or_else(|| error.to_string(), |code| format!("code:{code}"))
-}
 
 fn settings_file(app: &AppHandle) -> Result<PathBuf, String> {
     let folder = app.path().app_config_dir().map_err(|e| e.to_string())?;
@@ -315,16 +298,63 @@ fn install_java(
         .map_err(explain)
 }
 
+/// Changes only what `changes` has, because other parts of the page can save at the same time.
 #[tauri::command(async)]
 fn save_launch_settings(
     manager: State<'_, Manager>,
     known: State<'_, Known>,
     server: PathBuf,
-    settings: LaunchSettings,
+    changes: LaunchChanges,
 ) -> Result<LaunchOptions, String> {
     let server = known.get(&server)?;
-    mcsm_core::save_settings(&server.path, &settings).map_err(explain)?;
+    mcsm_core::save_settings(&server.path, &changes).map_err(explain)?;
     manager.launch_options(&server).map_err(explain)
+}
+
+/// The tasks of a server and how they went, and whether the app starts it again.
+#[tauri::command(async)]
+fn server_tasks(
+    manager: State<'_, Manager>,
+    known: State<'_, Known>,
+    server: PathBuf,
+) -> Result<ServerTasks, String> {
+    manager.tasks(&known.get(&server)?).map_err(explain)
+}
+
+/// Adds a task if its `id` is empty, or changes the one that has it.
+#[tauri::command(async)]
+fn save_task(
+    manager: State<'_, Manager>,
+    known: State<'_, Known>,
+    server: PathBuf,
+    task: Task,
+) -> Result<ServerTasks, String> {
+    let server = known.get(&server)?;
+    manager.save_task(&server, &task).map_err(explain)
+}
+
+#[tauri::command(async)]
+fn delete_task(
+    manager: State<'_, Manager>,
+    known: State<'_, Known>,
+    server: PathBuf,
+    id: String,
+) -> Result<ServerTasks, String> {
+    let server = known.get(&server)?;
+    manager.delete_task(&server, &id).map_err(explain)
+}
+
+#[tauri::command(async)]
+fn save_start_again(
+    manager: State<'_, Manager>,
+    known: State<'_, Known>,
+    server: PathBuf,
+    start_again: StartAgain,
+) -> Result<ServerTasks, String> {
+    let server = known.get(&server)?;
+    manager
+        .save_start_again(&server, &start_again)
+        .map_err(explain)
 }
 
 #[tauri::command(async)]
@@ -783,6 +813,10 @@ pub fn run() {
             server_states,
             launch_options,
             save_launch_settings,
+            server_tasks,
+            save_task,
+            delete_task,
+            save_start_again,
             find_java,
             install_java,
             accept_eula,
@@ -842,9 +876,11 @@ pub fn run() {
                 .set_usage_file(folder.join("usage.json"));
             app.state::<Manager>()
                 .set_play_hours_file(folder.join("play-hours.json"));
+            app.state::<Manager>()
+                .set_task_file(folder.join("tasks.json"));
             app.manage(Skins::new(folder.join("skins")));
             background::watch_backups(app.handle().clone());
-            background::watch_usage(app.handle().clone());
+            background::watch_servers(app.handle().clone());
             background::watch_tray(app.handle().clone());
             updates::watch(app.handle().clone());
             #[cfg(windows)]
@@ -885,8 +921,14 @@ pub fn run() {
                 api.prevent_exit();
             }
             RunEvent::Exit => {
-                let _ = app.state::<Manager>().save_usage();
+                /// When the computer turns off, Windows waits for 5 seconds.
+                const PATIENCE: Duration = Duration::from_secs(4);
+                let manager = app.state::<Manager>();
+                let _ = manager.save_usage();
+                // Only a shutdown arrives here with one, because the app waits for it in the others
+                manager.end_creation(PATIENCE);
                 let _ = app.state::<Manager>().save_play_hours();
+                let _ = app.state::<Manager>().save_task_log();
             }
             _ => {}
         });
@@ -895,9 +937,10 @@ pub fn run() {
 #[cfg(test)]
 mod tests {
     use mcsm_core::{
-        ComposeOption, ComposeOptions, Control, CrashCause, CrashReport, Delays, FailedMod,
-        ModProblem, ModProblemKind, Obstacle, PlayHour, PlayerTime, Players, Reason, ServerState,
-        StartProblem, Status, Usage, Visit,
+        Action, BackupSettings, ComposeOption, ComposeOptions, Control, CrashCause, CrashReport,
+        Delays, FailedMod, ModProblem, ModProblemKind, Obstacle, Outcome, PlayHour, PlayerTime,
+        Players, Progress, Reason, Run, ServerState, ServerTasks, StartAgain, StartProblem,
+        StartRequest, Status, Task, TaskState, Usage, Visit, WantedStart,
     };
     use serde_json::json;
 
@@ -950,6 +993,7 @@ mod tests {
             error: None,
             work: None,
             result: None,
+            will_start: false,
         };
         assert_eq!(
             serde_json::to_value(state).unwrap(),
@@ -964,7 +1008,63 @@ mod tests {
                 "savingIsOff": true,
                 "error": null,
                 "work": null,
-                "result": null
+                "result": null,
+                "willStart": false
+            })
+        );
+        let task = TaskState {
+            task: Task {
+                id: "a".into(),
+                is_on: true,
+                days: vec![1],
+                hour: 5,
+                minute: 0,
+                action: Action::Restart {
+                    warn_minutes: 10,
+                    waits_for_players: true,
+                },
+            },
+            last: Some(Run {
+                time: 9,
+                outcome: Outcome::Failed("code:busy".into()),
+            }),
+            now: Some(Progress::Waiting { until: 7 }),
+        };
+        assert_eq!(
+            serde_json::to_value(ServerTasks {
+                tasks: vec![task],
+                unknown: 0,
+                start_again: StartAgain::default(),
+                has_given_up: false,
+                backups: BackupSettings::default(),
+            })
+            .unwrap(),
+            json!({
+                "tasks": [{
+                    "id": "a", "isOn": true, "days": [1], "hour": 5, "minute": 0,
+                    "kind": "restart", "warnMinutes": 10, "waitsForPlayers": true,
+                    "last": { "time": 9, "outcome": { "code": "failed", "detail": "code:busy" } },
+                    "now": { "state": "waiting", "until": 7 }
+                }],
+                "unknown": 0,
+                "startAgain": { "isOn": false, "times": 3 },
+                "hasGivenUp": false,
+                "backups": { "everyMinutes": null, "keep": 10 }
+            })
+        );
+        let wanted = WantedStart {
+            server: "mc".into(),
+            request: StartRequest {
+                port: Some(25570),
+                allow_low_memory: true,
+                ..Default::default()
+            },
+        };
+        assert_eq!(
+            serde_json::to_value(wanted).unwrap(),
+            json!({
+                "server": "mc",
+                "request": { "port": 25570, "allowLowMemory": true, "allowHiddenJava": false }
             })
         );
         let problem = StartProblem::LowMemory {

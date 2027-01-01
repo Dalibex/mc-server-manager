@@ -37,6 +37,7 @@ import { useSelection } from "./useSelection";
 import { useStart } from "./useStart";
 import { useStates } from "./useStates";
 import { useUpdate } from "./useUpdate";
+import { tryWantedStarts } from "./wantedStarts";
 
 const { t } = useI18n();
 const errorText = useErrorText();
@@ -53,10 +54,10 @@ const starting = useStart({ servers, states, refresh: refreshStates });
 const { blocked, busy, waiting, restarting, failures } = starting;
 watchEffect(() => (isWaiting.value = waiting.value.size > 0));
 // The window can close while the page has something that is not in the core
-const isRestarting = () => isWaiting.value || busy.value;
+const isWorking = () => isWaiting.value || busy.value;
 useKeptPage({
-  isWorking: () => isRestarting() || creation.value !== null,
-  isRestarting,
+  isWorking: () => isWorking() || creation.value !== null,
+  isRestarting: isWorking,
   hasDrafts: () => hasDrafts.value,
   hasProblem: () =>
     failures.value.size > 0 || blocked.value !== null || creationFailure.value !== null,
@@ -87,6 +88,10 @@ async function dismiss(server: api.Server) {
 const hasOwnServers = computed(() =>
   [...states.value.values()].some((state) => state.control === "console"),
 );
+/** The page or the core is about to start a server that closes now. */
+const isRestarting = computed(
+  () => isWaiting.value || [...states.value.values()].some((state) => state.willStart),
+);
 /** Until its first state arrives, a server can also be one of them. */
 const isChecking = computed(() => servers.value.some(({ path }) => !states.value.has(path)));
 
@@ -95,7 +100,7 @@ const { status: update, failure: updateFailure, install: installUpdate } = useUp
 const cannotClose = computed(
   () =>
     hasOwnServers.value ||
-    isWaiting.value ||
+    isRestarting.value ||
     busy.value ||
     creation.value !== null ||
     hasDrafts.value ||
@@ -190,14 +195,14 @@ function stopAll() {
   void cancelNewServer();
 }
 
-/** The user tried it from the hidden icon, and the app has a question about it. */
 async function startWanted() {
   if (!servers.value.length) return;
-  const wanted = await api.takeWantedStart().catch(() => null);
-  const server = servers.value.find(({ path }) => path === wanted);
-  if (!server) return;
-  select(server);
-  void starting.start(server);
+  await tryWantedStarts((path, request) => {
+    const server = servers.value.find((one) => one.path === path);
+    if (!server) return;
+    select(server);
+    void starting.start(server, request);
+  });
 }
 const listening = [
   api.onStartWanted(() => void startWanted()),
@@ -265,7 +270,7 @@ onMounted(async () => {
             :text="t('changeFolder')"
             :note="folderNote"
             :is-collapsed="isCollapsed"
-            :disabled="loading || hasOwnServers || isWaiting || isChecking || creation !== null"
+            :disabled="loading || hasOwnServers || isRestarting || isChecking || creation !== null"
             @click="chooseFolder"
           >
             <path
@@ -364,7 +369,7 @@ onMounted(async () => {
     <LeaveDialog
       :has-servers="hasOwnServers"
       :has-drafts="hasDrafts"
-      :is-restarting="isWaiting"
+      :is-restarting="isRestarting"
       :is-creating="creation !== null"
       @stop="stopAll"
     />

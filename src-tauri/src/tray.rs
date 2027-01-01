@@ -5,7 +5,7 @@ use std::{
     path::{Path, PathBuf},
 };
 
-use mcsm_core::{Control, Reason, Server, ServerState, Status, WorkError, WorkKind};
+use mcsm_core::{ChatTexts, Control, Reason, Server, ServerState, Status, WorkError, WorkKind};
 use serde::Deserialize;
 use tauri::{
     AppHandle, Wry,
@@ -58,6 +58,10 @@ pub struct TrayTexts {
     pub ask_quit_creating: String,
     /// The same, with options that the user has not saved.
     pub ask_quit_unsaved: String,
+    /// What the app writes in the chat before the restart of a task. `{minutes}` is the number.
+    pub restart_in: String,
+    pub restart_in_one: String,
+    pub restart_waits: String,
     /// The text of each code of an error.
     pub errors: HashMap<String, String>,
 }
@@ -84,6 +88,14 @@ impl TrayTexts {
         let questions = questions.into_iter().filter(|(is_lost, _)| *is_lost);
         let texts: Vec<_> = questions.map(|(_, text)| text.as_str()).collect();
         (!texts.is_empty()).then(|| texts.join("\n\n"))
+    }
+
+    pub fn chat(self) -> ChatTexts {
+        ChatTexts {
+            restart_in: self.restart_in,
+            restart_in_one: self.restart_in_one,
+            restart_waits: self.restart_waits,
+        }
     }
 
     /// Explains an error like the page does. Some come from the system, as text.
@@ -144,6 +156,9 @@ impl Default for TrayTexts {
                 "A new server is on its way. If you close the app, it is not created.",
             ),
             ask_quit_unsaved: text("There are changes without saving, and they will be lost."),
+            restart_in: text("The server restarts in {minutes} minutes."),
+            restart_in_one: text("The server restarts in 1 minute."),
+            restart_waits: text("If somebody is still playing, it waits."),
             errors: HashMap::new(),
         }
     }
@@ -443,6 +458,7 @@ mod tests {
             error: None,
             work: None,
             result: None,
+            will_start: false,
         }
     }
 

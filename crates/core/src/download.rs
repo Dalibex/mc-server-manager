@@ -107,8 +107,8 @@ pub fn is_plain_path(path: &str) -> bool {
     })
 }
 
-/// Gives a folder a name that nobody has. It never replaces what is there. An antivirus can hold a
-/// new file open for a moment, and then Windows refuses the move.
+/// Gives a folder a name that nobody has. It never replaces what is there. An antivirus can hold the
+/// folder or a new file open for a moment, and then Windows refuses the move.
 pub fn rename(from: &Path, to: &Path) -> io::Result<()> {
     let mut tries = 0;
     loop {
@@ -117,13 +117,20 @@ pub fn rename(from: &Path, to: &Path) -> io::Result<()> {
             return Err(io::ErrorKind::AlreadyExists.into());
         }
         match move_folder(from, to) {
-            Err(error) if error.kind() == io::ErrorKind::PermissionDenied && tries < 20 => {
+            Err(error) if is_held(&error) && tries < 20 => {
                 tries += 1;
                 thread::sleep(Duration::from_millis(250));
             }
             result => return result,
         }
     }
+}
+
+/// Windows gives one error for a file inside the folder, and another one for the folder itself.
+fn is_held(error: &io::Error) -> bool {
+    const ERROR_SHARING_VIOLATION: i32 = 32;
+    error.kind() == io::ErrorKind::PermissionDenied
+        || (cfg!(windows) && error.raw_os_error() == Some(ERROR_SHARING_VIOLATION))
 }
 
 /// On Linux, a folder can only take the place of an empty one, and never of a file.
@@ -159,6 +166,32 @@ pub fn invalid(message: &str) -> io::Error {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// Holds a folder for a moment without sharing it, as a program that looks at it can do.
+    #[cfg(windows)]
+    #[test]
+    fn a_move_waits_for_who_holds_the_folder() {
+        use std::os::windows::fs::OpenOptionsExt;
+
+        /// Without it, Windows does not open a folder.
+        const FILE_FLAG_BACKUP_SEMANTICS: u32 = 0x0200_0000;
+        let root = tempfile::tempdir().unwrap();
+        let (from, to) = (root.path().join("from"), root.path().join("to"));
+        fs::create_dir(&from).unwrap();
+        let mut options = File::options();
+        options.read(true).share_mode(0);
+        let options = options.custom_flags(FILE_FLAG_BACKUP_SEMANTICS);
+        let held = options.open(&from).unwrap();
+        let error = move_folder(&from, &to).unwrap_err();
+        assert_ne!(error.kind(), io::ErrorKind::PermissionDenied, "{error}");
+        let program = thread::spawn(move || {
+            thread::sleep(Duration::from_millis(600));
+            drop(held);
+        });
+        rename(&from, &to).unwrap();
+        program.join().unwrap();
+        assert!(to.is_dir() && !from.exists());
+    }
 
     #[test]
     fn a_move_never_replaces_what_is_there() {

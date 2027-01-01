@@ -7,14 +7,14 @@
 use std::{
     ptr::{null, null_mut},
     sync::{
-        Mutex, OnceLock, PoisonError,
+        OnceLock,
         atomic::{AtomicBool, Ordering},
     },
     thread,
-    time::{Duration, Instant},
+    time::Duration,
 };
 
-use mcsm_core::{Manager as Servers, Shutdown};
+use mcsm_core::Manager as Servers;
 use tauri::{AppHandle, Manager};
 use windows_sys::Win32::{
     Foundation::{HWND, LPARAM, LRESULT, RECT, WPARAM},
@@ -41,8 +41,6 @@ use crate::background::Background;
 static APP: OnceLock<AppHandle> = OnceLock::new();
 /// The user has cancelled the shutdown while the app was waiting for the servers.
 static IS_CANCELLED: AtomicBool = AtomicBool::new(false);
-/// The shutdown that Windows has asked about. It has not said yet whether it goes on.
-static ASKED: Mutex<Option<Shutdown>> = Mutex::new(None);
 
 const CLASS: &str = "mcsm-shutdown";
 /// Where the window waits. Windows does not let an app without a visible window ask for time, so
@@ -114,8 +112,6 @@ extern "system" fn answer(window: HWND, message: u32, first: WPARAM, second: LPA
                     app.state::<Servers>().cancel_shutdown();
                 }
                 hide(window);
-            } else {
-                discard_new_server();
             }
             0
         }
@@ -145,34 +141,9 @@ fn save_everything(window: HWND) {
     let servers = app.state::<Servers>();
     IS_CANCELLED.store(false, Ordering::SeqCst);
     let mut shutdown = servers.begin_shutdown();
-    if servers.is_ending(&mut shutdown) {
-        wait_for_the_worlds(window, &servers, &mut shutdown);
-    }
-    // Windows can cancel it during the wait, so nobody may hold this one before
-    *ASKED.lock().unwrap_or_else(PoisonError::into_inner) = Some(shutdown);
-}
-
-/// The computer turns off for sure, so the server that the app creates now has no time to arrive.
-/// This gives it time to delete its folder. Before this moment, the user could still change their
-/// mind.
-fn discard_new_server() {
-    /// Windows ends an app that needs 5 seconds.
-    const PATIENCE: Duration = Duration::from_secs(4);
-    let asked = ASKED.lock().unwrap_or_else(PoisonError::into_inner).take();
-    let (Some(app), Some(mut shutdown)) = (APP.get(), asked) else {
-        return;
-    };
-    let servers = app.state::<Servers>();
-    if !servers.cancel_creation() {
+    if !servers.is_ending(&mut shutdown) {
         return;
     }
-    let start = Instant::now();
-    while servers.is_ending(&mut shutdown) && start.elapsed() < PATIENCE {
-        thread::sleep(Duration::from_millis(50));
-    }
-}
-
-fn wait_for_the_worlds(window: HWND, servers: &Servers, shutdown: &mut Shutdown) {
     let reason = text();
     // SAFETY: `window` belongs to this thread, and the texts live longer than the calls
     unsafe {
@@ -181,7 +152,7 @@ fn wait_for_the_worlds(window: HWND, servers: &Servers, shutdown: &mut Shutdown)
         let x = (GetSystemMetrics(SM_CXSCREEN) - width) / 2;
         let y = (GetSystemMetrics(SM_CYSCREEN) - height) / 2;
         SetWindowPos(window, HWND_TOPMOST, x, y, width, height, SWP_NOACTIVATE);
-        while !IS_CANCELLED.load(Ordering::SeqCst) && servers.is_ending(shutdown) {
+        while !IS_CANCELLED.load(Ordering::SeqCst) && servers.is_ending(&mut shutdown) {
             let mut message = MSG::default();
             // Only to paint. Windows also gives here the answer of the user, if they cancel.
             while PeekMessageW(&mut message, window, WM_PAINT, WM_PAINT, PM_REMOVE) != 0 {
