@@ -515,7 +515,7 @@ impl Door {
             return (if is_open { Ready::Answered } else { Ready::No }, None);
         }
         match ping::ask(self.address) {
-            Ok(players) => (Ready::Answered, Some(players)),
+            Ok(players) => (Ready::Answered, players),
             Err(_) => (Ready::No, None),
         }
     }

@@ -431,6 +431,46 @@
     "totalText": "Tiempo de encendido desde que se creó el mundo.",
     "years": "{n} año | {n} años"
   },
+  "playWeek": {
+    "title": "Cuándo se juega",
+    "text": "Es la media de las últimas 4 semanas. La app solo mide mientras está abierta.",
+    "caption": "Media de jugadores en cada hora de la semana",
+    "early": "La app necesita unos días para saberlo. Lleva menos de 1 hora midiendo. | La app necesita unos días para saberlo. Lleva 1 hora midiendo. | La app necesita unos días para saberlo. Lleva {n} horas midiendo.",
+    "nobodyPlayed": "Nadie ha jugado mientras la app medía.",
+    "usual": "Sobre todo de {from} a {to}.",
+    "usualAndBest": "Sobre todo de {from} a {to}, y más que nunca {best}.",
+    "onlyBest": "Cuando más se juega es {best}.",
+    "unclear": "Con estos datos, ninguna hora destaca con claridad.",
+    "gaps": "Hay horas sin datos suficientes.",
+    "best": "{day} de {from} a {to}",
+    "on": {
+      "monday": "los lunes",
+      "tuesday": "los martes",
+      "wednesday": "los miércoles",
+      "thursday": "los jueves",
+      "friday": "los viernes",
+      "saturday": "los sábados",
+      "sunday": "los domingos"
+    },
+    "cell": "{day}, {hour}: {players}",
+    "average": "{average} jugador de media | {average} jugadores de media",
+    "few": "menos de {average} jugadores de media",
+    "measured": "{players} ({n} min medido) | {players} ({n} min medidos)",
+    "nobody": "nadie",
+    "noData": "sin datos"
+  },
+  "playerTimes": {
+    "title": "Horas de cada uno",
+    "text": "Las horas salen del mundo del server, así que también cuentan el tiempo de antes de usar la app.",
+    "unknown": "Jugador desconocido",
+    "now": "Jugando ahora",
+    "seen": {
+      "today": "Estuvo hoy",
+      "yesterday": "Estuvo ayer",
+      "earlier": "Estuvo el {date}"
+    },
+    "nobody": "Todavía no hay horas. El server las escribe cada pocos minutos y cuando un jugador sale."
+  },
   "usage": {
     "players": "Jugadores",
     "memory": "Memoria",

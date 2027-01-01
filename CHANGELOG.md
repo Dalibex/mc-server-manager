@@ -17,6 +17,8 @@ This file lists the changes that a user of the app can notice. It follows [Keep 
 - Create a vanilla server from the app, in any release of Minecraft from 1.18.1. You choose its name, version, memory and port, and accept the EULA. The app downloads the game from Mojang and checks it.
 - If you have no folder for your servers yet, the app can create one.
 - The usual options of a server with Docker, such as its memory, players and difficulty, in its settings. The app changes only those values in the Compose file, keeps your comments and saves a copy of the file first. It says which ones it cannot change, and why.
+- When people play on a server: a table with the days and the hours, in the tab of the players. The app measures it while it is open, and the data stays on your computer.
+- The hours of each player on a server, with the time from before you used the app.
 
 ### Changed
 

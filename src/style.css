@@ -15,6 +15,11 @@
   /* The two tell apart without seeing red or green */
   --color-chart-processor: #3987e5;
   --color-chart-memory: #d55181;
+  /* The hours with players, between `line` for nobody and `brand` for the busiest one. The steps
+     look equally far apart in both themes. */
+  --color-players-1: color-mix(in oklab, var(--color-line), var(--color-brand) 30%);
+  --color-players-2: color-mix(in oklab, var(--color-line), var(--color-brand) 53%);
+  --color-players-3: color-mix(in oklab, var(--color-line), var(--color-brand) 76%);
 
   --ease-out: cubic-bezier(0.23, 1, 0.32, 1);
   --ease-in-out: cubic-bezier(0.77, 0, 0.175, 1);

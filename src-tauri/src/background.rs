@@ -209,7 +209,8 @@ pub fn watch_backups(app: AppHandle) {
     });
 }
 
-/// Measures the servers, also without a window, and keeps the result for the next time.
+/// Measures the servers, also without a window, and keeps the result for the next time. The players
+/// come from the checks of the page, of `watch_backups` and of the tray.
 pub fn watch_usage(app: AppHandle) {
     const PAUSE: Duration = Duration::from_secs(5);
     /// Five minutes
@@ -222,6 +223,7 @@ pub fn watch_usage(app: AppHandle) {
                 servers.measure();
             }
             let _ = servers.save_usage();
+            let _ = servers.save_play_hours();
         }
     });
 }

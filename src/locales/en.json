@@ -431,6 +431,46 @@
     "totalText": "How long the server has been on since the world was created.",
     "years": "{n} year | {n} years"
   },
+  "playWeek": {
+    "title": "When people play",
+    "text": "This is the average of the last 4 weeks. The app only measures while it is open.",
+    "caption": "Average of players at each hour of the week",
+    "early": "The app needs some days to know it. It has measured for less than 1 hour. | The app needs some days to know it. It has measured for 1 hour. | The app needs some days to know it. It has measured for {n} hours.",
+    "nobodyPlayed": "Nobody has played while the app was measuring.",
+    "usual": "Mostly from {from} to {to}.",
+    "usualAndBest": "Mostly from {from} to {to}, and most of all {best}.",
+    "onlyBest": "People play the most {best}.",
+    "unclear": "With this data, no hour clearly stands out.",
+    "gaps": "Some hours do not have enough data.",
+    "best": "{day} from {from} to {to}",
+    "on": {
+      "monday": "on Mondays",
+      "tuesday": "on Tuesdays",
+      "wednesday": "on Wednesdays",
+      "thursday": "on Thursdays",
+      "friday": "on Fridays",
+      "saturday": "on Saturdays",
+      "sunday": "on Sundays"
+    },
+    "cell": "{day}, {hour}: {players}",
+    "average": "{average} player on average | {average} players on average",
+    "few": "fewer than {average} players on average",
+    "measured": "{players} ({n} min measured) | {players} ({n} min measured)",
+    "nobody": "nobody",
+    "noData": "no data"
+  },
+  "playerTimes": {
+    "title": "Hours of each player",
+    "text": "The hours come from the world of the server, so they also count the time from before you used the app.",
+    "unknown": "Unknown player",
+    "now": "Playing now",
+    "seen": {
+      "today": "Was here today",
+      "yesterday": "Was here yesterday",
+      "earlier": "Was here on {date}"
+    },
+    "nobody": "There are no hours yet. The server writes them every few minutes, and when a player leaves."
+  },
   "usage": {
     "players": "Players",
     "memory": "Memory",

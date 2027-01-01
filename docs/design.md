@@ -199,6 +199,17 @@ The user puts the servers of the side panel in groups and in any order. The home
 - **A player can hide from the server lists** with an option of the game. The answer to the status request then says `Anonymous Player`. It also leaves out names when there are more than 12 players, or when its option is off. When names are missing, the app runs `list uuids` through RCON or Docker, at most every 30 seconds. A server that the app started without RCON would write the answer in its console, so the app does not ask it.
 - **The skins come from Mojang.** The core asks for them, because the interface cannot reach the internet. We do not use other web services for them, because they would receive the names of the players.
 - **A server without account check invents the identifiers**, so the app looks for the skin by name. It can be the skin of another person with that name, and the app says so.
+- **The hours of each player come from the statistics of the world**, so they also have the time from before the app. The game has changed the name of that count twice, and Minecraft 26.1 moved the files to `players/stats`. The names come from `usercache.json`, so a player who has not come for a month has no name. Two accounts with the same name count as one player.
+
+## When people play
+
+A table with the days of the week and the hours shows the average of players in the last 4 weeks. The data stays on this computer.
+
+- **The app counts the players of each minute once**, in the checks of the status, also with the window minimized or closed. A server that is off has no players. A minute does not count if the app cannot know them: the server starts, does not answer or hides its players, or its Docker is closed. A later check of the same minute can still count.
+- **A time without data is not a time without players.** Nothing measures while the app is closed, so an hour without players is gray, and one that the app never measured has a dashed border. Every cell says its data in words, and how many minutes the app measured if they are less than an hour.
+- **The app keeps the last 840 measured hours**, which are 35 whole days, in `play-hours.json`, in its own folder, and writes it when it writes `usage.json`. The limit is a number and not an age, so a computer with a wrong date does not delete them. If the app cannot read the file when it opens, such as while another program has it open, it does not write over it until the next time. The core counts hours since 1970, and the interface turns them into local time. Where the clock differs in half an hour, each hour of the core goes in two cells, half in each one.
+- **The strongest green is the busiest hour** with half an hour of data or more, and it means at least one player.
+- **The sentence above the table never says more than the data**, because the user can choose from it when to restart a server. It needs one whole day of data, from three different days, and it says when some hours do not have enough. The usual hours are the shortest part of the day with three quarters of the players. It must have 10 hours or less, all of them measured, with twice the players of the rest. The best hour needs a quarter more players than any other one. Both need players on two different dates.
 
 ## Backups
 

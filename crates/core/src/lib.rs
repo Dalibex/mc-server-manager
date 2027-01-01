@@ -24,6 +24,7 @@ mod new_server;
 mod open;
 mod options;
 mod ping;
+mod play_hours;
 mod players;
 mod png;
 mod port;
@@ -66,7 +67,8 @@ pub use new_server::{
 pub use open::{open_compose_file, open_file, open_folder, open_mods};
 pub use options::PlayerLists;
 pub use ping::Players;
-pub use players::KnownPlayer;
+pub use play_hours::PlayHour;
+pub use players::{KnownPlayer, PlayerTime};
 pub use port::{PortUser, port_user};
 pub use servers_folder::{Offer, Place, create_servers_folder, servers_folders};
 pub use skins::Skins;

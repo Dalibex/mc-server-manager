@@ -1,19 +1,27 @@
 //! The players that a server remembers.
 
 use std::{
+    cmp::Reverse,
+    collections::{BTreeMap, HashMap, hash_map::Entry},
     fs, io,
     path::Path,
     time::{SystemTime, UNIX_EPOCH},
 };
 
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
-use crate::{json_file, properties};
+use crate::{files, json_file, properties, world::TICKS_IN_A_SECOND};
 
 const NAMES_FILE: &str = "usercache.json";
 /// Where the world keeps one file for each player, in new and old versions of the game.
 const FOLDERS: [&str; 2] = ["players/data", "playerdata"];
+/// The same for the statistics. Minecraft 26.1 moved them.
+const STATS_FOLDERS: [&str; 2] = ["players/stats", "stats"];
+/// The file has a line for each kind of item that the player has used, and mods bring thousands.
+const LARGEST_STATS: u64 = 4 << 20;
+/// Who played less than this and has no name says nothing.
+const SHORTEST_UNKNOWN: u64 = 60;
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -30,19 +38,30 @@ pub fn remembered(data: &Path) -> io::Result<Vec<Value>> {
     json_file::load_list(&data.join(NAMES_FILE))
 }
 
+/// How long a player has been in a world.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct PlayerTime {
+    /// The server forgets it one month after its last use.
+    pub name: Option<String>,
+    pub uuid: String,
+    /// In seconds.
+    pub played: u64,
+    /// The same as in `KnownPlayer`.
+    pub last_seen: Option<u64>,
+}
+
 /// The server forgets a name one month after its last use, so the list has no older players.
 pub fn known(data: &Path) -> io::Result<Vec<KnownPlayer>> {
-    let list = remembered(data)?;
     let world = properties::world_folder(data).ok();
-    let mut players: Vec<_> = list
-        .iter()
-        .filter_map(|player| {
-            let uuid = player["uuid"].as_str().filter(|uuid| is_uuid(uuid));
-            Some(KnownPlayer {
-                name: player["name"].as_str()?.to_owned(),
-                uuid: uuid.map(str::to_owned),
-                last_seen: uuid.and_then(|uuid| last_seen(world.as_deref()?, uuid)),
-            })
+    let mut players: Vec<_> = names(data)?
+        .into_iter()
+        .map(|(name, uuid)| KnownPlayer {
+            last_seen: uuid
+                .as_deref()
+                .and_then(|uuid| last_seen(world.as_deref()?, uuid)),
+            name,
+            uuid,
         })
         .collect();
     players.sort_by_key(|player| {
@@ -52,6 +71,132 @@ pub fn known(data: &Path) -> io::Result<Vec<KnownPlayer>> {
         )
     });
     Ok(players)
+}
+
+/// The names that the server remembers, with their identifiers.
+fn names(data: &Path) -> io::Result<Vec<(String, Option<String>)>> {
+    Ok(remembered(data)?
+        .iter()
+        .filter_map(|player| {
+            let uuid = player["uuid"].as_str().filter(|uuid| is_uuid(uuid));
+            Some((player["name"].as_str()?.to_owned(), uuid.map(str::to_owned)))
+        })
+        .collect())
+}
+
+/// How long each player has played, with the longest time first. The game counts it in the files of
+/// the world, so it also has the time from before the user had the app.
+pub fn times(data: &Path) -> io::Result<Vec<PlayerTime>> {
+    let Ok(world) = properties::world_folder(data) else {
+        return Ok(Vec::new());
+    };
+    // Without the names, the time is still there
+    let names: HashMap<_, _> = names(data)
+        .unwrap_or_default()
+        .into_iter()
+        .filter_map(|(name, uuid)| Some((uuid?, name)))
+        .collect();
+    let mut times = Vec::new();
+    let mut named: HashMap<String, PlayerTime> = HashMap::new();
+    for (uuid, played) in played_seconds(&world)? {
+        let name = names.get(&uuid);
+        if name.is_none() && played <= SHORTEST_UNKNOWN {
+            continue;
+        }
+        let time = PlayerTime {
+            name: name.cloned(),
+            last_seen: last_seen(&world, &uuid),
+            uuid,
+            played,
+        };
+        match name.map(|name| named.entry(name.to_lowercase())) {
+            None => times.push(time),
+            Some(Entry::Vacant(place)) => drop(place.insert(time)),
+            // A player who changes between a real account and an offline one has two files
+            Some(Entry::Occupied(mut other)) => other.get_mut().join(time),
+        }
+    }
+    times.extend(named.into_values());
+    times.sort_by_cached_key(|time| {
+        let name = time.name.as_ref().map(|name| name.to_lowercase());
+        (Reverse(time.played), name, time.uuid.clone())
+    });
+    Ok(times)
+}
+
+impl PlayerTime {
+    /// Adds another account of the same player. The skin is the one of the last visit.
+    fn join(&mut self, other: Self) {
+        let played = self.played + other.played;
+        if other.last_seen > self.last_seen {
+            *self = other;
+        }
+        self.played = played;
+    }
+}
+
+/// The time of each identifier in the statistics of a world. The order is always the same, so that
+/// two accounts without a date join in the same way each time.
+fn played_seconds(world: &Path) -> io::Result<BTreeMap<String, u64>> {
+    let mut played = BTreeMap::new();
+    for folder in STATS_FOLDERS {
+        let files = match fs::read_dir(world.join(folder)) {
+            Err(error) if error.kind() == io::ErrorKind::NotFound => continue,
+            files => files?,
+        };
+        for file in files {
+            let file = file?.path();
+            let name = file.file_name().and_then(|name| name.to_str());
+            let uuid = name.and_then(|name| name.strip_suffix(".json"));
+            let is_new = |uuid: &&str| is_uuid(uuid) && !played.contains_key(*uuid);
+            let Some(uuid) = uuid.filter(is_new) else {
+                continue;
+            };
+            // A damaged file must not hide the other players
+            if let Ok(stats) = files::read(&file, LARGEST_STATS)
+                && let Some(ticks) = played_ticks(&stats)
+            {
+                played.insert(uuid.to_owned(), u64::from(ticks) / TICKS_IN_A_SECOND);
+            }
+        }
+    }
+    Ok(played)
+}
+
+/// The part of the statistics that says how long the player has played. The rest can have thousands
+/// of lines, and the app does not keep them in memory. The game counts in 32 bits.
+#[derive(Deserialize)]
+struct Stats {
+    #[serde(default)]
+    stats: Groups,
+    /// Before Minecraft 1.13.
+    #[serde(rename = "stat.playOneMinute")]
+    oldest: Option<u32>,
+}
+
+#[derive(Default, Deserialize)]
+struct Groups {
+    #[serde(default, rename = "minecraft:custom")]
+    custom: Custom,
+}
+
+#[derive(Default, Deserialize)]
+struct Custom {
+    /// Since Minecraft 1.17.
+    #[serde(rename = "minecraft:play_time")]
+    play_time: Option<u32>,
+    /// Since Minecraft 1.13. It never counted minutes.
+    #[serde(rename = "minecraft:play_one_minute")]
+    play_one_minute: Option<u32>,
+}
+
+fn played_ticks(stats: &[u8]) -> Option<u32> {
+    let Stats { stats, oldest } = serde_json::from_slice(stats).ok()?;
+    let Custom {
+        play_time,
+        play_one_minute,
+    } = stats.custom;
+    play_time.or(play_one_minute).or(oldest)
 }
 
 /// Reads the answer of `list uuids`, such as `There are 1 of a max of 10 players online: Ana (…)`, or
@@ -154,6 +299,140 @@ mod tests {
 
         fs::write(data.path().join(NAMES_FILE), "[{").unwrap();
         assert!(known(data.path()).is_err());
+    }
+
+    fn uuid(digit: u32) -> String {
+        format!("0000000{digit}-0000-4000-8000-000000000000")
+    }
+
+    /// Writes the names of the server.
+    fn remember(data: &Path, players: &[(&str, u32)]) {
+        let entry =
+            |(name, digit): &(&str, u32)| serde_json::json!({ "name": name, "uuid": uuid(*digit) });
+        let list: Vec<_> = players.iter().map(entry).collect();
+        fs::write(data.join(NAMES_FILE), Value::from(list).to_string()).unwrap();
+    }
+
+    fn write_stats(world: &Path, folder: &str, digit: u32, stats: &str) {
+        let folder = world.join(folder);
+        fs::create_dir_all(&folder).unwrap();
+        fs::write(folder.join(format!("{}.json", uuid(digit))), stats).unwrap();
+    }
+
+    fn stats(count: &str, ticks: u64) -> String {
+        format!(
+            r#"{{"stats":{{"minecraft:custom":{{"minecraft:{count}":{ticks},"minecraft:jump":7}}}},"DataVersion":1}}"#
+        )
+    }
+
+    fn names_and_times(data: &Path) -> Vec<(Option<String>, u64)> {
+        let players = times(data).unwrap().into_iter();
+        players.map(|player| (player.name, player.played)).collect()
+    }
+
+    #[test]
+    fn reads_the_time_of_each_player_in_every_format() {
+        let data = tempfile::tempdir().unwrap();
+        assert_eq!(times(data.path()).unwrap(), []);
+        let world = data.path().join("world");
+        remember(
+            data.path(),
+            &[("New", 1), ("Middle", 2), ("Old", 3), ("Moved", 4)],
+        );
+        write_stats(&world, "stats", 1, &stats("play_time", 20 * 3600));
+        write_stats(&world, "stats", 2, &stats("play_one_minute", 20 * 7200));
+        write_stats(
+            &world,
+            "stats",
+            3,
+            r#"{"stat.jump":3,"stat.playOneMinute":2000}"#,
+        );
+        // Minecraft 26.1 moved the folder, and an older copy can still be there
+        write_stats(&world, "stats", 4, &stats("play_time", 20));
+        write_stats(&world, "players/stats", 4, &stats("play_time", 20 * 9000));
+        let name = |name: &str| Some(name.to_owned());
+        assert_eq!(
+            names_and_times(data.path()),
+            [
+                (name("Moved"), 9000),
+                (name("Middle"), 7200),
+                (name("New"), 3600),
+                (name("Old"), 100)
+            ]
+        );
+    }
+
+    #[test]
+    fn a_strange_file_does_not_hide_the_other_players() {
+        let data = tempfile::tempdir().unwrap();
+        let world = data.path().join("world");
+        remember(data.path(), &[("Ana", 1), ("Broken", 2)]);
+        write_stats(&world, "stats", 1, &stats("play_time", 200));
+        let huge = stats("play_time", 20) + &" ".repeat(LARGEST_STATS as usize);
+        for strange in [
+            "",
+            "{",
+            "[]",
+            r#"{"stats":7}"#,
+            r#"{"stats":{"minecraft:custom":{"minecraft:play_time":-20}}}"#,
+            &stats("play_time", u64::MAX),
+            &huge,
+        ] {
+            write_stats(&world, "stats", 2, strange);
+            assert_eq!(
+                names_and_times(data.path()),
+                [(Some("Ana".to_owned()), 10)],
+                "{}",
+                &strange[..strange.len().min(80)]
+            );
+        }
+        fs::write(world.join("stats/notes.json"), stats("play_time", 200)).unwrap();
+        fs::create_dir(world.join("stats").join(format!("{}.json", uuid(5)))).unwrap();
+        assert_eq!(times(data.path()).unwrap().len(), 1);
+
+        // The names are damaged, and not the times
+        fs::write(data.path().join(NAMES_FILE), "[{").unwrap();
+        write_stats(&world, "stats", 1, &stats("play_time", 20 * 61));
+        assert_eq!(names_and_times(data.path()), [(None, 61)]);
+        fs::write(data.path().join("server.properties"), "level-name=../other").unwrap();
+        assert_eq!(times(data.path()).unwrap(), []);
+    }
+
+    #[test]
+    fn a_player_without_a_name_needs_more_than_a_minute() {
+        let data = tempfile::tempdir().unwrap();
+        let world = data.path().join("world");
+        remember(data.path(), &[("Short", 1)]);
+        for (digit, seconds) in [(1, 1), (2, 60), (3, 61)] {
+            write_stats(&world, "stats", digit, &stats("play_time", 20 * seconds));
+        }
+        assert_eq!(
+            names_and_times(data.path()),
+            [(None, 61), (Some("Short".to_owned()), 1)]
+        );
+    }
+
+    #[test]
+    fn two_accounts_with_one_name_are_one_player() {
+        let data = tempfile::tempdir().unwrap();
+        let world = data.path().join("world");
+        remember(data.path(), &[("ana", 1), ("Ana", 2)]);
+        fs::create_dir_all(world.join("playerdata")).unwrap();
+        for (digit, seconds) in [(1, 500), (2, 900)] {
+            write_stats(&world, "stats", digit, &stats("play_time", 20 * 100));
+            let file = world
+                .join("playerdata")
+                .join(format!("{}.dat", uuid(digit)));
+            let time = UNIX_EPOCH + std::time::Duration::from_secs(seconds);
+            fs::File::create(file).unwrap().set_modified(time).unwrap();
+        }
+        let ana = PlayerTime {
+            name: Some("Ana".into()),
+            uuid: uuid(2),
+            played: 200,
+            last_seen: Some(900),
+        };
+        assert_eq!(times(data.path()).unwrap(), [ana]);
     }
 
     #[test]

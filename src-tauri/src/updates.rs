@@ -280,6 +280,7 @@ fn replace_app(app: &AppHandle, ready: &Ready, who: Who) -> Result<(), String> {
     const TIME_TO_READ: Duration = Duration::from_millis(1500);
     let servers = app.state::<Servers>();
     let _ = servers.save_usage();
+    let _ = servers.save_play_hours();
     thread::sleep(TIME_TO_READ);
     if !servers.can_still_update() {
         return Err("code:busy".into());

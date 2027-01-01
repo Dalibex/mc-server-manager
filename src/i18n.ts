@@ -11,6 +11,9 @@ const dates = {
   time: { timeStyle: "medium" },
   day: { dateStyle: "medium" },
   hour: { timeStyle: "short" },
+  shortHour: { hour: "numeric" },
+  weekday: { weekday: "long" },
+  shortWeekday: { weekday: "short" },
 } as const;
 const numbers = { percent: { style: "percent", maximumFractionDigits: 1 } } as const;
 

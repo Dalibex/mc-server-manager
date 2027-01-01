@@ -23,6 +23,7 @@ MC Server Manager works with the servers that you already have. Choose the folde
 - Start, stop and restart each server with a button. The app saves the world first.
 - Console with search, filters, and the answer to each command.
 - CPU and memory of each server in the last 10 minutes, hour or day.
+- When people play on each server, and the hours of each player.
 - The right Java for each version of Minecraft, with a download if it is missing.
 - Menu in the hidden icons, so the servers continue without the window.
 
