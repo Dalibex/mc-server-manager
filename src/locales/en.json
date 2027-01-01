@@ -56,7 +56,6 @@
   "changeFolder": "Change folder",
   "refresh": "Refresh",
   "welcomeTitle": "Where do you keep your servers?",
-  "welcomeText": "Choose the folder that contains them. The app changes nothing in it until you ask.",
   "emptyTitle": "There are no servers in this folder",
   "emptyText": "Each server must be in its own subfolder.",
   "loading": "Looking for servers",
@@ -176,8 +175,6 @@
     "lastLines": "Its last lines",
     "why": "See why"
   },
-
-
   "runtime": {
     "label": "Runs",
     "docker": "With Docker",
@@ -289,7 +286,8 @@
     "seeServers": "See the servers",
     "tooltip": "MC Server Manager: a server is running",
     "open": "Open",
-    "close": "Close the app"
+    "close": "Close the app",
+    "creating": "A server is being created. If you close the app, it is cancelled."
   },
   "tray": {
     "stopAndQuit": "Save, stop and close the app",
@@ -845,5 +843,72 @@
     },
     "game": "Or a landscape of your Minecraft:",
     "view": "Landscape {n}"
+  },
+  "newServer": {
+    "open": "Create server",
+    "title": "Create a server",
+    "text": "This is enough to play. You can change the rest later.",
+    "name": "Name",
+    "namePlaceholder": "For example: Summer server",
+    "nameHelp": "It is the name of its folder, and the one in the server list of the game.",
+    "nameProblem": {
+      "empty": "Write a name.",
+      "tooLong": "It is too long. Use 60 letters at most.",
+      "letters": "It cannot have any of these signs: / {'\\\\'} : * ? \" < > {'|'}",
+      "dotAtStart": "It cannot start with a dot.",
+      "dotAtEnd": "It cannot end with a dot.",
+      "markAtEnd": "It cannot end with an exclamation mark (!), because the game would not find its files.",
+      "reserved": "Windows does not allow that name for a folder.",
+      "taken": "There is already a folder with that name."
+    },
+    "newest": "{version} (the newest)",
+    "otherVersion": "Another",
+    "versionList": "All the versions",
+    "oldVersions": "The ones before 1.18.1 are not here: they have a security hole (Log4Shell) that lets a player control your computer.",
+    "askingVersions": "Asking Mojang for the versions",
+    "port": "Port",
+    "portFree": "It is free.",
+    "portServer": "{name} already uses it. They cannot run at the same time.",
+    "portProgram": "Another program is using it now.",
+    "eula": "I accept the license agreement of Minecraft (EULA)",
+    "eulaNote": "Without this, the server cannot start.",
+    "summary": "Your server",
+    "noName": "No name yet",
+    "memory": "Memory",
+    "place": "Its folder",
+    "source": "The app downloads the game from the site of Mojang and checks the file.",
+    "createAndStart": "Create and start",
+    "create": "Only create",
+    "creating": "Creating {name}",
+    "percent": "Creating ({percent} %)",
+    "asking": "Asking Mojang where the game is",
+    "downloading": "Downloading the game",
+    "arrived": "{done} of {size}",
+    "finishing": "Checking the file",
+    "cancelling": "Cancelling",
+    "goesOn": "You can go to another page in the meantime. At the end, the page of the new server opens.",
+    "failed": "The server could not be created",
+    "error": {
+      "cancelled": "You have cancelled it.",
+      "busy": "The app is already creating another server.",
+      "diskFull": "The disk is full.",
+      "noPermission": "The app has no permission to write in the folder of the servers.",
+      "noFolder": "The folder of the servers is not there any more.",
+      "blocked": "The folder of the servers has something with the name .mcsm-new-server that is not from the app. Take it out of there and try again.",
+      "noAnswer": "The download from the site of Mojang failed. Check your connection and try again.",
+      "damaged": "What arrived is not what Mojang announces, so the app has discarded it. Try again.",
+      "markInFolder": "A folder in the path of your servers ends with an exclamation mark (!), and the game would not find its files. Rename it, or choose another folder for the servers."
+    },
+    "waitToChangeFolder": "Wait until the server is created to change the folder.",
+    "portSystem": "The system keeps this port for itself, and the server could not use it. Choose one from 1024.",
+    "elsewhere": "The new server is not in the folder that is open. It was created in {path}."
+  },
+  "folders": {
+    "text": "If you already have servers, choose the folder that contains them. The app changes nothing in it until you ask.",
+    "none": "If you have none yet, the app can create the folder:",
+    "home": "In your user folder",
+    "minecraft": "Inside the folder of Minecraft",
+    "recommended": "Recommended",
+    "error": "The folder could not be created"
   }
 }

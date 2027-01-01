@@ -11,7 +11,7 @@
   <a href="LICENSE"><img src="https://img.shields.io/github/license/Dalibex/mc-server-manager" alt="License"></a>
 </p>
 
-MC Server Manager works with the servers that you already have. Choose the folder that contains them, and the app finds each one and leaves it where it is, with or without Docker.
+MC Server Manager works with the servers that you already have. Choose the folder that contains them, and the app finds each one and leaves it where it is, with or without Docker. If you have none, the app creates your first one.
 
 ![A stopped server starts, two players join, and the app makes a backup and checks it.](docs/images/demo.gif)
 
@@ -19,6 +19,7 @@ MC Server Manager works with the servers that you already have. Choose the folde
 
 **Run**
 
+- New vanilla servers in one page: name, version, memory and port. The app downloads the game from Mojang and checks it.
 - Start, stop and restart each server with a button. The app saves the world first.
 - Console with search, filters, and the answer to each command.
 - CPU and memory of each server in the last 10 minutes, hour or day.
@@ -85,7 +86,6 @@ The app has no account, no ads and no telemetry. [SECURITY.md](SECURITY.md) list
 
 ## Roadmap
 
-- [Create a server from the app](https://github.com/Dalibex/mc-server-manager/issues/24)
 - [Change the options of a server with Docker](https://github.com/Dalibex/mc-server-manager/issues/25)
 - [Group and order the servers](https://github.com/Dalibex/mc-server-manager/issues/26)
 

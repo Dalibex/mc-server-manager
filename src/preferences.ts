@@ -102,6 +102,7 @@ export function useLook() {
       askStop: t("tray.askStop", { name: "{name}" }),
       askQuit: t("tray.askQuit"),
       askQuitRestarting: t("leave.restarting"),
+      askQuitCreating: t("leave.creating"),
       askQuitUnsaved: t("leave.drafts"),
       errors: { ...codes(tm("errors")), ...codes(tm("backups.error")) },
     };

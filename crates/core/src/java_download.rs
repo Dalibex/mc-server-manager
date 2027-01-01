@@ -3,16 +3,17 @@
 use std::{
     env,
     fs::{self, File},
-    io::{self, BufReader, Read, Write},
+    io::{self, BufReader, Read},
     path::{Component, Path, PathBuf},
-    thread,
     time::Duration,
 };
 
 use serde::{Deserialize, Serialize};
-use sha2::{Digest, Sha256};
-use ureq::{Agent, BodyReader};
+use sha2::Sha256;
+use ureq::Agent;
 use zip::ZipArchive;
+
+use crate::download::{self, STALL_LIMIT, invalid, is_plain_path, open as open_link, rename};
 
 const API: &str = "https://api.adoptium.net/v3/assets/latest";
 /// Only links of the Adoptium project are downloaded.
@@ -22,9 +23,8 @@ const LOCK_FILE: &str = ".lock";
 const DOWNLOAD_FILE: &str = ".download";
 const UNPACK_FOLDER: &str = ".unpack";
 const USER_AGENT: &str = "java-downloader";
-const CONNECT_LIMIT: Duration = Duration::from_secs(15);
-/// The longest silence of a connection. A slow download that goes on has no limit.
-const STALL_LIMIT: Duration = Duration::from_secs(30);
+/// GitHub answers with a redirect to another of its hosts.
+const REDIRECTS: u32 = 10;
 
 /// A Java runtime that Temurin offers for this computer.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
@@ -35,10 +35,6 @@ pub struct Release {
     link: String,
     #[serde(skip)]
     checksum: String,
-}
-
-fn hex(bytes: &[u8]) -> String {
-    bytes.iter().map(|byte| format!("{byte:02x}")).collect()
 }
 
 fn parse(json: &[u8]) -> io::Result<Option<Release>> {
@@ -73,18 +69,7 @@ fn parse(json: &[u8]) -> io::Result<Option<Release>> {
 
 /// A path that could reach another repository, also after GitHub reads it, is refused.
 fn is_trusted(link: &str) -> bool {
-    let Some(path) = link.strip_prefix(DOWNLOADS) else {
-        return false;
-    };
-    path.split('/').all(|part| {
-        let part = part.to_ascii_lowercase();
-        !matches!(part.replace("%2e", ".").as_str(), "" | "." | "..")
-            && !part.contains("%2f")
-            && !part.contains("%5c")
-            && part
-                .bytes()
-                .all(|byte| byte.is_ascii_alphanumeric() || b"._-+%".contains(&byte))
-    })
+    link.strip_prefix(DOWNLOADS).is_some_and(is_plain_path)
 }
 
 /// The latest JRE of a main version, such as 21. `None` if Temurin has none for this system.
@@ -101,17 +86,11 @@ pub fn find(major: u32) -> io::Result<Option<Release>> {
     let url = format!(
         "{API}/{major}/hotspot?architecture={architecture}&image_type=jre&os={os}&vendor=eclipse"
     );
-    let mut response = agent(true, STALL_LIMIT)
-        .get(url)
-        .call()
-        .map_err(ureq::Error::into_io)?;
-    let json = response
-        .body_mut()
-        .with_config()
-        .limit(1024 * 1024)
-        .read_to_vec()
-        .map_err(ureq::Error::into_io)?;
-    parse(&json)
+    parse(&download::read(
+        &agent(true, STALL_LIMIT),
+        &url,
+        1024 * 1024,
+    )?)
 }
 
 /// Downloads and unpacks a release inside `folder`, and returns the home folder of that Java.
@@ -130,25 +109,7 @@ pub fn install(
 }
 
 fn agent(https_only: bool, stall_limit: Duration) -> Agent {
-    Agent::config_builder()
-        .https_only(https_only)
-        .user_agent(USER_AGENT)
-        .timeout_resolve(Some(CONNECT_LIMIT))
-        .timeout_connect(Some(CONNECT_LIMIT))
-        .timeout_per_write(Some(stall_limit))
-        .timeout_per_read(Some(stall_limit))
-        .build()
-        .into()
-}
-
-/// GitHub answers with a redirect to another of its hosts, that is followed.
-fn open_link(agent: &Agent, link: &str, size: u64) -> io::Result<BodyReader<'static>> {
-    let response = agent.get(link).call().map_err(ureq::Error::into_io)?;
-    let body = response.into_body();
-    if body.content_length().is_some_and(|length| length != size) {
-        return Err(invalid("the download has another size"));
-    }
-    Ok(body.into_reader())
+    download::agent(USER_AGENT, REDIRECTS, https_only, stall_limit)
 }
 
 fn install_from<R: Read>(
@@ -180,7 +141,8 @@ fn install_from<R: Read>(
 
     let _leftovers = Leftovers(folder);
     let archive = folder.join(DOWNLOAD_FILE);
-    save(open()?, &archive, release, progress)?;
+    let (size, checksum) = (release.size, &release.checksum);
+    download::save::<Sha256>(open()?, &archive, size, checksum, progress)?;
     let staging = folder.join(UNPACK_FOLDER);
     fs::create_dir(&staging)?;
     unpack(File::open(&archive)?, &release.link, &staging)?;
@@ -213,39 +175,6 @@ fn remove_leftovers(folder: &Path) {
 fn is_java_home(folder: &Path) -> bool {
     let program = format!("java{}", env::consts::EXE_SUFFIX);
     folder.join("bin").join(program).is_file() && folder.join("release").is_file()
-}
-
-/// Writes the download to a file, and checks its size and its SHA-256.
-fn save(
-    source: impl Read,
-    to: &Path,
-    release: &Release,
-    progress: &mut dyn FnMut(u64),
-) -> io::Result<()> {
-    let mut source = source.take(release.size);
-    let mut file = File::create_new(to)?;
-    let mut hash = Sha256::new();
-    let mut chunk = vec![0; 64 * 1024];
-    let mut done = 0;
-    loop {
-        let length = match source.read(&mut chunk) {
-            Ok(0) => break,
-            Ok(length) => length,
-            Err(error) if error.kind() == io::ErrorKind::Interrupted => continue,
-            Err(error) => return Err(error),
-        };
-        file.write_all(&chunk[..length])?;
-        hash.update(&chunk[..length]);
-        done += length as u64;
-        progress(done);
-    }
-    if done != release.size {
-        return Err(invalid("the download ended too soon"));
-    }
-    if !hex(&hash.finalize()).eq_ignore_ascii_case(&release.checksum) {
-        return Err(invalid("the download has a wrong checksum"));
-    }
-    Ok(())
 }
 
 fn unpack(archive: File, link: &str, into: &Path) -> io::Result<()> {
@@ -384,30 +313,13 @@ fn only_folder(staging: &Path) -> io::Result<PathBuf> {
     }
 }
 
-/// An antivirus can hold a new file open for a moment, and then Windows refuses the rename.
-fn rename(from: &Path, to: &Path) -> io::Result<()> {
-    let mut tries = 0;
-    loop {
-        match fs::rename(from, to) {
-            Err(error) if error.kind() == io::ErrorKind::PermissionDenied && tries < 20 => {
-                tries += 1;
-                thread::sleep(Duration::from_millis(250));
-            }
-            result => return result,
-        }
-    }
-}
-
-fn invalid(message: &str) -> io::Error {
-    io::Error::new(io::ErrorKind::InvalidData, message)
-}
-
 #[cfg(test)]
 mod tests {
     use std::{
         io::{Cursor, Write},
         net::TcpListener,
         process::Command,
+        thread,
         time::Instant,
     };
 
@@ -415,6 +327,7 @@ mod tests {
     use zip::{ZipWriter, write::SimpleFileOptions};
 
     use super::*;
+    use crate::download::hex;
 
     const LINK: &str = "https://github.com/adoptium/x/releases/download/v/jre.zip";
 
@@ -742,7 +655,8 @@ mod tests {
     }
 
     /// Answers one request with these bytes, and then stays silent.
-    fn server(answer: &'static str, silence: Duration) -> String {
+    fn server(answer: impl Into<String>, silence: Duration) -> String {
+        let answer = answer.into();
         let listener = TcpListener::bind("127.0.0.1:0").unwrap();
         let link = format!("http://{}/jre.zip", listener.local_addr().unwrap());
         thread::spawn(move || {
@@ -766,6 +680,21 @@ mod tests {
             "HTTP/1.1 200 OK\r\nContent-Length: 4\r\n\r\njava",
             Duration::ZERO,
         );
+        let mut body = open_link(&agent(false, STALL_LIMIT), &link, 4).unwrap();
+        let mut text = String::new();
+        body.read_to_string(&mut text).unwrap();
+        assert_eq!(text, "java");
+    }
+
+    /// GitHub sends each download to another of its hosts.
+    #[test]
+    fn follows_a_redirect_to_the_file() {
+        let file = server(
+            "HTTP/1.1 200 OK\r\nContent-Length: 4\r\n\r\njava",
+            Duration::ZERO,
+        );
+        let answer = format!("HTTP/1.1 302 Found\r\nLocation: {file}\r\nContent-Length: 0\r\n\r\n");
+        let link = server(answer, Duration::ZERO);
         let mut body = open_link(&agent(false, STALL_LIMIT), &link, 4).unwrap();
         let mut text = String::new();
         body.read_to_string(&mut text).unwrap();

@@ -14,9 +14,15 @@ defineProps<{
   /** Why the last action of each server failed. */
   failures: ReadonlyMap<string, unknown>;
   selected: Server | undefined;
+  /** The start of the app is on the screen. */
+  isHome: boolean;
 }>();
 const emit = defineEmits<{ select: [server: Server]; home: [] }>();
-defineSlots<{ default(props: { isCollapsed: boolean }): unknown }>();
+defineSlots<{
+  /** What makes a new server. It is far from the button of the groups, so that nobody mixes them up. */
+  create(props: { isCollapsed: boolean }): unknown;
+  default(props: { isCollapsed: boolean }): unknown;
+}>();
 const { t } = useI18n();
 const { width, isCollapsed, min, narrowestOpen, highest, resize, reset, toggle, save } =
   useSidePanel();
@@ -78,10 +84,10 @@ function restoreWidth() {
     <div class="flex items-center gap-2" :class="{ 'flex-col-reverse': isCollapsed }">
       <PanelButton
         class="rounded-lg py-2 transition-colors hover:bg-raised"
-        :class="{ 'bg-raised': servers.length && !selected }"
+        :class="{ 'bg-raised': isHome }"
         :text="t('home.title')"
         :is-collapsed="isCollapsed"
-        :aria-current="servers.length && !selected ? 'page' : undefined"
+        :aria-current="isHome ? 'page' : undefined"
         @click="emit('home')"
       >
         <path
@@ -117,6 +123,7 @@ function restoreWidth() {
         </svg>
       </button>
     </div>
+    <slot name="create" :is-collapsed="isCollapsed" />
     <ServerList
       :servers="servers"
       :states="states"

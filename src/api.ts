@@ -174,13 +174,101 @@ export const savePreferences = (preferences: Preferences) =>
   invoke<void>("save_preferences", { preferences });
 
 export const savePanel = (panel: PanelOrder) => invoke<void>("save_panel", { panel });
+export interface ChosenFolder {
+  folder: string;
+  servers: Server[];
+}
 
 /** Asks the user for the folder of the servers. */
-export const chooseFolder = () =>
-  invoke<{ folder: string; servers: Server[] } | null>("choose_folder");
+export const chooseFolder = () => invoke<ChosenFolder | null>("choose_folder");
+
+/** A folder for the servers that the app can create: in the one of the user, or next to the game. */
+export interface FolderOffer {
+  place: "home" | "minecraft";
+  path: string;
+}
+
+/** The recommended one comes first. */
+export const serversFolders = () => invoke<FolderOffer[]>("servers_folders");
+
+/** Creates that folder, or uses it if it is already there. */
+export const createServersFolder = (place: FolderOffer["place"]) =>
+  invoke<ChosenFolder>("create_servers_folder", { place });
 
 /** Looks for the servers in the folder that the user chose. */
 export const listServers = () => invoke<Server[]>("list_servers");
+
+export interface GameVersions {
+  newest: string;
+  /** The newest one of the family before it, such as 1.21.11 when the newest one is 26.4.1. */
+  previous: string | null;
+  /** From the newest one to the oldest one. */
+  all: readonly string[];
+}
+
+export type NameProblem =
+  | "empty"
+  | "tooLong"
+  | "letters"
+  | "dotAtStart"
+  | "dotAtEnd"
+  | "markAtEnd"
+  | "reserved"
+  | "taken";
+
+/** Why a server could not be created. */
+export type CreateError =
+  | { code: "name"; detail: NameProblem }
+  | { code: "cancelled" | "busy" | "diskFull" | "noPermission" | "noFolder" | "blocked" | "markInFolder" }
+  | { code: "noAnswer" | "damaged" | "other"; detail: string };
+
+export const isCreateError = (value: unknown): value is CreateError =>
+  typeof value === "object" && value !== null && "code" in value;
+
+/** Asks Mojang for the versions of the game. */
+export const gameVersions = () => invoke<GameVersions>("game_versions");
+
+/** What the app proposes for a new server. */
+export interface Proposal {
+  memoryMb: number;
+  totalMb: number;
+  /** The first one that nobody has. */
+  port: number | null;
+}
+
+export const proposeServer = () => invoke<Proposal>("propose_server");
+
+/** Returns where a new server with that name goes. The error says why it cannot have it. */
+export const checkServerName = (name: string) => invoke<string>("check_server_name", { name });
+
+/** Linux keeps the first ports for the system. */
+export type PortUser = { kind: "nobody" | "program" | "system" } | { kind: "server"; name: string };
+
+export const portUser = (port: number) => invoke<PortUser>("port_user", { port });
+
+export interface NewServerPlan {
+  name: string;
+  version: string;
+  memoryMb: number;
+  port: number;
+  acceptsEula: boolean;
+}
+
+/** How much of the game has arrived, in bytes. */
+export interface Arrived {
+  done: number;
+  size: number;
+}
+
+/** Creates a server in the folder of servers, and returns its path. */
+export function createServer(plan: NewServerPlan, onProgress: (arrived: Arrived) => void) {
+  const progress = new Channel<Arrived>(onProgress);
+  return invoke<string>("create_server", { plan, progress });
+}
+
+/** Returns whether there was something to cancel, because it can arrive before `createServer` begins.
+ * That one ends some moments later, with an error that says that it is cancelled. */
+export const cancelCreation = () => invoke<boolean>("cancel_creation");
 
 const pathOf = (server: Server) => server.path;
 
@@ -483,6 +571,7 @@ export const TRAY_TEXTS = [
   "askStop",
   "askQuit",
   "askQuitRestarting",
+  "askQuitCreating",
   "askQuitUnsaved",
 ] as const;
 export type TrayTexts = Record<(typeof TRAY_TEXTS)[number], string> & {
@@ -497,9 +586,14 @@ export const takeWantedStart = () => invoke<string | null>("take_wanted_start");
 export const onStartWanted = (look: () => void) => listen("start-wanted", look);
 
 /** What the page has that is not in the core: changes without saving, an error or a question for the
- * user, or a server that is about to start again. With any of them, closing the window only hides it. */
-export const keepPage = (page: { hasDrafts: boolean; hasProblem: boolean; isWorking: boolean }) =>
-  invoke<void>("keep_page", page);
+ * user, or some work, such as a server that is about to start again. With any of them, closing the
+ * window only hides it. */
+export const keepPage = (page: {
+  hasDrafts: boolean;
+  hasProblem: boolean;
+  isWorking: boolean;
+  isRestarting: boolean;
+}) => invoke<void>("keep_page", page);
 /** The app wants to know that the page works before it hides the window. */
 export const onPageCheck = (answer: () => void) => listen("page-check", answer);
 /** Opens the hidden window, because the page has something to say. */

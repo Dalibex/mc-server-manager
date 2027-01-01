@@ -54,13 +54,38 @@ pub struct TrayTexts {
     pub ask_quit: String,
     /// What to add while a server closes to start again.
     pub ask_quit_restarting: String,
+    /// The same while the app creates a server.
+    pub ask_quit_creating: String,
     /// The same, with options that the user has not saved.
     pub ask_quit_unsaved: String,
     /// The text of each code of an error.
     pub errors: HashMap<String, String>,
 }
 
+/// What the user loses if the app ends now.
+#[derive(Default, Clone, Copy)]
+pub struct Losses {
+    /// They save and stop.
+    pub has_servers: bool,
+    pub is_creating: bool,
+    pub is_restarting: bool,
+    pub has_drafts: bool,
+}
+
 impl TrayTexts {
+    /// What to ask before the app ends, or nothing if it can end at once.
+    pub fn quit_question(&self, losses: Losses) -> Option<String> {
+        let questions = [
+            (losses.has_servers, &self.ask_quit),
+            (losses.is_creating, &self.ask_quit_creating),
+            (losses.is_restarting, &self.ask_quit_restarting),
+            (losses.has_drafts, &self.ask_quit_unsaved),
+        ];
+        let questions = questions.into_iter().filter(|(is_lost, _)| *is_lost);
+        let texts: Vec<_> = questions.map(|(_, text)| text.as_str()).collect();
+        (!texts.is_empty()).then(|| texts.join("\n\n"))
+    }
+
     /// Explains an error like the page does. Some come from the system, as text.
     pub fn explain(&self, error: &str) -> String {
         let code = error.strip_prefix("code:");
@@ -114,6 +139,9 @@ impl Default for TrayTexts {
             ask_quit: text("Close the app? It saves and stops its servers first."),
             ask_quit_restarting: text(
                 "A server is restarting. If you close the app, it stays off.",
+            ),
+            ask_quit_creating: text(
+                "A new server is on its way. If you close the app, it is not created.",
             ),
             ask_quit_unsaved: text("There are changes without saving, and they will be lost."),
             errors: HashMap::new(),
@@ -557,5 +585,30 @@ mod tests {
         let pixel = |x: usize, y: usize| painted.rgba()[(y * 32 + x) * 4..][..4].to_vec();
         assert_eq!(pixel(0, 0), [255; 4]);
         assert_eq!(pixel(23, 23), [0x16, 0xb8, 0x59, 255]);
+    }
+
+    #[test]
+    fn asks_about_everything_that_the_user_would_lose() {
+        let texts = TrayTexts::default();
+        assert_eq!(texts.quit_question(Losses::default()), None);
+        let creating = Losses {
+            is_creating: true,
+            ..Default::default()
+        };
+        assert_eq!(
+            texts.quit_question(creating),
+            Some(texts.ask_quit_creating.clone())
+        );
+        let both = Losses {
+            is_restarting: true,
+            ..creating
+        };
+        assert_eq!(
+            texts.quit_question(both),
+            Some(format!(
+                "{}\n\n{}",
+                texts.ask_quit_creating, texts.ask_quit_restarting
+            ))
+        );
     }
 }

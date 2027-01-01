@@ -2,6 +2,7 @@
 import { computed } from "vue";
 import { useI18n } from "vue-i18n";
 import type { Server, StartProblem, StartRequest } from "../api";
+import { EULA } from "../eula";
 import { useGigabytes } from "../gigabytes";
 import AppDialog from "./AppDialog.vue";
 import JavaDownload from "./JavaDownload.vue";
@@ -19,8 +20,6 @@ const emit = defineEmits<{
 }>();
 const { t } = useI18n();
 const gigabytes = useGigabytes();
-
-const EULA = "https://aka.ms/MinecraftEULA";
 
 const other = computed(() =>
   problem.kind === "portInUse"

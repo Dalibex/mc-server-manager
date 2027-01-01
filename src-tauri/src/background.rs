@@ -20,7 +20,7 @@ use tauri::{
 };
 use tauri_plugin_dialog::{DialogExt, MessageDialogButtons, MessageDialogKind};
 
-use crate::tray::{self, Action, Entry, TrayTexts};
+use crate::tray::{self, Action, Entry, Losses, TrayTexts};
 
 const TRAY: &str = "background";
 
@@ -53,6 +53,8 @@ pub struct Background {
     /// A server closes to start again, and only the page knows it. The window only hides, and the
     /// app must not end before.
     page_is_working: AtomicBool,
+    /// It does so because a server starts or stops, and not only because the app creates one.
+    page_is_restarting: AtomicBool,
     /// When the window closed for the last time. The user has seen what failed before.
     closed_at: Mutex<Option<Instant>>,
     /// It grows with each icon, because a slow look at the servers can end when there is a new one.
@@ -258,6 +260,7 @@ pub fn keep_page(
     has_drafts: bool,
     has_problem: bool,
     is_working: bool,
+    is_restarting: bool,
 ) {
     let _opening = background.opening.lock();
     // The window has closed while its page said this
@@ -273,6 +276,9 @@ pub fn keep_page(
     background
         .page_is_working
         .store(is_working, Ordering::SeqCst);
+    background
+        .page_is_restarting
+        .store(is_restarting, Ordering::SeqCst);
     if !background.page_has_something() && background.is_active() {
         // It has ended while nobody could see it
         close_windows(&app);
@@ -330,6 +336,7 @@ fn go_to_background(app: &AppHandle, stays: bool, page: Page) -> Result<(), Stri
         background.page_has_drafts.store(false, Ordering::SeqCst);
         background.page_has_problem.store(false, Ordering::SeqCst);
         background.page_is_working.store(false, Ordering::SeqCst);
+        background.page_is_restarting.store(false, Ordering::SeqCst);
         close_windows(app);
     }
     if stays {
@@ -552,22 +559,18 @@ fn quit(app: &AppHandle) {
     let texts = background.texts();
     let has_servers = has_servers(app);
     // The page is only hidden, and what it has would be lost
-    let mut questions = Vec::new();
-    if has_servers {
-        questions.push(texts.ask_quit);
-    }
-    if background.page_is_working.load(Ordering::SeqCst) {
-        questions.push(texts.ask_quit_restarting);
-    }
-    if background.page_has_drafts.load(Ordering::SeqCst) {
-        questions.push(texts.ask_quit_unsaved);
-    }
+    let question = texts.quit_question(Losses {
+        has_servers,
+        is_creating: app.state::<Servers>().is_creating(),
+        is_restarting: background.page_is_restarting.load(Ordering::SeqCst),
+        has_drafts: background.page_has_drafts.load(Ordering::SeqCst),
+    });
     let agree = if has_servers {
         texts.stop_and_quit
     } else {
         texts.quit
     };
-    if !questions.is_empty() && !ask_from_tray(app, questions.join("\n\n"), Some(agree)) {
+    if question.is_some_and(|question| !ask_from_tray(app, question, Some(agree))) {
         return;
     }
     {

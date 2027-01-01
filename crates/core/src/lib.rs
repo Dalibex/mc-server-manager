@@ -7,6 +7,7 @@ mod console;
 mod crash;
 mod detect;
 mod docker;
+mod download;
 mod files;
 mod game_assets;
 mod game_items;
@@ -18,6 +19,7 @@ mod java_download;
 pub mod json_file;
 mod launch;
 mod manager;
+mod new_server;
 mod open;
 mod options;
 mod ping;
@@ -28,6 +30,7 @@ mod process;
 mod properties;
 mod rcon;
 mod redact;
+mod servers_folder;
 mod skins;
 mod status;
 mod talk;
@@ -48,17 +51,22 @@ pub use icon::{IconPlace, remove_server_icon, save_server_icon, server_icon};
 pub use java::Java;
 pub use java_download::Release;
 pub use launch::{
-    BackupSettings, LaunchOptions, LaunchSettings, Memory, MemorySource, accept_eula,
-    launch_options, save_settings,
+    BackupSettings, LaunchOptions, LaunchSettings, Memory, MemorySource, Proposal, accept_eula,
+    launch_options, propose, save_settings,
 };
 pub use manager::{
     Closing, Control, Manager, NeedsApp, ServerState, Shutdown, StartProblem, StartRequest,
     WorkKind, WorkResult, WorkState,
 };
+pub use new_server::{
+    Arrived, CreateError, GameVersions, NameProblem, NewServer, check_name, game_versions,
+};
 pub use open::{open_file, open_folder, open_mods};
 pub use options::PlayerLists;
 pub use ping::Players;
 pub use players::KnownPlayer;
+pub use port::{PortUser, port_user};
+pub use servers_folder::{Offer, Place, create_servers_folder, servers_folders};
 pub use skins::Skins;
 pub use status::{Reason, Status, Usage};
 pub use talk::WorkError;

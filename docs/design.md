@@ -26,6 +26,21 @@ The app looks at the direct subfolders of the folder that the user chooses:
 
 A server with a file that cannot be read stays in the list, with the reason.
 
+## New servers
+
+The app creates a vanilla server without Docker, with a name, a version, the memory and the port. The game adds the other files and options when it starts for the first time.
+
+- **The game comes from Mojang.** The app reads the list of versions, then the file of the version, and then downloads `server.jar`. Each step has the SHA-1 of the next one. It accepts only links of three sites of Mojang, and follows no redirect.
+- **Only releases from 1.18.1.** The older ones have the Log4Shell hole: with a message in the chat, a player can run programs on the computer of the server. The first choices are the newest version and the newest one of the family before it, because many mods and friends stay there.
+- **The user accepts the EULA with a checkbox.** The app never does it alone. Without it, the app can create the server but not start it.
+- **Half a server is never in the list.** The app builds it in `.mcsm-new-server`, inside the folder of servers, and moves it to its name at the end. That move never replaces a file or a folder. After an error or a cancel, it deletes the temporary folder, also when Windows shuts down. After a power cut, it does so the next time that it creates a server. It never follows a link there.
+- **The name is the name of the folder**, with the rules of Windows on both systems, so that a server can move from one to the other. It cannot end in `!` either, and neither can any folder above it, because Java does not find the files of the game there. It is also the message of the server in the list of the game.
+- **An empty folder says the version.** The game makes `versions/<version>` when it starts for the first time. The app makes it before, because it chooses the Java from the version.
+- **The download goes on in another page or without the window.** The app does not close, update or change its folder meanwhile. If it has to close, it asks first and cancels the download.
+- **Several servers can have the same port.** The app proposes a free one, and only says who uses another one.
+
+Without a folder for the servers, the app offers to create `Minecraft Servers` in the folder of the user. It does not propose the documents, because OneDrive copies them to the internet and can hold the files of a world while the server writes them. If Minecraft is installed, `.minecraft/servers` is the other option.
+
 ## Status
 
 The app checks the status of all servers every 2 seconds, and stops while its window is minimized. Several servers can share one port, so an open port does not tell which server is running.

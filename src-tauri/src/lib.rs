@@ -15,9 +15,10 @@ use std::{
 
 use background::Background;
 use mcsm_core::{
-    Backup, ConsoleLines, CrashReport, DockerUsage, IconPlace, KnownPlayer, LaunchOptions,
-    LaunchSettings, Manager, NeedsApp, PlayerLists, Release, Server, ServerState, Skins,
-    StartProblem, StartRequest, UsageHistory, WorkError, WorldTimes, json_file,
+    Arrived, Backup, ConsoleLines, CrashReport, CreateError, DockerUsage, GameVersions, IconPlace,
+    KnownPlayer, LaunchOptions, LaunchSettings, Manager, NeedsApp, NewServer, Offer, Place,
+    PlayerLists, PortUser, Proposal, Release, Server, ServerState, Skins, StartProblem,
+    StartRequest, UsageHistory, WorkError, WorldTimes, json_file,
 };
 use serde::Serialize;
 use settings::{PanelOrder, Preferences, Settings, Theme};
@@ -155,21 +156,51 @@ fn choose_folder(
     manager: State<'_, Manager>,
     known: State<'_, Known>,
 ) -> Result<Option<Chosen>, String> {
-    // The app has their consoles, so they must stay in the list
-    if manager.needs_app() == Some(NeedsApp::Servers) {
-        return Err("code:busy".into());
-    }
+    check_folder_can_change(&manager)?;
     let dialog = app.dialog().file().set_parent(&window);
     let Some(folder) = dialog.blocking_pick_folder() else {
         return Ok(None);
     };
     let folder = folder.into_path().map_err(|e| e.to_string())?;
+    // Something can have begun while the user was choosing
+    check_folder_can_change(&manager)?;
+    use_folder(&app, &known, folder).map(Some)
+}
+
+fn check_folder_can_change(manager: &Manager) -> Result<(), String> {
+    // The app has their consoles, so they must stay in the list. A new server must appear in it.
+    if manager.needs_app() == Some(NeedsApp::Servers) || manager.is_creating() {
+        return Err("code:busy".into());
+    }
+    Ok(())
+}
+
+fn use_folder(app: &AppHandle, known: &Known, folder: PathBuf) -> Result<Chosen, String> {
     let servers = mcsm_core::scan(&folder).map_err(explain)?;
-    change_settings(&app, |settings| {
+    change_settings(app, |settings| {
         settings.servers_folder = Some(folder.clone());
     })?;
     known.replace(&servers);
-    Ok(Some(Chosen { folder, servers }))
+    Ok(Chosen { folder, servers })
+}
+
+/// The folders for the servers that the app can create.
+#[tauri::command(async)]
+fn servers_folders() -> Vec<Offer> {
+    mcsm_core::servers_folders()
+}
+
+/// Creates one of those folders and uses it. If it is already there, the app shows its servers.
+#[tauri::command(async)]
+fn create_servers_folder(
+    app: AppHandle,
+    manager: State<'_, Manager>,
+    known: State<'_, Known>,
+    place: Place,
+) -> Result<Chosen, String> {
+    check_folder_can_change(&manager)?;
+    let folder = mcsm_core::create_servers_folder(place).map_err(explain)?;
+    use_folder(&app, &known, folder)
 }
 
 /// Looks for the servers in the folder of the settings.
@@ -203,6 +234,65 @@ fn launch_options(
 ) -> Result<LaunchOptions, String> {
     let server = known.get(&server)?;
     manager.launch_options(&server).map_err(explain)
+}
+
+/// The memory and the port for a new server.
+#[tauri::command(async)]
+fn propose_server(known: State<'_, Known>) -> Result<Proposal, String> {
+    mcsm_core::propose(&known.list()).map_err(explain)
+}
+
+/// Asks Mojang for the versions of the game.
+#[tauri::command]
+async fn game_versions() -> Result<GameVersions, CreateError> {
+    in_background(mcsm_core::game_versions).await
+}
+
+fn servers_folder(app: &AppHandle) -> Result<PathBuf, CreateError> {
+    let settings: Settings = json_file::load(&settings_file(app)?).map_err(explain)?;
+    settings.servers_folder.ok_or(CreateError::NoFolder)
+}
+
+/// Returns where a new server with that name goes, or why it cannot have it.
+#[tauri::command(async)]
+fn check_server_name(app: AppHandle, name: String) -> Result<PathBuf, CreateError> {
+    mcsm_core::check_name(&servers_folder(&app)?, &name)
+}
+
+#[tauri::command(async)]
+fn port_user(known: State<'_, Known>, port: u16) -> PortUser {
+    mcsm_core::port_user(port, &known.list())
+}
+
+/// Creates a server in the folder of the settings, and tells how much of the game has arrived. It
+/// returns the path of the server. The page has to ask for the list again, to use it.
+#[tauri::command]
+async fn create_server(
+    app: AppHandle,
+    plan: NewServer,
+    progress: Channel<Arrived>,
+) -> Result<PathBuf, CreateError> {
+    in_background(move || {
+        let folder = servers_folder(&app)?;
+        let mut last = None;
+        app.state::<Manager>()
+            .create_server(&folder, &plan, &mut |now| {
+                // The interface does not need every block
+                let is_recent = |time: Instant| time.elapsed() < Duration::from_millis(100);
+                if now.done == now.size || !last.is_some_and(is_recent) {
+                    last = Some(Instant::now());
+                    let _ = progress.send(now);
+                }
+            })
+    })
+    .await
+}
+
+/// Returns whether there was a creation to cancel, because the order can arrive before it begins. It
+/// ends some moments later, with an error that says that it is cancelled.
+#[tauri::command(async)]
+fn cancel_creation(manager: State<'_, Manager>) -> bool {
+    manager.cancel_creation()
 }
 
 /// Asks the Adoptium project for a Java that is enough for a server.
@@ -385,9 +475,9 @@ async fn player_skin(
 
 /// For what can wait for a long time. The other commands share a few threads, one for each
 /// processor, and the window stops if all of them wait.
-async fn in_background<T: Send + 'static>(
-    task: impl FnOnce() -> Result<T, String> + Send + 'static,
-) -> Result<T, String> {
+async fn in_background<T: Send + 'static, E: From<String> + Send + 'static>(
+    task: impl FnOnce() -> Result<T, E> + Send + 'static,
+) -> Result<T, E> {
     tauri::async_runtime::spawn_blocking(task)
         .await
         .map_err(|error| error.to_string())?
@@ -635,7 +725,15 @@ pub fn run() {
             save_preferences,
             save_panel,
             choose_folder,
+            servers_folders,
+            create_servers_folder,
             list_servers,
+            game_versions,
+            propose_server,
+            check_server_name,
+            port_user,
+            create_server,
+            cancel_creation,
             server_states,
             launch_options,
             save_launch_settings,

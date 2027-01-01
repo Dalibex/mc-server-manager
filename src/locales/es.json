@@ -56,7 +56,6 @@
   "changeFolder": "Cambiar carpeta",
   "refresh": "Actualizar",
   "welcomeTitle": "¿Dónde guardas tus servers?",
-  "welcomeText": "Elige la carpeta que los contiene. La app no cambia nada en ella hasta que tú se lo pidas.",
   "emptyTitle": "No hay servers en esta carpeta",
   "emptyText": "Cada server debe estar en su propia subcarpeta.",
   "loading": "Buscando servers",
@@ -176,8 +175,6 @@
     "lastLines": "Sus últimas líneas",
     "why": "Ver por qué"
   },
-
-
   "runtime": {
     "label": "Se ejecuta",
     "docker": "Con Docker",
@@ -289,7 +286,8 @@
     "seeServers": "Ver los servers",
     "tooltip": "MC Server Manager: hay un server encendido",
     "open": "Abrir",
-    "close": "Cerrar la app"
+    "close": "Cerrar la app",
+    "creating": "Se está creando un server. Si cierras la app, se cancela."
   },
   "tray": {
     "stopAndQuit": "Guardar, apagar y cerrar la app",
@@ -845,5 +843,72 @@
     },
     "game": "O un paisaje de tu Minecraft:",
     "view": "Paisaje {n}"
+  },
+  "newServer": {
+    "open": "Crear server",
+    "title": "Crear un server",
+    "text": "Con esto basta para jugar. Lo demás se puede cambiar después.",
+    "name": "Nombre",
+    "namePlaceholder": "Por ejemplo: Server de verano",
+    "nameHelp": "Es el nombre de su carpeta y el que sale en la lista de servers del juego.",
+    "nameProblem": {
+      "empty": "Escribe un nombre.",
+      "tooLong": "Es demasiado largo. Usa 60 letras como mucho.",
+      "letters": "No puede llevar ninguno de estos signos: / {'\\\\'} : * ? \" < > {'|'}",
+      "dotAtStart": "No puede empezar por un punto.",
+      "dotAtEnd": "No puede terminar en un punto.",
+      "markAtEnd": "No puede terminar en exclamación (!), porque el juego no encontraría sus archivos.",
+      "reserved": "Windows no permite ese nombre para una carpeta.",
+      "taken": "Ya hay una carpeta con ese nombre."
+    },
+    "newest": "{version} (la más nueva)",
+    "otherVersion": "Otra",
+    "versionList": "Todas las versiones",
+    "oldVersions": "No salen las anteriores a la 1.18.1: tienen un fallo de seguridad (Log4Shell) con el que un jugador puede controlar tu PC.",
+    "askingVersions": "Preguntando a Mojang qué versiones hay",
+    "port": "Puerto",
+    "portFree": "Está libre.",
+    "portServer": "Ya lo usa {name}. No podrán estar encendidos a la vez.",
+    "portProgram": "Otro programa lo está usando ahora.",
+    "eula": "Acepto el acuerdo de licencia de Minecraft (EULA)",
+    "eulaNote": "Sin esto, el server no se puede encender.",
+    "summary": "Tu server",
+    "noName": "Todavía sin nombre",
+    "memory": "Memoria",
+    "place": "Se crea en",
+    "source": "La app descarga el juego de la web de Mojang y comprueba el archivo.",
+    "createAndStart": "Crear y encender",
+    "create": "Solo crear",
+    "creating": "Creando {name}",
+    "percent": "Creando ({percent} %)",
+    "asking": "Preguntando a Mojang dónde está el juego",
+    "downloading": "Descargando el juego",
+    "arrived": "{done} de {size}",
+    "finishing": "Comprobando el archivo",
+    "cancelling": "Cancelando",
+    "goesOn": "Mientras tanto, puedes ir a otra página. Al terminar, se abre la del server nuevo.",
+    "failed": "No se ha podido crear el server",
+    "error": {
+      "cancelled": "Has cancelado la creación.",
+      "busy": "La app ya está creando otro server.",
+      "diskFull": "No queda espacio en el disco.",
+      "noPermission": "La app no tiene permiso para escribir en la carpeta de los servers.",
+      "noFolder": "La carpeta de los servers ya no está en su sitio.",
+      "blocked": "En la carpeta de los servers hay algo que se llama .mcsm-new-server y que no es de la app. Quítalo de ahí y vuelve a intentarlo.",
+      "noAnswer": "No se ha podido descargar de la web de Mojang. Comprueba tu conexión y vuelve a intentarlo.",
+      "damaged": "Lo que ha llegado no coincide con lo que anuncia Mojang, así que la app lo ha descartado. Vuelve a intentarlo.",
+      "markInFolder": "Una de las carpetas de la ruta de tus servers termina en exclamación (!), y el juego no encontraría sus archivos. Cámbiale el nombre o elige otra carpeta para los servers."
+    },
+    "waitToChangeFolder": "Espera a que se cree el server para cambiar de carpeta.",
+    "portSystem": "El sistema se reserva este puerto y el server no podría usarlo. Elige uno a partir del 1024.",
+    "elsewhere": "El server nuevo no está en la carpeta que tienes abierta. Se ha creado en {path}."
+  },
+  "folders": {
+    "text": "Si ya tienes servers, elige la carpeta que los contiene. La app no cambia nada en ella hasta que tú se lo pidas.",
+    "none": "Si todavía no tienes, la app puede crear la carpeta:",
+    "home": "En tu carpeta de usuario",
+    "minecraft": "Dentro de la carpeta de Minecraft",
+    "recommended": "Recomendada",
+    "error": "No se ha podido crear la carpeta"
   }
 }
