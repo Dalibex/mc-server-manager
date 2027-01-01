@@ -22,6 +22,7 @@ const server = (name: string): api.Server => ({
   service: null,
   data: `/servers/${name}`,
   problem: null,
+  log4shell: "none",
 });
 const one = server("one");
 const two = server("two");
@@ -35,6 +36,7 @@ const quiet = {
   work: null,
   result: null,
   willStart: false,
+  recovered: null,
 };
 const running: api.ServerState = {
   state: "running",
@@ -115,6 +117,16 @@ test("keeps the earlier choices when it tries again", async () => {
   starting.retry({ allowLowMemory: true });
   await vi.waitFor(() => expect(start).toHaveBeenCalledTimes(3));
   expect(start.mock.lastCall?.[2]).toEqual({ port: 25566, allowLowMemory: true });
+});
+
+test("an answer of the user is no longer a retry of the app", async () => {
+  const { starting } = setUp();
+  start.mockResolvedValueOnce(portInUse);
+  await starting.start(two, { allowLowMemory: true, isRetry: true });
+  expect(start.mock.lastCall?.[2]).toEqual({ allowLowMemory: true, isRetry: true });
+  starting.retry({ port: 25566 });
+  await vi.waitFor(() => expect(start).toHaveBeenCalledTimes(2));
+  expect(start.mock.lastCall?.[2]).toEqual({ allowLowMemory: true, port: 25566 });
 });
 
 test("shows why it could not stop the other server, and does not wait", async () => {

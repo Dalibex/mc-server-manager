@@ -93,6 +93,52 @@ test("an address of IPv6 does not lead to the router", async () => {
   expect(en.invite.outside.silentIpv6).not.toContain("router");
 });
 
+test("does not send the user to something that is not on the page", async () => {
+  for (const [reach, ipv6, expected] of [
+    ["everyone", false, "silent"],
+    ["home", false, "silentRouter"],
+    ["home", true, "silentOnly"],
+    ["outside", false, "silentFirewall"],
+    ["outside", true, "silentOnly"],
+  ] as const) {
+    vi.mocked(api.invitation).mockResolvedValue({ ...found, reach });
+    const address = "203.0.113.7:25570";
+    vi.mocked(api.checkFromOutside).mockResolvedValue({ result: "silent", address, ipv6 });
+    const { step, shown, check } = await open("running");
+    await check();
+    expect(step.value).toBe(expected);
+    for (const texts of [en, es]) {
+      const text = String(textOf(texts, OUTSIDE_TEXTS[step.value]));
+      if (!shown.value.includes("hamachi")) expect(text).not.toContain("Hamachi");
+      if (!shown.value.includes("router")) expect(text).not.toContain("router");
+    }
+  }
+  // The page adds the advice to these only when it explains Hamachi
+  for (const { outside, router, hamachi } of [en.invite, es.invite]) {
+    const texts = [outside.ipv6, router.ipv6, router.sharedAddress];
+    expect(texts.filter((text) => text.includes("Hamachi"))).toEqual([]);
+    expect([hamachi.better, hamachi.instead].every((text) => text.includes("Hamachi"))).toBe(true);
+  }
+});
+
+test("says that the answer can be an old one", async () => {
+  const { canBeOld, check } = await open("running");
+  for (const [result, expected] of [
+    ["silent", true],
+    ["another", true],
+    ["unsure", true],
+    ["answers", false],
+    ["hidden", false],
+    ["noInternet", false],
+  ] as const) {
+    vi.mocked(api.checkFromOutside).mockResolvedValue({ result, address: null, ipv6: false });
+    const checking = check();
+    expect(canBeOld.value).toBe(false);
+    await checking;
+    expect(canBeOld.value, result).toBe(expected);
+  }
+});
+
 test("says why a server that is not running has no check", async () => {
   for (const [state, expected] of [
     [undefined, "loading"],

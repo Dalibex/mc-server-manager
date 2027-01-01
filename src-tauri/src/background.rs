@@ -226,8 +226,7 @@ pub fn watch_backups(app: AppHandle) {
 }
 
 /// Measures the servers and does their tasks, also without a window, and keeps the result for the
-/// next time. The players
-/// come from the checks of the page, of `watch_backups` and of the tray.
+/// next time. The players come from the checks of the page, of `watch_backups` and of the tray.
 pub fn watch_servers(app: AppHandle) {
     const PAUSE: Duration = Duration::from_secs(5);
     /// Five minutes

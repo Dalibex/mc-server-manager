@@ -16,6 +16,7 @@ const stopped: ServerState = {
   work: null,
   result: null,
   willStart: false,
+  recovered: null,
 };
 const failed = { kind: "backup", error: { code: "diskFull" }, time: 1 } as const;
 
@@ -37,6 +38,13 @@ test("each thing that went wrong has its own warning", () => {
   ]);
   const restore = { ...failed, kind: "restore" } as const;
   expect(warningsOf({ ...stopped, result: restore }, false)).toEqual(["tray.restoreFailed"]);
+});
+
+test("a server that the app has started again keeps its sign", () => {
+  const recovered = { closed: 1, times: 1, lines: "the last lines" };
+  const starting: ServerState = { ...stopped, state: "starting", recovered };
+  expect(warningsOf(starting, false)).toEqual(["warning.recovered"]);
+  expect(warningsOf({ ...starting, state: "running" }, false)).toEqual(["warning.recovered"]);
 });
 
 test("a good backup after which the server does not save is not a failed one", () => {

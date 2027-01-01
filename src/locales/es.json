@@ -91,6 +91,7 @@
     "when": "Se cerró el {date}, después de {time} encendido.",
     "saved": "El mundo se guardó por última vez el {date}.",
     "lost": "Lo más reciente puede haberse perdido.",
+    "openAgain": "La app ya lo ha vuelto a encender. Apágalo antes de cambiar sus mods o de restaurar una copia.",
     "title": {
       "failedMod": "Ha fallado el mod {name}",
       "guessedMod": "Parece que ha fallado el mod {name}",
@@ -161,7 +162,8 @@
       "worldInUse": "Cierra el otro server o el juego que lo usa. Si no encuentras ninguno, reinicia el PC.",
       "noFreeMemory64": "Cierra otros programas o dale menos memoria en los ajustes. Si sigue igual, puede que su Java sea de 32 bits: elige uno de 64 bits.",
       "newJava": "Elige un Java más antiguo en los ajustes.",
-      "someClientMod": "Prueba sin los mods que hayas añadido hace poco. Haz antes una copia del mundo: sin un mod, se pierden sus bloques y objetos."
+      "someClientMod": "Prueba sin los mods que hayas añadido hace poco. Haz antes una copia del mundo: sin un mod, se pierden sus bloques y objetos.",
+      "ifAgain": "Si se repite, copia el informe y pide ayuda."
     },
     "place": {
       "mods": "Abrir carpeta mods",
@@ -206,6 +208,7 @@
   "warning": {
     "action": "La última acción ha fallado",
     "docker": "Docker ha dado un error",
+    "recovered": "Se cerró solo y la app lo volvió a encender",
     "savingIsOff": "Ya no guarda solo"
   },
   "kill": {
@@ -234,7 +237,13 @@
     "lowMemory": "El server puede usar hasta {needed} de memoria y ahora hay {free} libres. El PC puede ir muy lento.",
     "anyway": "Encender igualmente",
     "busy": "Hay una copia o una restauración en marcha. Espera a que termine.",
-    "worldInUse": "{name} usa el mismo mundo y está encendido. Dos servers a la vez dañan un mundo."
+    "worldInUse": "{name} usa el mismo mundo y está encendido. Dos servers a la vez dañan un mundo.",
+    "unprotected": "Esta versión tiene un fallo de seguridad (Log4Shell) con el que un jugador puede controlar tu PC. La app no ha podido poner la protección de Mojang en la carpeta del server, así que no lo ha encendido: {reason}"
+  },
+  "log4shell": {
+    "unknown": "La app no sabe qué versión de Minecraft usa este server. Las versiones de la 1.7 a la 1.16.5 tienen un fallo de seguridad (Log4Shell) con el que un jugador puede controlar tu PC. Si es una de ellas, usa la última versión de su loader y mira en su web que lo corrige.",
+    "open": "Minecraft {version} tiene un fallo de seguridad (Log4Shell) con el que un jugador puede controlar tu PC. En un server con mods o plugins solo puede cerrarlo su loader: usa su última versión para Minecraft {version} y mira en su web que lo corrige.",
+    "closed": "Minecraft {version} tiene un fallo de seguridad (Log4Shell). La app lo enciende siempre con la protección de Mojang. Si lo enciendes sin la app, no la lleva."
   },
   "launch": {
     "title": "Arranque",
@@ -462,7 +471,7 @@
       "busy": "el server estaba ocupado, por ejemplo con una copia",
       "stopped": "apagaste el server antes",
       "needsAnswer": "el server se apagó, y para encenderlo hace falta una respuesta tuya",
-      "cannotStart": "la app no podría volver a encenderlo",
+      "cannotStart": "la app no podría volver a encenderlo, así que lo ha dejado encendido",
       "unreadable": "la app no ha podido leer el archivo gestor.json del server"
     },
     "until": "hasta la {time} | hasta las {time}",
@@ -602,13 +611,20 @@
     "oldBackup": "La última copia comprobada es de {time}",
     "cannotBackUp": "No se ha podido empezar la copia",
     "turnSavingOn": "Escribe save-on en su consola para que vuelva a guardar solo.",
+    "restartToSave": "Apágalo y vuelve a encenderlo para que guarde solo, porque la app no tiene su consola.",
     "noDelays": "Sin tirones desde que terminó de abrir.",
     "oldDelays": "Sin tirones en los últimos 10 minutos. Antes se ha retrasado {n} vez. | Sin tirones en los últimos 10 minutos. Antes se ha retrasado {n} veces.",
     "delays": "Se ha retrasado {n} vez en los últimos 10 minutos. | Se ha retrasado {n} veces en los últimos 10 minutos.",
     "longDelay": "Se ha retrasado {n} segundos de golpe en los últimos 10 minutos.",
     "backup": "La última copia comprobada es de {time}.",
     "newerBackup": "Hay una más nueva de otro programa, de {time}, y la app no la ha comprobado.",
-    "otherBackup": "Hay una copia de {time}, pero la app no sabe si está entera."
+    "otherBackup": "Hay una copia de {time}, pero la app no sabe si está entera.",
+    "closed": {
+      "today": "Hoy {at}.",
+      "yesterday": "Ayer {at}.",
+      "earlier": "El {date} {at}."
+    },
+    "timesInARow": "Van {times} veces seguidas."
   },
   "playing": {
     "title": "Jugando ahora",
@@ -887,15 +903,18 @@
       "ask": "Para comprobarlo, la app pregunta a dos servicios de internet: Cloudflare le dice tu dirección pública, y mcstatus.io mira si el server contesta en ella. Los dos reciben esa dirección, y mcstatus.io también el puerto.",
       "checking": "Comprobando. Puede tardar unos segundos.",
       "answers": "El server contesta desde fuera. Esta es la dirección para tus amigos.",
-      "another": "En esa dirección contesta un server, pero no parece este: su versión, su mensaje o su máximo de jugadores son distintos. Puede que el router envíe el puerto a otro PC.",
-      "unsure": "En esa dirección contesta un server, pero la app no ha podido confirmar que sea este. Vuelve a comprobar.",
+      "another": "En esa dirección contesta un server, pero no parece este, porque tiene otra versión. Puede que el puerto lleve a otro PC.",
+      "unsure": "En esa dirección contesta un server, pero la app no sabe si es este: no ha podido compararlos, o su mensaje o su máximo de jugadores son distintos. Pide a un amigo que pruebe a entrar.",
       "silent": "El server no contesta desde fuera. Usa Hamachi o abre el puerto en el router. Si el puerto ya está abierto, puede que lo bloquee el firewall de este PC.",
+      "silentRouter": "El server no contesta desde fuera. Abre el puerto en el router. Si ya está abierto, puede que lo bloquee el firewall de este PC.",
+      "silentFirewall": "El server no contesta desde fuera. Puede que lo bloquee el firewall de este PC.",
       "silentIpv6": "El server no contesta desde fuera. Usa Hamachi. También puede que lo bloquee el firewall de este PC.",
-      "silentNote": "Si acabas de cambiar algo, espera un minuto: mcstatus.io repite su última respuesta durante ese tiempo.",
+      "silentOnly": "El server no contesta desde fuera, porque esta conexión a internet usa IPv6 y él solo acepta jugadores en {only}.",
+      "oldNote": "Si acabas de cambiar algo, espera un minuto: mcstatus.io repite su última respuesta durante ese tiempo.",
       "hidden": "Este server se oculta de la lista de servers del juego, así que nadie puede comprobar si contesta. Para comprobarlo, activa su opción «{option}» y reinícialo.",
       "unchecked": "La app no ha podido hablar con el servicio que lo comprueba, así que no sabe si el server contesta desde fuera. Vuelve a probar dentro de un rato.",
       "noInternet": "La app no ha podido conectarse, así que no sabe si el server contesta desde fuera. Revisa tu conexión a internet y vuelve a probar.",
-      "ipv6": "Es una dirección IPv6. Solo sirve a los amigos que también tienen IPv6, y puede cambiar a menudo. Es mejor usar Hamachi.",
+      "ipv6": "Es una dirección IPv6. Solo sirve a los amigos que también tienen IPv6, y puede cambiar a menudo.",
       "change": "Esta dirección puede cambiar. Si tus amigos dejan de poder entrar, vuelve a comprobarla aquí."
     },
     "hamachi": {
@@ -906,12 +925,14 @@
       "network": "Crea una red en Hamachi, y da su nombre y su contraseña a tus amigos.",
       "address": "Dales la dirección que Hamachi muestra para este PC.",
       "addressAndPort": "Dales la dirección que Hamachi muestra para este PC, con :{port} al final.",
-      "yours": "Dales la dirección de este PC en Hamachi, que está aquí debajo."
+      "yours": "Dales la dirección de este PC en Hamachi, que está aquí debajo.",
+      "better": "Es mejor usar Hamachi.",
+      "instead": "En ese caso, usa Hamachi."
     },
     "router": {
       "title": "O abriendo el puerto en el router",
       "text": "Así tus amigos no tienen que instalar nada.",
-      "ipv6": "Tu conexión a internet usa IPv6, y los pasos para abrir el puerto en el router son para IPv4. Usa Hamachi.",
+      "ipv6": "Tu conexión a internet usa IPv6, y los pasos para abrir el puerto en el router son para IPv4.",
       "enter": "Entra en tu router: escribe {router} en el navegador. La contraseña suele estar en una pegatina del router.",
       "enterUsual": "Entra en tu router desde el navegador. Suele estar en 192.168.1.1, y la contraseña, en una pegatina del router.",
       "find": "Busca «Abrir puertos» o «Port forwarding».",
@@ -920,7 +941,7 @@
       "addComputer": "Añade el puerto del server, TCP, hacia {computer}, que es este PC.",
       "addUnknown": "Añade el puerto del server, TCP, hacia la dirección de este PC en tu red.",
       "check": "Vuelve aquí y comprueba otra vez si el server contesta desde fuera.",
-      "sharedAddress": "Con algunas compañías de internet esto no funciona nunca, porque varias casas comparten la misma dirección (CG-NAT). En ese caso, usa Hamachi."
+      "sharedAddress": "Con algunas compañías de internet esto no funciona nunca, porque varias casas comparten la misma dirección (CG-NAT)."
     },
     "access": {
       "title": "Quién puede entrar",
@@ -958,7 +979,8 @@
     "brokenFile": "El archivo Compose tiene un error.",
     "twoServers": "El archivo Compose tiene más de un server de Minecraft, y la app no sabe cuál cambiar. Ábrelo y cámbialo tú.",
     "fileChanged": "El archivo ha cambiado fuera de la app. Mira los valores nuevos y guarda otra vez.",
-    "notSafe": "La app no puede hacer este cambio en el archivo sin riesgo. Ábrelo y cámbialo tú."
+    "notSafe": "La app no puede hacer este cambio en el archivo sin riesgo. Ábrelo y cámbialo tú.",
+    "savesLate": "Esta versión de Minecraft no dice cuándo ha terminado de escribir el mundo, y la copia podría salir dañada. Apaga el server y haz la copia."
   },
   "stopToChangeFolder": "Apaga los servers de la app para cambiar de carpeta.",
   "javaOptions": {
@@ -1055,7 +1077,7 @@
   "update": {
     "install": "Instalar la {version}",
     "text": "Hay una versión nueva de la app. Al instalarla, se cierra unos segundos y se vuelve a abrir.",
-    "busy": "Hay una versión nueva de la app. Para instalarla, apaga antes los servers y guarda tus cambios.",
+    "busy": "Hay una versión nueva de la app. Para instalarla, espera a que la app termine lo que está haciendo, apaga los servers y guarda tus cambios.",
     "installing": "Actualizando la app",
     "installingText": "Se está instalando la versión {version}. La app se cierra y se vuelve a abrir sola.",
     "failed": "No se ha podido actualizar"
@@ -1131,9 +1153,14 @@
       "taken": "Ya hay una carpeta con ese nombre."
     },
     "newest": "{version} (la más nueva)",
-    "otherVersion": "Otra",
+    "releases": "Normales",
+    "snapshots": "Snapshots",
+    "searchVersion": "Buscar versión",
     "versionList": "Todas las versiones",
-    "oldVersions": "No salen las anteriores a la 1.18.1: tienen un fallo de seguridad (Log4Shell) con el que un jugador puede controlar tu PC.",
+    "found": "{n} versión | {n} versiones",
+    "noVersion": "Ninguna versión coincide. Mojang ofrece servers desde la 1.2.5.",
+    "otherKind": "Aquí no hay ninguna, pero en «{kind}» sí.",
+    "snapshotNote": "Las snapshots son versiones de prueba: pueden fallar o dañar el mundo, y tus amigos necesitan la misma.",
     "askingVersions": "Preguntando a Mojang qué versiones hay",
     "port": "Puerto",
     "portFree": "Está libre.",

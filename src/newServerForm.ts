@@ -7,9 +7,7 @@ export const PORTS = { min: 1, max: 65534 };
 /** What the user has chosen. Without a value, the app proposes one. */
 export interface NewServerForm {
   name: string;
-  choice: "newest" | "previous" | "other";
-  /** The version of the list. */
-  other: string | null;
+  version: string | null;
   memoryMb: number | null;
   /** As the user writes it. */
   port: string | null;
@@ -18,8 +16,7 @@ export interface NewServerForm {
 
 export const emptyForm = (): NewServerForm => ({
   name: "",
-  choice: "newest",
-  other: null,
+  version: null,
   memoryMb: null,
   port: null,
   acceptsEula: false,
@@ -30,11 +27,11 @@ export const newServerForm = shallowReactive(emptyForm());
 export const clearNewServerForm = () => void Object.assign(newServerForm, emptyForm());
 
 /** The version that the user has chosen, if Mojang has it. */
-export function versionOf({ choice, other }: NewServerForm, versions: GameVersions | null) {
+export function versionOf({ version }: NewServerForm, versions: GameVersions | null) {
   if (!versions) return null;
-  if (choice !== "other") return versions[choice];
-  if (other === null) return versions.newest;
-  return versions.all.includes(other) ? other : null;
+  const { releases, snapshots } = versions;
+  if (version === null) return releases[0] ?? null;
+  return releases.includes(version) || snapshots.includes(version) ? version : null;
 }
 
 export const portOf = ({ port }: NewServerForm, proposal: Proposal | null) =>

@@ -657,7 +657,7 @@ fn open_folder(known: State<'_, Known>, server: PathBuf) -> Result<(), String> {
     mcsm_core::open_folder(&known.get(&server)?.path).map_err(explain)
 }
 
-/// Why a server closed by itself, or nothing if it did not or it is open again.
+/// Why a server closed by itself, or nothing if it did not or the user has opened it again.
 #[tauri::command(async)]
 fn crash_report(
     manager: State<'_, Manager>,
@@ -776,6 +776,17 @@ fn forget_result(
     Ok(())
 }
 
+/// The user knows that the app has started the server again.
+#[tauri::command(async)]
+fn forget_recovery(
+    manager: State<'_, Manager>,
+    known: State<'_, Known>,
+    server: PathBuf,
+) -> Result<(), String> {
+    manager.forget_recovery(&known.get(&server)?);
+    Ok(())
+}
+
 /// Returns the answer, or nothing if it arrives in the console.
 #[tauri::command]
 async fn send_command(
@@ -890,6 +901,7 @@ pub fn run() {
             restore_backup,
             delete_backup,
             forget_result,
+            forget_recovery,
             background::stop_and_exit,
             background::keep_in_background,
             background::closing_question_is_open,
@@ -956,10 +968,10 @@ pub fn run() {
                 const PATIENCE: Duration = Duration::from_secs(4);
                 let manager = app.state::<Manager>();
                 let _ = manager.save_usage();
+                let _ = manager.save_play_hours();
+                let _ = manager.save_task_log();
                 // Only a shutdown arrives here with one, because the app waits for it in the others
                 manager.end_creation(PATIENCE);
-                let _ = app.state::<Manager>().save_play_hours();
-                let _ = app.state::<Manager>().save_task_log();
             }
             _ => {}
         });
@@ -970,9 +982,9 @@ mod tests {
     use mcsm_core::{
         Action, BackupSettings, ComposeOption, ComposeOptions, Control, CrashCause, CrashReport,
         Delays, FailedMod, Home, Invitation, ModProblem, ModProblemKind, Obstacle, Outcome,
-        Outside, OutsideResult, PlayHour, PlayerTime, Players, Progress, Reach, Reason, Run,
-        ServerState, ServerTasks, StartAgain, StartProblem, StartRequest, Status, Task, TaskState,
-        Usage, Visit, WantedStart,
+        Outside, OutsideResult, PlayHour, PlayerTime, Players, Progress, Reach, Reason, Recovered,
+        Run, ServerState, ServerTasks, StartAgain, StartProblem, StartRequest, Status, Task,
+        TaskState, Usage, Visit, WantedStart,
     };
     use serde_json::json;
 
@@ -1026,6 +1038,11 @@ mod tests {
             work: None,
             result: None,
             will_start: false,
+            recovered: Some(Recovered {
+                closed: 6,
+                times: 2,
+                lines: "one".into(),
+            }),
         };
         assert_eq!(
             serde_json::to_value(state).unwrap(),
@@ -1041,7 +1058,8 @@ mod tests {
                 "error": null,
                 "work": null,
                 "result": null,
-                "willStart": false
+                "willStart": false,
+                "recovered": { "closed": 6, "times": 2, "lines": "one" }
             })
         );
         let task = TaskState {
@@ -1096,7 +1114,12 @@ mod tests {
             serde_json::to_value(wanted).unwrap(),
             json!({
                 "server": "mc",
-                "request": { "port": 25570, "allowLowMemory": true, "allowHiddenJava": false }
+                "request": {
+                    "port": 25570,
+                    "allowLowMemory": true,
+                    "allowHiddenJava": false,
+                    "isRetry": false
+                }
             })
         );
         let problem = StartProblem::LowMemory {

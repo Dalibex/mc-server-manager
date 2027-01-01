@@ -1,17 +1,25 @@
 //! The whitelist of a closed server. An open one writes the file by itself, after its own commands.
 
-use std::{io, path::Path};
+use std::{
+    io,
+    path::{Path, PathBuf},
+};
 
 use md5::{Digest, Md5};
 use serde_json::{Value, json};
 
 use crate::{
-    files, players,
+    files,
+    options::old_names,
+    players,
     properties::{self, unescape},
     skins::{Account, is_account_name, plain_uuid},
+    version::numbers,
 };
 
 const FILE: &str = "whitelist.json";
+/// Before 1.7.6.
+pub const OLD_FILE: &str = "white-list.txt";
 
 /// What the files of a server say about somebody who the user wants in the list.
 #[derive(Debug, PartialEq, Eq)]
@@ -94,6 +102,40 @@ pub fn remove(data: &Path, name: &str) -> io::Result<()> {
     write(data, &entries)
 }
 
+/// Before 1.7.6, the list has only names, and nobody has to look for an identifier.
+pub fn is_of_names(version: Option<&str>) -> bool {
+    version.is_some_and(|version| numbers(version)[..] < [1, 7, 6][..])
+}
+
+/// Adds a player to a list of names. The game writes them in small letters, and only finds those.
+pub fn add_name(data: &Path, name: &str) -> io::Result<()> {
+    if !is_account_name(name) {
+        return Err(io::ErrorKind::InvalidInput.into());
+    }
+    let mut names = old_names(&data.join(OLD_FILE))?;
+    if names.iter().any(|other| other.eq_ignore_ascii_case(name)) {
+        return Ok(());
+    }
+    names.push(name.to_ascii_lowercase());
+    write_names(data, &names)
+}
+
+/// Removes a player from a list of names.
+pub fn remove_name(data: &Path, name: &str) -> io::Result<()> {
+    let mut names = old_names(&data.join(OLD_FILE))?;
+    let count = names.len();
+    names.retain(|other| !other.eq_ignore_ascii_case(name));
+    if names.len() == count {
+        return Ok(());
+    }
+    write_names(data, &names)
+}
+
+fn write_names(data: &Path, names: &[String]) -> io::Result<()> {
+    let lines: String = names.iter().map(|name| format!("{name}\n")).collect();
+    files::replace(&place_of(data, OLD_FILE)?, lines)
+}
+
 /// The entries of the list. A missing file is an empty one. A damaged one is an error, so that
 /// nobody overwrites it.
 pub fn read(data: &Path) -> io::Result<Vec<Value>> {
@@ -106,13 +148,16 @@ pub fn read(data: &Path) -> io::Result<Vec<Value>> {
 }
 
 fn write(data: &Path, entries: &[Value]) -> io::Result<()> {
-    let file = data.join(FILE);
-    // A link must stay a link
-    let file = match file.canonicalize() {
-        Err(error) if error.kind() == io::ErrorKind::NotFound => file,
-        found => found?,
-    };
-    files::replace(&file, serde_json::to_vec_pretty(entries)?)
+    files::replace(&place_of(data, FILE)?, serde_json::to_vec_pretty(entries)?)
+}
+
+/// Where a file is. A link must stay a link.
+fn place_of(data: &Path, name: &str) -> io::Result<PathBuf> {
+    let file = data.join(name);
+    match file.canonicalize() {
+        Err(error) if error.kind() == io::ErrorKind::NotFound => Ok(file),
+        found => found,
+    }
 }
 
 /// The account that the server remembers with this name. It only saves a request, so a damaged file
@@ -199,6 +244,31 @@ mod tests {
     const PLAIN_OFFLINE: &str = "b50ad385829d3141a2167e7d7539ba7f";
 
     const TODAY: &str = "20261231";
+
+    #[test]
+    fn a_server_from_before_1_7_6_has_a_list_of_names() {
+        for (version, is_old) in [
+            (Some("1.2.5"), true),
+            (Some("1.7.5"), true),
+            (Some("1.7.6"), false),
+            (Some("1.12.2"), false),
+            (Some("26.4.1"), false),
+            (None, false),
+        ] {
+            assert_eq!(is_of_names(version), is_old, "{version:?}");
+        }
+        let data = Data::new("");
+        let list = || fs::read_to_string(data.0.path().join(OLD_FILE)).unwrap();
+        add_name(data.0.path(), "Notch").unwrap();
+        add_name(data.0.path(), "jeb_").unwrap();
+        add_name(data.0.path(), "NOTCH").unwrap();
+        assert_eq!(list(), "notch\njeb_\n");
+        remove_name(data.0.path(), "Notch").unwrap();
+        remove_name(data.0.path(), "Alex").unwrap();
+        assert_eq!(list(), "jeb_\n");
+        assert!(add_name(data.0.path(), "a\nb").is_err());
+        assert!(!data.0.path().join(FILE).exists());
+    }
 
     struct Data(tempfile::TempDir);
 

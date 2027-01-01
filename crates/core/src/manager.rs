@@ -19,6 +19,7 @@ use crate::{
     compose_options::{self, ComposeOptions},
     console::{self, ConsoleLines, Delays, DockerLog, Log, LogFile, SharedLog},
     crash::{self, CrashReport, Run},
+    detect,
     docker::{self, Container, Docker, DockerUsage},
     files,
     history::{History, UsageHistory, UsagePoint},
@@ -27,6 +28,7 @@ use crate::{
     java_download::{self, Release},
     json_file,
     launch::{self, LaunchOptions},
+    log4shell::Fix,
     network::Listens,
     new_server::{self, Arrived, CreateError, NewServer},
     options::{self, PlayerLists},
@@ -114,6 +116,8 @@ struct Servers {
     stopping: HashMap<PathBuf, Stopping>,
     /// The servers that closed by themselves.
     failures: HashMap<PathBuf, Failure>,
+    /// The ones that the app has started again since then, until the user knows it.
+    recoveries: HashMap<PathBuf, Recovery>,
     /// The errors of the last Docker command.
     errors: HashMap<PathBuf, String>,
     /// When something that the user asked for failed the last time.
@@ -154,6 +158,14 @@ struct Failure {
     run: Run,
 }
 
+/// The last failure of a server that the app has started again.
+struct Recovery {
+    failure: Failure,
+    /// The console of that run.
+    log: Option<SharedLog>,
+    times: u32,
+}
+
 struct Running {
     process: Child,
     started: SystemTime,
@@ -178,6 +190,8 @@ struct Launch {
     port: u16,
     rcon: Option<Rcon>,
     memory_mb: u32,
+    /// The user has not asked for it now.
+    is_alone: bool,
 }
 
 /// A Docker command that runs in another thread.
@@ -289,6 +303,17 @@ pub enum NeedsApp {
     Backups,
 }
 
+/// A server that closed by itself before the app started it again.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct Recovered {
+    /// When the app saw it, in seconds since 1970.
+    pub closed: u64,
+    /// How many times in a row it has closed by itself.
+    pub times: u32,
+    /// The last lines of its console.
+    pub lines: String,
+}
+
 /// What the interface shows for one server.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -306,8 +331,8 @@ pub struct ServerState {
     pub delays: Option<Delays>,
     /// The players whose name the app knows, also one that the last check has missed.
     pub visits: Vec<Visit>,
-    /// A running server does not write its world by itself since a backup. It stays after the user has
-    /// read why.
+    /// A running server does not write its world by itself, since a backup or because somebody told it
+    /// so. It stays after the user has read why.
     pub saving_is_off: bool,
     /// What Docker said when the last action failed.
     pub error: Option<String>,
@@ -315,6 +340,8 @@ pub struct ServerState {
     pub result: Option<WorkResult>,
     /// The app is about to start it again by itself, unless the user stops it.
     pub will_start: bool,
+    /// The app has started it again by itself, and the user has not said yet that they know it.
+    pub recovered: Option<Recovered>,
 }
 
 impl ServerState {
@@ -352,9 +379,18 @@ pub struct StartRequest {
     pub allow_low_memory: bool,
     /// The user knows that the hidden Java process is not this server.
     pub allow_hidden_java: bool,
+    /// The page tries again a start of the app, and the user has not said anything yet.
+    pub is_retry: bool,
     /// Nobody has asked for it now, so it does not change the mind of an app that is about to close.
     #[serde(skip)]
     pub is_automatic: bool,
+}
+
+impl StartRequest {
+    /// Whether the app starts the server, and not the user.
+    fn is_alone(&self) -> bool {
+        self.is_automatic || self.is_retry
+    }
 }
 
 /// What the user has to solve before the server can start.
@@ -391,6 +427,10 @@ pub enum StartProblem {
     LowMemory {
         needed_mb: u32,
         free_mb: u32,
+    },
+    /// The app could not close the Log4Shell hole.
+    Unprotected {
+        reason: String,
     },
 }
 
@@ -678,7 +718,8 @@ impl Manager {
         if lock(&self.servers).exit == Exit::Now {
             return Err(io::Error::other("code:closing"));
         }
-        if !request.is_automatic {
+        // The user starts it now, so the count of its failures begins again
+        if !request.is_alone() {
             lock(&self.servers).on_time.forget_crashes(&server.path);
         }
         let mut monitor = lock(&self.monitor);
@@ -710,8 +751,12 @@ impl Manager {
         if lock(&self.servers).children.contains_key(&server.path) {
             return Ok(Some(StartProblem::AlreadyRunning));
         }
+        // Somebody can have changed the version since the app found the server, and with it the
+        // Java and the protection that it needs
+        let newest = detect::detect(&server.path).filter(|new| new.runtime == Runtime::Native);
+        let server = newest.as_ref().unwrap_or(server);
         let options = self.launch_options(server)?;
-        let Some(arguments) = launch::arguments(&server.path, &options, request.port) else {
+        let Some(arguments) = launch::arguments(server, &options, request.port) else {
             return Ok(Some(StartProblem::NoProgram));
         };
         let Some(java) = &options.java else {
@@ -725,6 +770,13 @@ impl Manager {
         }
         // A restore can have stopped in the middle, with the app or with the computer
         backup::recover(&server.path)?;
+        if let Some(fix) = Fix::for_server(server)
+            && let Err(error) = fix.prepare(&server.path)
+        {
+            return Ok(Some(StartProblem::Unprotected {
+                reason: error.to_string(),
+            }));
+        }
         let mut command = Command::new(&java.program);
         command.args(arguments);
         let launch = Launch {
@@ -732,6 +784,7 @@ impl Manager {
             port: wanted_port(server, request),
             rcon: free_rcon(server),
             memory_mb: options.memory.mb,
+            is_alone: request.is_alone(),
         };
         let mut known = lock(&self.servers);
         known.can_start_for(&server.path, request)?;
@@ -788,14 +841,34 @@ impl Manager {
     /// Asks a server to save its world and close, because the user wants it. `check` tells when it
     /// has closed.
     pub fn stop(&self, server: &Server) -> io::Result<()> {
-        let result = self.begin_stop(server);
-        // The server can be closed already, and the app was about to start it again
-        let will_start = lock(&self.servers).on_time.will_start(&server.path);
-        if result.is_err() && !will_start {
-            return result;
+        self.turn_off(server, || self.begin_stop(server))
+    }
+
+    /// Gives an order of the user that closes a server, and cancels what would start it again.
+    fn turn_off(&self, server: &Server, order: impl FnOnce() -> io::Result<()>) -> io::Result<()> {
+        // Before the order, so that the app cannot start the server in the middle
+        let was_about_to_start = self.cancel_start(server);
+        let Err(error) = order() else {
+            self.leave_off(server);
+            return Ok(());
+        };
+        // The server can have closed by itself since then. A restart that only waits for the players
+        // goes on, because the server is still open.
+        let was_about_to_start = self.cancel_start(server) || was_about_to_start;
+        if was_about_to_start && self.has_closed(server) {
+            return Ok(());
         }
-        self.leave_off(server);
-        Ok(())
+        Err(error)
+    }
+
+    /// Looks at a server that did not accept an order.
+    fn has_closed(&self, server: &Server) -> bool {
+        self.look(&mut lock(&self.monitor), server);
+        let known = lock(&self.servers);
+        let is_starting = known.jobs.get(&server.path).is_some_and(|job| job.is_start);
+        !is_starting
+            && !known.children.contains_key(&server.path)
+            && !known.open.contains_key(&server.path)
     }
 
     fn begin_stop(&self, server: &Server) -> io::Result<()> {
@@ -845,9 +918,7 @@ impl Manager {
     /// Ends the process without saving, after asking the user. Not for a server that another
     /// program started.
     pub fn kill(&self, server: &Server) -> io::Result<()> {
-        self.kill_process(server)?;
-        self.leave_off(server);
-        Ok(())
+        self.turn_off(server, || self.kill_process(server))
     }
 
     fn kill_process(&self, server: &Server) -> io::Result<()> {
@@ -868,18 +939,31 @@ impl Manager {
         }
     }
 
-    /// Why a server closed by itself, or nothing if it did not.
+    /// Why a server closed by itself, or nothing if it did not. It also tells it when the app has
+    /// started the server again, until the user knows it.
     pub fn crash_report(&self, server: &Server) -> Option<CrashReport> {
-        let (run, console) = {
+        let (run, console, is_open) = {
             let known = lock(&self.servers);
-            let failure = known.failures.get(&server.path)?;
-            let log = known.old_logs.get(&server.path);
+            let path = &server.path;
+            let (failure, log, is_open) = match known.failures.get(path) {
+                Some(failure) => (failure, known.old_logs.get(path), false),
+                None => {
+                    let recovery = known.recovery(path)?;
+                    (&recovery.failure, recovery.log.as_ref(), true)
+                }
+            };
             let lines: Option<Vec<String>> =
                 log.map(|log| console::lock(log).iter().map(str::to_owned).collect());
-            (failure.run.clone(), lines.unwrap_or_default())
+            (failure.run.clone(), lines.unwrap_or_default(), is_open)
         };
         // It opens many files, and nothing else may wait for it
-        Some(crash::explain(server, &run, &console))
+        let mut report = crash::explain(server, &run, &console);
+        if is_open {
+            // The server that runs now has saved its world too, and the date of before is lost
+            let noticed = seconds_of(run.noticed);
+            report.saved = report.saved.filter(|saved| *saved <= noticed);
+        }
+        Some(report)
     }
 
     /// Whether a server that is open now could start again, as far as the app knows it before the
@@ -888,7 +972,7 @@ impl Manager {
         match server.runtime {
             Runtime::Native => {
                 let options = self.launch_options(server);
-                options.is_ok_and(|options| is_complete(&server.path, &options))
+                options.is_ok_and(|options| is_complete(server, &options))
             }
             Runtime::Docker => self.docker.check(&server.path).is_ok(),
         }
@@ -1075,6 +1159,9 @@ impl Manager {
     ) -> io::Result<()> {
         let found = {
             let _closed = self.keep_closed(server)?;
+            if whitelist::is_of_names(server.minecraft_version.as_deref()) {
+                return whitelist::add_name(&server.path, name);
+            }
             whitelist::find(&server.path, name, &date_in_name(seconds_since_1970())[..8])?
         };
         let account = match found {
@@ -1090,6 +1177,9 @@ impl Manager {
     /// Only for a closed server without Docker.
     pub fn remove_from_whitelist(&self, server: &Server, name: &str) -> io::Result<()> {
         let _closed = self.keep_closed(server)?;
+        if whitelist::is_of_names(server.minecraft_version.as_deref()) {
+            return whitelist::remove_name(&server.path, name);
+        }
         whitelist::remove(&server.path, name)
     }
 
@@ -1306,8 +1396,19 @@ impl Manager {
         let Some(_turn) = lock(&self.servers).begin_save(&server.path) else {
             return;
         };
+        let process = {
+            let known = lock(&self.servers);
+            known.open.get(&server.path).and_then(|open| open.process)
+        };
+        // All the containers have the same number of process
+        let native = process.filter(|_| server.runtime == Runtime::Native);
+        let is_new_start = *status == Status::Running
+            && native
+                .and_then(started)
+                .is_some_and(|started| !saving_is_off(server, Some(started)));
         // With Docker closed, nobody knows it: on Linux, a container can go on without Docker
-        if matches!(status, Status::Stopped(_)) && !is_docker_closed(status) {
+        let has_closed = matches!(status, Status::Stopped(_)) && !is_docker_closed(status);
+        if has_closed || is_new_start {
             // It saves again when it starts
             let _ = fs::remove_file(marker);
             let mut known = lock(&self.servers);
@@ -1324,7 +1425,6 @@ impl Manager {
                 known.forget_saving_is_off(&server.path);
                 known.warned.retain(|(path, _)| *path != server.path);
             }
-            let process = known.open.get(&server.path).and_then(|open| open.process);
             // Once for each start, because the user can turn it on in the game
             if let Err(error @ WorkError::SavingIsOff(_)) = result
                 && known.warned.insert((server.path.clone(), process))
@@ -1533,6 +1633,11 @@ impl Manager {
         lock(&self.servers).results.remove(&server.path);
     }
 
+    /// The user knows that the app has started the server again.
+    pub fn forget_recovery(&self, server: &Server) {
+        lock(&self.servers).recoveries.remove(&server.path);
+    }
+
     /// Why the app must stay open after its window closes. The servers with Docker continue
     /// without it, but only the app creates its automatic backups.
     pub fn needs_app(&self) -> Option<NeedsApp> {
@@ -1565,6 +1670,7 @@ impl Manager {
             return Err(busy());
         };
         talk.save()
+            .map(drop)
             .map_err(|error| WorkError::CannotSave(error.to_string()))
     }
 
@@ -1825,6 +1931,12 @@ impl Servers {
         result.is_some_and(|result| result.error.is_some())
     }
 
+    /// The last failure of a server that is open because the app has started it again.
+    fn recovery(&self, folder: &Path) -> Option<&Recovery> {
+        self.children.get(folder)?;
+        self.recoveries.get(folder)
+    }
+
     /// The server saves by itself again, so the warning is no longer true.
     fn forget_saving_is_off(&mut self, folder: &Path) {
         let result = self.results.get(folder);
@@ -1986,9 +2098,11 @@ impl Servers {
             status = Status::Stopped(Some(Reason::Closed(failure.lines.clone())));
         }
         // During a backup, the app has turned them off for a moment
+        let child = self.children.get(path);
         let saving_is_off = status == Status::Running
             && !self.work.contains_key(path)
-            && saving_is_off(server, found.usage.map(|usage| usage.started));
+            && (saving_is_off(server, found.usage.map(|usage| usage.started))
+                || child.is_some_and(Running::saves_are_off));
         ServerState {
             status,
             port,
@@ -2005,6 +2119,7 @@ impl Servers {
             work: self.work.get(path).map(Work::state),
             result: self.results.get(path).cloned(),
             will_start: self.on_time.will_start(path),
+            recovered: self.recovery(path).map(Recovery::state),
         }
     }
 
@@ -2111,7 +2226,18 @@ impl Servers {
             console::follow(process.stderr.take(), &log),
         ];
         let input = process.stdin.take().ok_or(io::ErrorKind::BrokenPipe)?;
-        self.failures.remove(folder);
+        let failure = self.failures.remove(folder);
+        if !launch.is_alone {
+            self.recoveries.remove(folder);
+        } else if let Some(failure) = failure {
+            // Nobody has to be there to see it, and a server that runs looks fine
+            let recovery = Recovery {
+                failure,
+                log: self.old_logs.get(folder).cloned(),
+                times: self.on_time.crashes_in_a_row(folder),
+            };
+            self.recoveries.insert(folder.to_owned(), recovery);
+        }
         self.stopping.remove(folder);
         let running = Running {
             process,
@@ -2128,6 +2254,16 @@ impl Servers {
         };
         self.children.insert(folder.to_owned(), running);
         Ok(())
+    }
+}
+
+impl Recovery {
+    fn state(&self) -> Recovered {
+        Recovered {
+            closed: seconds_of(self.failure.run.noticed),
+            times: self.times,
+            lines: self.failure.lines.clone(),
+        }
     }
 }
 
@@ -2231,6 +2367,10 @@ impl Running {
         self.was_ready || console::lock(&self.log).has_loaded
     }
 
+    fn saves_are_off(&self) -> bool {
+        console::lock(&self.log).saves_are_off(Instant::now())
+    }
+
     fn delays(&self) -> Option<Delays> {
         self.tells_delays
             .then(|| console::lock(&self.log).delays(Instant::now()))?
@@ -2262,10 +2402,10 @@ fn wanted_port(server: &Server, request: &StartRequest) -> u16 {
 
 /// Whether the folder of a server has all that a start needs. The rest depends on the other servers
 /// and on the memory of that moment.
-fn is_complete(folder: &Path, options: &LaunchOptions) -> bool {
+fn is_complete(server: &Server, options: &LaunchOptions) -> bool {
     options.java.is_some()
-        && launch::arguments(folder, options, None).is_some()
-        && launch::accepted_eula(folder)
+        && launch::arguments(server, options, None).is_some()
+        && launch::accepted_eula(&server.path)
 }
 
 fn find_problem(
@@ -2290,7 +2430,12 @@ fn find_problem(
         return Some(StartProblem::NeedsEula);
     }
     let port = wanted_port(server, request);
-    if let Some(problem) = port_problem(port, servers, states, is_hidden) {
+    if let Some(mut problem) = port_problem(port, servers, states, is_hidden) {
+        if let StartProblem::PortInUse { free_port, .. } = &mut problem
+            && !launch::takes_a_port(server)
+        {
+            *free_port = None;
+        }
         return Some(problem);
     }
     let needed_mb = options.memory.mb;
@@ -2420,8 +2565,14 @@ fn backups_folder(server: &Server) -> PathBuf {
 }
 
 fn seconds_since_1970() -> u64 {
-    let now = SystemTime::now().duration_since(UNIX_EPOCH);
-    now.unwrap_or_default().as_secs()
+    seconds_of(SystemTime::now())
+}
+
+/// The seconds from 1970 to a moment.
+fn seconds_of(time: SystemTime) -> u64 {
+    time.duration_since(UNIX_EPOCH)
+        .unwrap_or_default()
+        .as_secs()
 }
 
 /// A name that no backup has, even when two are created in the same second.
@@ -2595,11 +2746,16 @@ mod tests {
         }
 
         pub fn spawn(&self, manager: &Manager, port: u16) {
+            self.spawn_for(manager, port, &StartRequest::default());
+        }
+
+        pub fn spawn_for(&self, manager: &Manager, port: u16, request: &StartRequest) {
             let launch = Launch {
                 command: fake_java(self.programs.path()),
                 port,
                 rcon: free_rcon(&self.servers[0]),
                 memory_mb: 1024,
+                is_alone: request.is_alone(),
             };
             let mut known = lock(&manager.servers);
             known.spawn(&self.servers[0].path, launch).unwrap();
@@ -2805,6 +2961,7 @@ mod tests {
             delays: None,
             visits: Vec::new(),
             will_start: false,
+            recovered: None,
         };
         for (status, online, expected) in [
             (Status::Running, Some(3), Some(3)),
@@ -3362,6 +3519,7 @@ mod tests {
             work: None,
             result: None,
             will_start: false,
+            recovered: None,
         };
         let states = [hidden.clone(), hidden];
         let problem = |request: &StartRequest| {
@@ -3860,6 +4018,62 @@ mod tests {
         assert!(!saving_is_off(server, Some(1100)));
         // Nobody knows when a container started
         assert!(saving_is_off(server, None));
+    }
+
+    #[test]
+    fn notices_that_somebody_turned_off_the_saves_in_the_console() {
+        let world = World::new();
+        let server = &world.servers[0];
+        write_world(server, "world");
+        let manager = Manager::default();
+        world.spawn(&manager, world.port);
+        let _answers = Answers::on(&world.listener);
+        until(|| world.first(&manager).status == Status::Running);
+        assert!(!world.first(&manager).saving_is_off);
+        // The order of the user, which the app does not control
+        let talk = lock(&manager.servers).children[&server.path].talk();
+        talk.run("save-off").unwrap();
+        until(|| world.first(&manager).saving_is_off);
+        assert_eq!(world.first(&manager).result, None);
+        // A backup turns them on again at its end
+        manager.back_up(server, false).unwrap();
+        assert!(!world.first(&manager).saving_is_off);
+        until(|| world.first(&manager).result.is_some());
+        assert!(!world.first(&manager).saving_is_off);
+    }
+
+    #[test]
+    fn a_marker_of_an_earlier_start_does_not_warn_without_a_way_to_talk() {
+        let world = World::new();
+        let server = &world.servers[0];
+        let mut java = fake_java(world.programs.path())
+            .current_dir(&server.path)
+            .stdin(Stdio::piped())
+            .stdout(Stdio::null())
+            .spawn()
+            .unwrap();
+        let _answers = Answers::on(&world.listener);
+        let manager = Manager::default();
+        until(|| world.first(&manager).status == Status::Running);
+        assert_eq!(world.first(&manager).control, Control::None);
+        let marker = backups_folder(server).join(MARKER_FILE);
+        files::replace(&marker, "").unwrap();
+        // The app could not turn them on again in this start
+        manager.repair_saving(server, &Status::Running);
+        let state = world.first(&manager);
+        assert!(state.saving_is_off && marker.exists());
+        assert!(state.result.is_some_and(|result| result.error.is_some()));
+
+        // It is from before this start
+        let file = fs::File::options().write(true).open(&marker).unwrap();
+        file.set_modified(UNIX_EPOCH + Duration::from_secs(1000))
+            .unwrap();
+        drop(file);
+        manager.repair_saving(server, &Status::Running);
+        assert!(!marker.exists());
+        assert_eq!(world.first(&manager).result, None);
+        java.kill().unwrap();
+        java.wait().unwrap();
     }
 
     #[test]
@@ -4567,6 +4781,36 @@ mod tests {
     }
 
     #[test]
+    fn a_backup_needs_a_game_that_says_when_the_blocks_are_written() {
+        for (answer, is_good) in [
+            ("Saved the game", true),
+            // 1.12.2, and the ones from 1.6.4 without its text
+            ("Flushing completed|Saved the world", true),
+            ("commands.save.flushEnd|Saved the world", true),
+            // 1.4.7 and 1.2.5
+            ("Saved the world", false),
+            ("Save complete.", false),
+        ] {
+            let world = World::new();
+            let server = &world.servers[0];
+            let manager = Manager::default();
+            world.spawn(&manager, world.port);
+            fs::write(server.path.join("answer"), answer).unwrap();
+            let talk = lock(&manager.servers).children[&server.path].talk();
+            let marker = server.path.join(MARKER_FILE);
+            let mut has_copied = false;
+            let result = talk.while_saved(&marker, || {
+                has_copied = true;
+                Ok(())
+            });
+            let late = WorkError::CannotSave("code:savesLate".into());
+            assert_eq!(result.err(), (!is_good).then_some(late), "{answer}");
+            assert_eq!(has_copied, is_good, "{answer}");
+            assert!(!marker.exists(), "the server saves by itself again");
+        }
+    }
+
+    #[test]
     fn a_backup_does_not_take_the_answer_of_a_save_that_the_user_wrote() {
         let world = World::new();
         let server = &world.servers[0];
@@ -4656,9 +4900,10 @@ mod tests {
         let server = &world.servers[0];
         let marker = server.path.join("backups").join(MARKER_FILE);
         fs::create_dir(server.path.join("backups")).unwrap();
-        fs::write(&marker, "").unwrap();
         let manager = Manager::default();
         world.spawn(&manager, world.port);
+        // The server was already open when the app began that backup
+        fs::write(&marker, "").unwrap();
         world.first(&manager);
         manager.back_up_on_time();
         assert!(marker.exists(), "it does not answer to commands yet");

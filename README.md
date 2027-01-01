@@ -19,7 +19,7 @@ MC Server Manager works with the servers that you already have. Choose the folde
 
 **Run**
 
-- New vanilla servers in one page: name, version, memory and port. The app downloads the game from Mojang and checks it.
+- New vanilla servers in one page, in any version from 1.2.5: name, version, memory and port. The app downloads the game from Mojang and checks it.
 - Start, stop and restart each server with a button. The app saves the world first.
 - Console with search, filters, and the answer to each command.
 - One sentence that says whether a server is doing well, or what needs attention.

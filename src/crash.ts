@@ -14,7 +14,8 @@ export interface CrashTexts {
   place: CrashPlace | null;
 }
 
-export function crashTextsOf(cause: CrashCause): CrashTexts {
+/** With `isOpenAgain`, the app has already started the server again. */
+export function crashTextsOf(cause: CrashCause, isOpenAgain = false): CrashTexts {
   const texts = (place: CrashPlace | null, more: Partial<CrashTexts> = {}): CrashTexts => ({
     title: cause.kind,
     text: cause.kind,
@@ -59,9 +60,13 @@ export function crashTextsOf(cause: CrashCause): CrashTexts {
       return texts("settings");
     case "damagedWorld":
       return texts("backups");
-    case "unknown":
-      if (cause.description === null) return texts("backups");
-      return texts("backups", { text: "described", values: { description: cause.description } });
+    case "unknown": {
+      const { description } = cause;
+      return texts(isOpenAgain ? null : "backups", {
+        ...(isOpenAgain && { step: "ifAgain" }),
+        ...(description !== null && { text: "described", values: { description } }),
+      });
+    }
     case "slowTick":
       if (cause.seconds === null) return texts(null);
       return texts(null, { text: "slowSeconds", values: { seconds: cause.seconds } });

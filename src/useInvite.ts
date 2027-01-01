@@ -29,7 +29,11 @@ export const OUTSIDE_TEXTS = {
   another: "invite.outside.another",
   unsure: "invite.outside.unsure",
   silent: "invite.outside.silent",
+  // Without all the ways to make it work, because of the address where the server listens
+  silentRouter: "invite.outside.silentRouter",
+  silentFirewall: "invite.outside.silentFirewall",
   silentIpv6: "invite.outside.silentIpv6",
+  silentOnly: "invite.outside.silentOnly",
   hidden: "invite.outside.hidden",
   unchecked: "invite.outside.unchecked",
   noInternet: "invite.outside.noInternet",
@@ -122,6 +126,13 @@ export function useInvite(server: () => Server, state: () => ServerState | undef
   const failure = shallowRef<string | null>(null);
   const isRunning = computed(() => state()?.state === "running");
 
+  /** The page only sends the user to what it has. */
+  const silentStep = computed(() => {
+    const hasHamachi = shown.value.includes("hamachi");
+    if (outside.value?.ipv6) return hasHamachi ? "silentIpv6" : "silentOnly";
+    if (hasHamachi) return "silent";
+    return shown.value.includes("router") ? "silentRouter" : "silentFirewall";
+  });
   const step = computed<keyof typeof OUTSIDE_TEXTS>(() => {
     const now = state()?.state;
     if (now === "starting") return "wait";
@@ -130,9 +141,13 @@ export function useInvite(server: () => Server, state: () => ServerState | undef
     if (now === undefined || isLoading.value) return "loading";
     if (addresses.value?.port === null) return "noPort";
     if (isChecking.value) return "checking";
-    if (!outside.value) return "ask";
-    const { result, ipv6 } = outside.value;
-    return result === "silent" && ipv6 ? "silentIpv6" : result;
+    const result = outside.value?.result ?? "ask";
+    return result === "silent" ? silentStep.value : result;
+  });
+  /** The service repeats its last answer for some time, and that only matters while it is bad. */
+  const canBeOld = computed(() => {
+    const isBad = ["silent", "another", "unsure"].includes(outside.value?.result ?? "ask");
+    return isBad && !isChecking.value;
   });
   const hasResult = computed(() => outside.value !== null);
   const canCheck = computed(() => {
@@ -191,6 +206,7 @@ export function useInvite(server: () => Server, state: () => ServerState | undef
     shown,
     reachText,
     step,
+    canBeOld,
     hasResult,
     publicAddress,
     isIpv6,

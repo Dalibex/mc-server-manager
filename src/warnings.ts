@@ -4,6 +4,7 @@ import type { ServerState } from "./api";
 export type Warning =
   | "warning.action"
   | "warning.docker"
+  | "warning.recovered"
   | "warning.savingIsOff"
   | "tray.closedAlone"
   | "tray.backupFailed"
@@ -17,6 +18,7 @@ export function warningsOf(state: ServerState | undefined, hasFailed: boolean): 
   if (!state) return found;
   if (state.error !== null) found.push("warning.docker");
   if (state.state === "stopped" && state.reason?.code === "closed") found.push("tray.closedAlone");
+  if (state.recovered) found.push("warning.recovered");
   const { result } = state;
   // That backup can be good
   if (result?.error?.code === "savingIsOff") found.push("warning.savingIsOff");

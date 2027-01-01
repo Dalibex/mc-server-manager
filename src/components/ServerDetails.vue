@@ -275,6 +275,12 @@ async function goTo(name: (typeof TABS)[number]) {
         </button>
       </div>
       <p v-if="state?.error" role="alert" class="text-warn">{{ t("dockerError") }}</p>
+      <p v-if="server.log4shell === 'open'" class="max-w-prose text-warn">
+        {{ t("log4shell.open", { version: server.minecraftVersion }) }}
+      </p>
+      <p v-else-if="server.log4shell === 'unknown'" class="max-w-prose text-warn">
+        {{ t("log4shell.unknown") }}
+      </p>
       <p v-if="reasonText" class="break-words text-muted select-text">{{ reasonText }}</p>
       <pre
         v-if="dockerLines"
@@ -376,6 +382,7 @@ async function goTo(name: (typeof TABS)[number]) {
           :server="server"
           :lines="crashLines"
           :busy="busy"
+          :will-start="state?.willStart ?? false"
           @go="goTo"
         />
         <ServerHealth
@@ -389,6 +396,7 @@ async function goTo(name: (typeof TABS)[number]) {
           :has-world="times !== null"
           @changed="emit('changed')"
           @gone="heading?.focus({ preventScroll: true })"
+          @go="goTo"
         />
         <ServerUsage
           :key="`usage-${server.path}`"

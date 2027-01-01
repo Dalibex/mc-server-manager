@@ -105,6 +105,13 @@ impl Invitation {
             })
             .collect();
         homes.sort_by_key(|home| Some(home.computer) != way_out);
+        // A cable and Wi-Fi to the same router are one network
+        let mut routers = Vec::new();
+        homes.retain(|home| {
+            let is_new = !routers.contains(&home.router);
+            routers.push(home.router);
+            is_new
+        });
         let hamachi = hamachi_address(adapters).filter(|ip| is_heard(*ip));
         let has_public = |ip: IpAddr| {
             let own = |adapter: &Adapter| matches!(ip, IpAddr::V4(ip) if adapter.has(ip));
@@ -119,9 +126,9 @@ impl Invitation {
             Listens::At(ip) if has_public(ip) => Reach::Outside,
             Listens::At(_) => Reach::Other,
         };
-        let through = adapters
-            .iter()
-            .find(|adapter| way_out.is_some_and(|way_out| adapter.has(way_out)));
+        // Some companies give the public address to the computer itself, through a program too
+        let hidden = way_out.filter(|ip| !is_public(&IpAddr::from(*ip)));
+        let through = hidden.and_then(|ip| adapters.iter().find(|adapter| adapter.has(ip)));
         Self {
             homes,
             hamachi: hamachi.map(|ip| join(ip.into(), port)),
@@ -150,9 +157,9 @@ pub struct Outside {
 #[serde(rename_all = "camelCase")]
 pub enum OutsideResult {
     Answers,
-    /// A server answers at that address, but it does not look like this one.
+    /// A server answers at that address, but it has another version.
     Another,
-    /// A server answers at that address, and the app could not compare it with this one.
+    /// A server answers at that address, and the app cannot tell whether it is this one.
     Unsure,
     Silent,
     /// The server does not answer to the server list, so nobody can check it.
@@ -298,11 +305,12 @@ impl Identity {
         Self {
             version: answer["version"]["name_raw"].as_str().map(plain),
             most_players: answer["players"]["max"].as_u64(),
-            message: answer["motd"]["raw"].as_str().map(plain),
+            message: answer["motd"]["clean"].as_str().map(plain),
         }
     }
 
-    /// Nothing if there is not enough to compare. Two servers often allow the same players.
+    /// Nothing if nobody can tell. Two servers often allow the same players, and a plugin can change
+    /// the message and the maximum of the same server.
     fn is_same(&self, other: &Self) -> Option<bool> {
         fn compare<T: PartialEq>(one: &Option<T>, other: &Option<T>) -> Option<bool> {
             Some(one.as_ref()? == other.as_ref()?)
@@ -310,10 +318,11 @@ impl Identity {
         let version = compare(&self.version, &other.version);
         let players = compare(&self.most_players, &other.most_players);
         let message = compare(&self.message, &other.message);
-        if [version, players, message].contains(&Some(false)) {
-            return Some(false);
+        match version {
+            Some(false) => version,
+            _ if [players, message].contains(&Some(false)) => None,
+            _ => version.or(message),
         }
-        version.or(message)
     }
 }
 
@@ -409,7 +418,7 @@ mod tests {
     const TRACE: &str = "h=one.one.one.one\nip=203.0.113.7\nts=1798749307.000\nwarp=off\n";
     /// From the example of the service, without most of its fields. The game answers the same in
     /// `Answers`.
-    const ONLINE: &str = r#"{"online":true,"host":"203.0.113.7","version":{"name_raw":"1.21.4"},"players":{"online":1,"max":5},"motd":{"raw":"§aFriends"}}"#;
+    const ONLINE: &str = r#"{"online":true,"host":"203.0.113.7","version":{"name_raw":"1.21.4"},"players":{"online":1,"max":5},"motd":{"clean":"Friends"}}"#;
     const OFFLINE: &str =
         r#"{"online":false,"host":"203.0.113.7","eula_blocked":false,"srv_record":null}"#;
 
@@ -582,6 +591,20 @@ mod tests {
 
         let invitation = Invitation::new(Some(25565), EVERYWHERE, &adapters(), Some(WIFI.into()));
         assert_eq!(addresses(&invitation), ["10.0.0.5", "192.168.1.20"]);
+        // The cable and Wi-Fi of one home
+        let mut same = adapters();
+        same[1] = home("Wi-Fi", [192, 168, 1, 30]);
+        for way_out in [CABLE, [192, 168, 1, 30]] {
+            let invitation = Invitation::new(None, EVERYWHERE, &same, Some(way_out.into()));
+            assert_eq!(
+                addresses(&invitation),
+                [Ipv4Addr::from(way_out).to_string()]
+            );
+        }
+        // The server listens only in the other one
+        let listens = Listens::At(IpAddr::from([192, 168, 1, 30]));
+        let invitation = Invitation::new(None, listens, &same, Some(CABLE.into()));
+        assert_eq!(addresses(&invitation), ["192.168.1.30"]);
         // Without internet, the home still works
         let invitation = Invitation::new(None, EVERYWHERE, &adapters(), None);
         assert_eq!(addresses(&invitation), ["10.0.0.5", "192.168.1.20"]);
@@ -602,6 +625,10 @@ mod tests {
         // The card of a mobile network is not a VPN, and neither is what nobody knows
         adapters[0].kind = Kind::Device;
         assert!(!Invitation::new(Some(25565), EVERYWHERE, &adapters, Some(vpn.into())).vpn);
+        // The company of the internet can give the public address to the computer itself
+        let public = [203, 0, 113, 7];
+        adapters.push(virtual_one("PPPoE", public));
+        assert!(!Invitation::new(Some(25565), EVERYWHERE, &adapters, Some(public.into())).vpn);
         let nobody = Some([10, 9, 9, 9].into());
         assert!(!Invitation::new(Some(25565), EVERYWHERE, &adapters, nobody).vpn);
     }
@@ -666,6 +693,11 @@ mod tests {
                 r#"{"online":true,"version":{"name_raw":"1.20.1"},"players":{"max":5}}"#,
                 OutsideResult::Another,
             ),
+            // A plugin can change the message, and also the maximum of players
+            (
+                r#"{"online":true,"version":{"name_raw":"1.21.4"},"players":{"max":5},"motd":{"clean":"Hi"}}"#,
+                OutsideResult::Unsure,
+            ),
             (r#"{"online":true}"#, OutsideResult::Unsure),
         ] {
             let internet = Internet::new((200, TRACE), (200, status));
@@ -701,7 +733,8 @@ mod tests {
             "online": true,
             "version": { "name_raw": "Paper 1.21.4", "protocol": 47 },
             "players": { "online": 4, "max": 20 },
-            "motd": { "raw": "§aMy §lserver§r\n  for friends", "clean": "My server\nfor friends" },
+            // The colors of the service can be in other places
+            "motd": { "raw": "§aMy server§b for", "clean": "My server\nfor friends" },
         }));
         let parts = json!({
             "text": "My ",
@@ -720,11 +753,10 @@ mod tests {
                 Some(true),
             ),
             (game("Paper 1.20.1", 20, parts.clone()), Some(false)),
-            (game("Paper 1.21.4", 10, parts), Some(false)),
-            (
-                game("Paper 1.21.4", 20, json!("A Minecraft Server")),
-                Some(false),
-            ),
+            (game("Paper 1.20.1", 10, json!("Hi")), Some(false)),
+            // The same server can change these two
+            (game("Paper 1.21.4", 10, parts), None),
+            (game("Paper 1.21.4", 20, json!("Hi")), None),
             // Many servers allow 20 players
             (
                 Identity::of_game(&json!({ "players": { "max": 20 } })),

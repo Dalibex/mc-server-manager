@@ -13,7 +13,7 @@ use std::{
 use serde::Serialize;
 
 use crate::{
-    console::{self, SharedLog},
+    console::{self, SAVES_ALREADY_ON, SAVES_OFF, SAVES_ON, SharedLog},
     docker::Docker,
     files,
     rcon::{self, Rcon},
@@ -118,24 +118,34 @@ impl Talk {
     }
 
     /// Writes the whole world to the disk, and returns when it is there.
-    pub fn save(&self) -> io::Result<()> {
+    ///
+    /// Until Minecraft 1.12, another thread can still write the blocks after that answer. From 1.5, the
+    /// game says before it that they are written. The result is whether nobody has to write anything.
+    pub fn save(&self) -> io::Result<bool> {
         const COMMAND: &str = "save-all flush";
-        const SAVED: [&str; 2] = ["Saved the game", "Saved the world"];
+        const NEW: &str = "Saved the game";
+        // The last one is from before Minecraft 1.3
+        const SAVED: [&str; 3] = [NEW, "Saved the world", "Save complete"];
+        const WRITTEN: [&str; 3] = [NEW, "Flushing completed", "commands.save.flushEnd"];
         const FAILED: [&str; 1] = ["Unable to save the game"];
         let failed = || io::Error::other(FAILED[0]);
         let Self::Console { log, .. } = self else {
             // The answer arrives when the world is saved
             let answer = self.run_within(COMMAND, SLOW_SAVE)?;
-            let is_saved = SAVED.iter().any(|text| answer.contains(text));
-            return if is_saved { Ok(()) } else { Err(failed()) };
+            let says = |texts: &[&str]| texts.iter().any(|text| answer.contains(text));
+            return if says(&SAVED) {
+                Ok(says(&WRITTEN))
+            } else {
+                Err(failed())
+            };
         };
         let first = console::lock(log).next();
         self.run(COMMAND)?;
         let start = Instant::now();
         while start.elapsed() < SLOW_SAVE {
             let log = console::lock(log);
-            if log.has_message_since(first, &SAVED) {
-                return Ok(());
+            if log.has_whole_message_since(first, &SAVED) {
+                return Ok(log.has_whole_message_since(first, &WRITTEN));
             }
             if log.has_message_since(first, &FAILED) {
                 return Err(failed());
@@ -193,7 +203,10 @@ impl Talk {
             }
             return Err(cannot_save(error));
         }
-        self.save().map_err(cannot_save)?;
+        if !self.save().map_err(cannot_save)? {
+            // Nobody can tell when the last block is written, and the backup would look good
+            return Err(WorkError::CannotSave("code:savesLate".into()));
+        }
         let result = action();
         saving.is_done = true;
         let was_off = self.turn_saving_on(marker);
@@ -281,13 +294,6 @@ impl Talk {
     /// save has ended then, and nobody takes its answer as the one of the next save.
     fn turn_saving_off(&self) -> io::Result<()> {
         const COMMAND: &str = "save-off";
-        const OFF: [&str; 4] = [
-            "Automatic saving is now disabled",
-            "Saving is already turned off",
-            // Before Minecraft 1.13
-            "Turned off world auto-saving",
-            "Disabled level saving",
-        ];
         let Self::Console { log, .. } = self else {
             return self.run(COMMAND).map(drop);
         };
@@ -297,7 +303,7 @@ impl Talk {
         // A server with other words does not lose its backups because of them
         while start.elapsed() < SLOW_SAVE {
             let log = console::lock(log);
-            if log.has_message_since(first, &OFF) {
+            if log.has_message_since(first, &SAVES_OFF) {
                 break;
             }
             if log.is_closed || log.has_message_since(first, &CLOSING) {
@@ -313,25 +319,18 @@ impl Talk {
     /// whether the server did not save by itself until now.
     fn ask_to_save_again(&self) -> io::Result<bool> {
         const COMMAND: &str = "save-on";
-        const ALREADY_ON: &str = "Saving is already turned on";
-        const ON: [&str; 3] = [
-            "Automatic saving is now enabled",
-            // Before Minecraft 1.13
-            "Turned on world auto-saving",
-            "Enabled level saving",
-        ];
         let Self::Console { log, .. } = self else {
-            return Ok(!self.run(COMMAND)?.contains(ALREADY_ON));
+            return Ok(!self.run(COMMAND)?.contains(SAVES_ALREADY_ON));
         };
         let first = console::lock(log).next();
         self.run(COMMAND)?;
         let start = Instant::now();
         while start.elapsed() < SLOW_COMMAND {
             let log = console::lock(log);
-            if log.has_message_since(first, &ON) {
+            if log.has_message_since(first, &SAVES_ON) {
                 return Ok(true);
             }
-            if log.has_message_since(first, &[ALREADY_ON]) {
+            if log.has_message_since(first, &[SAVES_ALREADY_ON]) {
                 return Ok(false);
             }
             if log.is_closed || log.has_message_since(first, &CLOSING) {

@@ -3,9 +3,9 @@ import type { GameVersions, Proposal } from "./api";
 import { emptyForm, planOf, versionOf, type NewServerForm } from "./newServerForm";
 
 const versions: GameVersions = {
-  newest: "26.4.1",
-  previous: "1.21.11",
-  all: ["26.4.1", "26.4", "1.21.11", "1.18.1"],
+  releases: ["26.4.1", "26.4", "1.21.11", "1.12.2"],
+  snapshots: ["26.5-snapshot-1"],
+  protected: ["1.12.2"],
 };
 const proposal: Proposal = { memoryMb: 4096, totalMb: 32000, port: 25566 };
 const form = (changes: Partial<NewServerForm> = {}) => ({ ...emptyForm(), ...changes });
@@ -13,16 +13,13 @@ const form = (changes: Partial<NewServerForm> = {}) => ({ ...emptyForm(), ...cha
 test("follows the newest version when the list changes", () => {
   expect(versionOf(form(), null)).toBeNull();
   expect(versionOf(form(), versions)).toBe("26.4.1");
-  expect(versionOf(form(), { ...versions, newest: "26.5" })).toBe("26.5");
+  expect(versionOf(form(), { ...versions, releases: ["26.5", "26.4.1"] })).toBe("26.5");
 });
 
-test("each choice gives its version", () => {
-  expect(versionOf(form({ choice: "previous" }), versions)).toBe("1.21.11");
-  expect(versionOf(form({ choice: "previous" }), { ...versions, previous: null })).toBeNull();
-  // The list opens on its first one
-  expect(versionOf(form({ choice: "other" }), versions)).toBe("26.4.1");
-  expect(versionOf(form({ choice: "other", other: "1.18.1" }), versions)).toBe("1.18.1");
-  expect(versionOf(form({ choice: "other", other: "1.8" }), versions)).toBeNull();
+test("a version counts only while Mojang has it", () => {
+  expect(versionOf(form({ version: "1.12.2" }), versions)).toBe("1.12.2");
+  expect(versionOf(form({ version: "26.5-snapshot-1" }), versions)).toBe("26.5-snapshot-1");
+  expect(versionOf(form({ version: "1.1" }), versions)).toBeNull();
 });
 
 test("without a change, the plan has what the app proposes", () => {

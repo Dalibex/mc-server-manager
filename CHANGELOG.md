@@ -14,15 +14,17 @@ This file lists the changes that a user of the app can notice. It follows [Keep 
 - The whitelist of a server without Docker can change while the server is stopped: add and remove players, and turn it on or off.
 - Button that makes a running server read its whitelist again.
 - When a server closes by itself, its page says why if the app knows it, such as a mod that fails or not enough memory, and what you can do. It also says when the world was last saved, and copies a report to ask for help. The app takes out of it the IP addresses, passwords and user names that it recognizes.
-- Create a vanilla server from the app, in any release of Minecraft from 1.18.1. You choose its name, version, memory and port, and accept the EULA. The app downloads the game from Mojang and checks it.
+- Create a vanilla server from the app, in any version that Mojang has for servers: the releases from 1.2.5, and the snapshots after 1.18.1. You choose its name, version, memory and port, and accept the EULA. The app downloads the game from Mojang and checks it.
 - If you have no folder for your servers yet, the app can create one.
+- The app starts the servers from 1.7 to 1.18 with the protection of Mojang against the Log4Shell security hole, also the ones that you already had. With mods or plugins, the app tells you when only the loader can close it.
+- The state, the console, the player lists and the backups of the vanilla servers from before 1.7 work. Before 1.5, the server must be stopped for a backup, because the game does not say when it has written the whole world.
 - The usual options of a server with Docker, such as its memory, players and difficulty, in its settings. The app changes only those values in the Compose file, keeps your comments and saves a copy of the file first. It says which ones it cannot change, and why.
 - When people play on a server: a table with the days and the hours, in the tab of the players. The app measures it while it is open, and the data stays on your computer.
 - The hours of each player on a server, with the time from before you used the app.
 - The summary of a server says at once whether it is doing well, or what needs attention: it runs slowly, it no longer saves its world, or its last backup failed, is old or does not exist. It also says when the last checked backup was, with a button that creates one.
 - The players who are inside are in the summary with their faces, and with how long each one has been playing.
 - Tasks for each server: a restart, a message in the chat or a command, at the hour and on the days that you choose. A restart can warn the players and wait until nobody plays. The app has to be open, or in the hidden icons.
-- Option to start a server again when it closes by itself, without Docker.
+- Option to start a server again when it closes by itself, without Docker. Its summary then says when it closed and why, until you have read it.
 - Button that opens a page to invite friends to a server. It has the address for the people in your home and the one for the people outside, and checks from the internet whether the server answers, only when you ask for it. It explains how to do it with Hamachi or with the router, and says whether the whitelist is on.
 
 ### Changed

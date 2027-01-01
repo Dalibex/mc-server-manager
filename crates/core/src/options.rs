@@ -148,19 +148,48 @@ pub fn is_valid(key: &str, old: &str, value: &str) -> bool {
 
 /// The names in the lists of players. A missing file is an empty list.
 pub fn player_lists(data: &Path) -> io::Result<PlayerLists> {
-    let names = |players: Vec<Value>| {
+    let names = |file: &str, players: Vec<Value>, old_file: &str| -> io::Result<Vec<String>> {
         let mut names: Vec<_> = players
             .iter()
             .filter_map(|player| player["name"].as_str().map(str::to_owned))
             .collect();
+        if !data.join(file).exists() {
+            names = old_names(&data.join(old_file))?;
+        }
         names.sort_by_key(|name| name.to_lowercase());
-        names
+        Ok(names)
     };
     Ok(PlayerLists {
-        whitelist: names(whitelist::read(data)?),
-        operators: names(json_file::load_list(&data.join("ops.json"))?),
-        banned: names(json_file::load_list(&data.join("banned-players.json"))?),
+        whitelist: names(
+            "whitelist.json",
+            whitelist::read(data)?,
+            whitelist::OLD_FILE,
+        )?,
+        operators: names(
+            "ops.json",
+            json_file::load_list(&data.join("ops.json"))?,
+            "ops.txt",
+        )?,
+        banned: names(
+            "banned-players.json",
+            json_file::load_list(&data.join("banned-players.json"))?,
+            "banned-players.txt",
+        )?,
     })
+}
+
+/// Before 1.7.6, each line has a player. In the list of the banned ones, more things go after it.
+pub fn old_names(file: &Path) -> io::Result<Vec<String>> {
+    let bytes = match files::read(file, files::LARGEST) {
+        Err(error) if error.kind() == io::ErrorKind::NotFound => return Ok(Vec::new()),
+        bytes => bytes?,
+    };
+    let text = String::from_utf8_lossy(&bytes);
+    let names = text
+        .lines()
+        .map(|line| line.split('|').next().unwrap_or(line).trim());
+    let names = names.filter(|name| !name.is_empty() && !name.starts_with('#'));
+    Ok(names.map(str::to_owned).collect())
 }
 
 /// Old versions read the file as Latin-1 and new ones as UTF-8. Codes work in all of them.
@@ -361,6 +390,7 @@ mod tests {
         let data = tempfile::tempdir().unwrap();
         let text = r#"[{"uuid":"1","name":"zoe"},{"uuid":"2","name":"Ana","level":4}]"#;
         fs::write(data.path().join("ops.json"), text).unwrap();
+        fs::write(data.path().join("ops.txt"), "Old").unwrap();
         let lists = player_lists(data.path()).unwrap();
         assert_eq!(lists.operators, ["Ana", "zoe"]);
         assert!(lists.whitelist.is_empty());

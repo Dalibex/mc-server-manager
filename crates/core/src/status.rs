@@ -14,7 +14,7 @@ use crate::{
     Runtime, Server,
     docker::{self, Container, Docker},
     network::Listens,
-    ping::{self, Players},
+    ping::{self, Players, Question},
     properties,
 };
 
@@ -110,6 +110,7 @@ struct Door {
     listens: Listens,
     /// With `enable-status=false`, the open port is the only sign.
     hides_status: bool,
+    question: Question,
 }
 
 enum Found {
@@ -475,6 +476,7 @@ fn find_container(server: &Server, containers: &[docker::Container]) -> Found {
                 address: (server.listens.from_here(), port).into(),
                 listens: server.listens,
                 hides_status: false,
+                question: Question::of(server.minecraft_version.as_deref()),
             });
             let (answer, players) = door.map_or((Ready::No, None), Door::ask);
             // The image checks its health every 30 seconds, so the answer can arrive before
@@ -510,6 +512,7 @@ impl Door {
             address: (listens.from_here(), port).into(),
             listens,
             hides_status: properties::hides_status(&text),
+            question: Question::of(server.minecraft_version.as_deref()),
         }
     }
 
@@ -518,7 +521,11 @@ impl Door {
             let is_open = ping::port_is_open(self.address);
             return (if is_open { Ready::Answered } else { Ready::No }, None);
         }
-        match ping::ask(self.address) {
+        let answer = match self.question {
+            Question::Packet => ping::ask(self.address),
+            old => ping::ask_old(self.address, old).map(Some),
+        };
+        match answer {
             Ok(players) => (Ready::Answered, players),
             Err(_) => (Ready::No, None),
         }
@@ -596,7 +603,10 @@ pub(crate) mod tests {
                 }
                 println!("[Server thread/INFO]: <Bob> ]: Saved the game");
                 thread::sleep(Duration::from_millis(200));
-                println!("[Server thread/INFO]: Saved the game");
+                let answer = fs::read_to_string("answer");
+                for text in answer.as_deref().unwrap_or("Saved the game").split('|') {
+                    println!("[Server thread/INFO]: {text}");
+                }
             }
         }
         thread::sleep(Duration::from_millis(300));
@@ -790,7 +800,7 @@ pub(crate) mod tests {
     /// Waits for a program that needs time on a busy computer. With all the tests at once, Windows
     /// needs some seconds only to open the first one.
     pub(crate) fn until(mut done: impl FnMut() -> bool) {
-        for _ in 0..200 {
+        for _ in 0..600 {
             if done() {
                 return;
             }
@@ -942,6 +952,7 @@ pub(crate) mod tests {
             address: ([127, 0, 0, 1], 25565).into(),
             listens: Listens::Everywhere,
             hides_status: false,
+            question: Question::default(),
         });
         let process = |ready| Found::Process {
             id: 1,

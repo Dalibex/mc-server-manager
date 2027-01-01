@@ -206,7 +206,7 @@ fn data_folder(service: &Yaml) -> Option<String> {
 /// The port of this computer for the server, and the address where Docker opens it. It reads both
 /// forms of `ports`. The short one is: `"host:container"` or `"ip:host:container"`.
 fn published(service: &Yaml) -> Option<(u16, Listens)> {
-    service["ports"].as_vec()?.iter().find_map(|port| {
+    let all = service["ports"].as_vec()?.iter().filter_map(|port| {
         if scalar(&port["target"]).as_deref() == Some(SERVER_PORT) {
             let listens = Listens::of(scalar(&port["host_ip"]).as_deref());
             return Some((scalar(&port["published"])?.parse().ok()?, listens));
@@ -221,7 +221,15 @@ fn published(service: &Yaml) -> Option<(u16, Listens)> {
             None => (None, host),
         };
         Some((port.parse().ok()?, Listens::of(ip)))
-    })
+    });
+    let all: Vec<_> = all.collect();
+    let (port, listens) = *all.first()?;
+    // Another port only matters when somebody cannot use this one
+    let agrees = |&(other, at): &(u16, Listens)| {
+        at == listens || (other != port && listens == Listens::Everywhere)
+    };
+    let is_clear = all.iter().all(agrees);
+    Some((port, if is_clear { listens } else { Listens::Unknown }))
 }
 
 #[cfg(test)]
@@ -283,6 +291,35 @@ services:
             let service = minecraft_service(&text).unwrap().unwrap();
             let found = (service.port, service.listens);
             assert_eq!(found, (Some(25570), expected), "{port}");
+        }
+    }
+
+    #[test]
+    fn reads_every_address_where_docker_opens_the_port() {
+        for (ports, expected) in [
+            ("'25570:25565', '[::]:25570:25565'", Listens::Everywhere),
+            (
+                "'127.0.0.1:25570:25565', '192.168.1.20:25570:25565'",
+                Listens::Unknown,
+            ),
+            (
+                "'127.0.0.1:25570:25565', { target: 25565, published: 25570, host_ip: 10.0.0.5 }",
+                Listens::Unknown,
+            ),
+            // The other port has nothing to do with this one
+            ("'25570:25565', '127.0.0.1:8100:8100'", Listens::Everywhere),
+            (
+                "'25570:25565', '127.0.0.1:25571:25565'",
+                Listens::Everywhere,
+            ),
+            // Somebody can still join through the other one
+            ("'127.0.0.1:25570:25565', '25571:25565'", Listens::Unknown),
+        ] {
+            let text =
+                format!("services: {{ mc: {{ image: itzg/minecraft-server, ports: [{ports}] }} }}");
+            let service = minecraft_service(&text).unwrap().unwrap();
+            let found = (service.port, service.listens);
+            assert_eq!(found, (Some(25570), expected), "{ports}");
         }
     }
 

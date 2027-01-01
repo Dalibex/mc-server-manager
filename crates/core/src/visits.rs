@@ -73,6 +73,8 @@ impl Visits {
                 self.look(names, online, now);
             }
             (Status::Stopped(None), _) => {
+                // The next one is another start, and the app already knows that nobody is inside
+                self.process = None;
                 self.players.clear();
                 self.complete = Some(now);
             }
@@ -221,7 +223,7 @@ mod tests {
         assert_eq!(list(&visits), [seen("Ana", 1600)]);
 
         // Another start, with the same player
-        visits.check(&Status::Starting, Some(1), None, 1602);
+        visits.check(&Status::Starting, Some(2), None, 1602);
         answers(&mut visits, &["Ana"], 1, 1604);
         assert_eq!(list(&visits), [seen("Ana", 1604)]);
 
@@ -232,6 +234,24 @@ mod tests {
         visits.check(&Status::Starting, Some(1), None, 1802);
         answers(&mut visits, &["Ana"], 13, 1804);
         assert_eq!(list(&visits), [at_least("Ana", 1804)]);
+    }
+
+    #[test]
+    fn a_server_that_was_stopped_for_an_hour_opens_empty() {
+        let ana = Players {
+            online: 1,
+            max: 20,
+            names: vec!["Ana".into()],
+        };
+        let mut visits = Visits::default();
+        visits.check(&Status::Stopped(None), None, None, 1000);
+        visits.check(&Status::Running, Some(1), Some(&ana), 1060);
+        for now in (1120..5000).step_by(60) {
+            visits.check(&Status::Stopped(None), None, None, now);
+        }
+        // It opens between two looks
+        visits.check(&Status::Running, Some(2), Some(&ana), 5010);
+        assert_eq!(list(&visits), [seen("Ana", 5010)]);
     }
 
     #[test]

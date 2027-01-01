@@ -18,14 +18,15 @@ type Trouble =
 /** The first one is the title: what can lose the world, what the players notice, and then the rest. */
 const ORDER: Record<Trouble, number> = {
   "warning.savingIsOff": 0,
-  "health.slow": 1,
-  "health.cannotBackUp": 2,
-  "tray.backupFailed": 3,
-  "health.noBackup": 4,
-  "health.oldBackup": 5,
-  "tray.restoreFailed": 6,
-  "warning.docker": 7,
-  "warning.action": 8,
+  "warning.recovered": 1,
+  "health.slow": 2,
+  "health.cannotBackUp": 3,
+  "tray.backupFailed": 4,
+  "health.noBackup": 5,
+  "health.oldBackup": 6,
+  "tray.restoreFailed": 7,
+  "warning.docker": 8,
+  "warning.action": 9,
 };
 /** The other ones already have their text above, or end with the server. */
 const ALSO_STOPPED: readonly Trouble[] = [
@@ -38,12 +39,14 @@ const ALSO_STOPPED: readonly Trouble[] = [
 /** One short delay can come from anything, such as a backup. */
 const MANY_DELAYS = 2;
 const LONG_DELAY = 10_000;
+/** How long a world can run after its last backup. */
 const OLD_BACKUP = 7 * 24 * 3_600_000;
 
 /** Something that the card says, by the name of its text. The time is in milliseconds. */
 export type Sentence =
   | { name: Exclude<Trouble, "health.oldBackup"> }
-  | { name: "health.good" | "health.isOn" | "health.noDelays" | "health.turnSavingOn" }
+  | { name: "health.good" | "health.isOn" | "health.noDelays" }
+  | { name: "health.turnSavingOn" | "health.restartToSave" }
   | { name: "health.delays" | "health.oldDelays" | "health.longDelay"; count: number }
   | {
       name: "health.oldBackup" | "health.backup" | "health.newerBackup" | "health.otherBackup";
@@ -73,6 +76,8 @@ interface Known {
   hasWorld: boolean;
   /** The user has just asked for a backup, and it could not begin. */
   cannotBackUp: boolean;
+  /** They count minutes with players, so an old one only means that nobody has played. */
+  hasAutomaticBackups: boolean;
 }
 
 const timeOf = ({ modified }: Backup) => modified * 1000;
@@ -103,14 +108,17 @@ function backupFacts(backups: readonly Backup[], isOld: boolean): Sentence[] {
 }
 
 /** Whether a server is doing well, which needs a proof of each thing. It is null when there is nothing
- * to say: a stopped server where nothing needs attention, or one that says why it closed by itself, or
- * that is changing. */
+ * to say: a stopped server where nothing needs attention, or one that says why it closed by itself.
+ * While a server is changing, it only says what has already happened. */
 export function healthOf(known: Known): Health | null {
   const { server, state, backups, now, closed, hasFailed, hasWorld, cannotBackUp } = known;
   const isRunning = state.state === "running";
   if (!isRunning && (state.state !== "stopped" || state.reason?.code === "closed")) {
-    const title = { name: "health.cannotBackUp" } as const;
-    return cannotBackUp ? { mood: "bad", title, others: [], facts: [] } : null;
+    const [title, ...others]: Sentence[] = [
+      ...(state.recovered ? [{ name: "warning.recovered" } as const] : []),
+      ...(cannotBackUp ? [{ name: "health.cannotBackUp" } as const] : []),
+    ];
+    return title ? { mood: "bad", title, others, facts: [] } : null;
   }
   const delays = isRunning ? state.delays : null;
   const checked = backups?.find(isCheckedBackup);
@@ -128,8 +136,11 @@ export function healthOf(known: Known): Health | null {
   if (backups?.length === 0 && server.data !== null && (isRunning || hasWorld)) {
     found.add("health.noBackup");
   }
-  const hasRunSince = checked && (isRunning || (closed !== null && closed > timeOf(checked)));
-  if (hasRunSince && now - timeOf(checked) > OLD_BACKUP) found.add("health.oldBackup");
+  // The world does not change while the server is off
+  const lastRun = isRunning ? now : closed;
+  if (checked && lastRun !== null && !known.hasAutomaticBackups) {
+    if (lastRun - timeOf(checked) > OLD_BACKUP) found.add("health.oldBackup");
+  }
 
   const troubles = [...found]
     .filter((name) => isRunning || ALSO_STOPPED.includes(name))
@@ -138,10 +149,10 @@ export function healthOf(known: Known): Health | null {
       if (name !== "health.oldBackup") return { name };
       return { name, time: checked ? timeOf(checked) : now };
     });
+  // Without a way to send commands, the app has no console for this server
+  const wayToSave = state.control === "none" ? "health.restartToSave" : "health.turnSavingOn";
   const facts: Sentence[] = [
-    ...(found.has("warning.savingIsOff") && isRunning
-      ? [{ name: "health.turnSavingOn" } as const]
-      : []),
+    ...(found.has("warning.savingIsOff") && isRunning ? [{ name: wayToSave } as const] : []),
     ...delayFacts(delays),
     ...backupFacts(backups ?? [], found.has("health.oldBackup")),
   ];

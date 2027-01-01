@@ -29,6 +29,7 @@ export function useStates(servers: Readonly<Ref<Server[]>>, isNeeded: Readonly<R
         work: null,
         result: null,
         willStart: false,
+        recovered: null,
       }));
     }
     // The list can change while the answer arrives

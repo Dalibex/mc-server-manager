@@ -18,7 +18,8 @@ use crate::{
     download::{self, STALL_LIMIT, hex, is_plain_path},
     files,
     launch::{self, LaunchChanges},
-    options, properties,
+    log4shell::Fix,
+    old_games, options, properties,
     version::numbers,
 };
 
@@ -30,8 +31,9 @@ const SITES: [&str; 3] = [
     "https://launcher.mojang.com/",
 ];
 const USER_AGENT: &str = "minecraft-server-downloader";
-/// The older ones have the Log4Shell hole: a player can run programs on this computer from the chat.
-const OLDEST: [u64; 3] = [1, 18, 1];
+/// The first test version that needs nothing against the Log4Shell hole is newer than 1.18.1. The app
+/// knows how to protect the releases, but not the test versions before it.
+const SAFE_SNAPSHOTS: &str = "2021-12-10T08:23:00+00:00";
 /// Much more than the lists of versions and the game have today.
 const LARGEST_LIST: u64 = 8 << 20;
 const LARGEST_GAME: u64 = 512 << 20;
@@ -60,14 +62,14 @@ pub struct Arrived {
     pub size: u64,
 }
 
-/// The versions of the game that the app offers.
+/// The versions of the game that the app offers, from the newest one to the oldest one.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 pub struct GameVersions {
-    pub newest: String,
-    /// The newest one of the family before it, such as 1.21.11 when the newest one is 26.4.1.
-    pub previous: Option<String>,
-    /// From the newest one to the oldest one.
-    pub all: Vec<String>,
+    pub releases: Vec<String>,
+    /// The test versions.
+    pub snapshots: Vec<String>,
+    /// The ones with the Log4Shell hole, which the app closes when it starts the server.
+    pub protected: Vec<String>,
 }
 
 /// Why a name cannot be the one of a server. The rules are the same on both systems, so that a
@@ -199,21 +201,37 @@ struct Version {
     /// The file that says where the game is, and its SHA-1.
     url: String,
     sha1: String,
+    #[serde(rename = "releaseTime")]
+    time: String,
 }
 
 impl Version {
+    fn is_snapshot(&self) -> bool {
+        self.kind == "snapshot"
+    }
+
     fn is_offered(&self) -> bool {
         // It becomes the name of a folder
-        let is_plain = self.id.len() <= 20
-            && self
-                .id
-                .split('.')
-                .all(|part| !part.is_empty() && part.bytes().all(|letter| letter.is_ascii_digit()));
-        self.kind == "release" && is_plain && numbers(&self.id) >= OLDEST.to_vec()
+        let is_plain = self.id.len() <= 40
+            && self.id.split('.').all(|part| {
+                let mut letters = part.bytes();
+                letters
+                    .next()
+                    .is_some_and(|letter| letter.is_ascii_alphanumeric())
+                    && letters
+                        .all(|letter| letter.is_ascii_alphanumeric() || b"-_".contains(&letter))
+            });
+        let is_kind = match self.kind.as_str() {
+            // Mojang has no server file for the ones before
+            "release" => numbers(&self.id) >= vec![1, 2, 5],
+            "snapshot" => *self.time > *SAFE_SNAPSHOTS,
+            _ => false,
+        };
+        is_plain && is_kind
     }
 }
 
-/// The ones that the app offers, the newest one first.
+/// The ones that the app offers.
 fn offered(site: &impl Site) -> Result<Vec<Version>, CreateError> {
     #[derive(Deserialize)]
     struct Manifest {
@@ -222,28 +240,26 @@ fn offered(site: &impl Site) -> Result<Vec<Version>, CreateError> {
     let json = site.read(MANIFEST).map_err(no_answer)?;
     let mut versions = read_list::<Manifest>(&json)?.versions;
     versions.retain(Version::is_offered);
-    // The list goes by date, and an old family can have a correction after a newer one
-    versions.sort_by_cached_key(|version| Reverse(numbers(&version.id)));
     Ok(versions)
 }
 
-/// The numbers that a family of versions shares. Until 1.21 they were two. Since 26.1, the first one
-/// is the year.
-fn family(version: &str) -> Vec<u64> {
-    let mut all = numbers(version);
-    all.truncate(if all.first() == Some(&1) { 2 } else { 1 });
-    all
-}
-
 fn choose(versions: Vec<Version>) -> Result<GameVersions, CreateError> {
-    let all: Vec<String> = versions.into_iter().map(|version| version.id).collect();
-    let newest = all.first().cloned().ok_or_else(|| damaged("no versions"))?;
-    let mut others = all.iter();
-    let previous = others.find(|version| family(version) != family(&newest));
+    let (mut snapshots, mut releases): (Vec<_>, Vec<_>) =
+        versions.into_iter().partition(Version::is_snapshot);
+    if releases.is_empty() {
+        return Err(damaged("no versions"));
+    }
+    // By date, an old family can have a correction after a newer one
+    releases.sort_by_cached_key(|version| Reverse(numbers(&version.id)));
+    // Their names do not say their order
+    snapshots.sort_by(|one, other| other.time.cmp(&one.time));
+    let names = |list: Vec<Version>| -> Vec<_> { list.into_iter().map(|one| one.id).collect() };
+    let releases = names(releases);
+    let protected = releases.iter().filter(|id| Fix::of(id).is_some());
     Ok(GameVersions {
-        previous: previous.cloned(),
-        newest,
-        all,
+        protected: protected.cloned().collect(),
+        releases,
+        snapshots: names(snapshots),
     })
 }
 
@@ -282,6 +298,12 @@ fn find_game(site: &impl Site, version: &str) -> Result<Game, CreateError> {
     check_link(&game.url)?;
     if game.size > LARGEST_GAME {
         return Err(damaged("the game is too large"));
+    }
+    // The app must recognize this file each time that it starts the server, to protect it
+    if old_games::is_old(&version.id)
+        && old_games::with_size(game.size) != Some(version.id.as_str())
+    {
+        return Err(damaged("the app does not know this file of an old version"));
     }
     Ok(game)
 }
@@ -407,7 +429,10 @@ fn build(
     check_cancel()?;
     // The game keeps its own files here. Until then, it tells the app which version this is, and so
     // which Java it needs. Only a version of the list can be the name of a folder.
-    fs::create_dir_all(folder.join("versions").join(&plan.version))?;
+    // An old one never uses it, and the app knows its file.
+    if !old_games::is_old(&plan.version) {
+        fs::create_dir_all(folder.join("versions").join(&plan.version))?;
+    }
 
     let size = game.size;
     progress(Arrived { done: 0, size });
@@ -525,6 +550,7 @@ mod tests {
     /// A site of Mojang without internet. It has one version, and the game can be another one than
     /// it announces.
     struct Fake {
+        id: String,
         details_link: String,
         details_sha1: Option<String>,
         game: serde_json::Value,
@@ -539,6 +565,7 @@ mod tests {
     impl Default for Fake {
         fn default() -> Self {
             Self {
+                id: "26.4.1".into(),
                 details_link: "https://piston-meta.mojang.com/v1/packages/a/26.4.1.json".into(),
                 details_sha1: None,
                 game: json!({
@@ -579,8 +606,9 @@ mod tests {
             }
             let sha1 = hex(&Sha1::digest(self.details()));
             let version = json!({
-                "id": "26.4.1",
+                "id": self.id,
                 "type": "release",
+                "releaseTime": "2026-12-01T10:00:00+00:00",
                 "url": self.details_link,
                 "sha1": self.details_sha1.as_ref().unwrap_or(&sha1),
             });
@@ -1174,8 +1202,8 @@ mod tests {
         }
     }
 
-    /// In the order of the real list, which goes by date.
-    fn versions_of(list: &[(&str, &str)]) -> Result<GameVersions, CreateError> {
+    /// In the order of the real list, which goes by date. With a third one, it says the year.
+    fn versions_of(list: &[(&str, &str, u32)]) -> Result<GameVersions, CreateError> {
         struct List(Vec<u8>);
         impl Site for List {
             fn read(&self, _: &str) -> io::Result<Vec<u8>> {
@@ -1187,61 +1215,65 @@ mod tests {
         }
         let versions: Vec<_> = list
             .iter()
-            .map(|(id, kind)| json!({ "id": id, "type": kind, "url": "", "sha1": "" }))
+            .map(|(id, kind, year)| {
+                let time = format!("{year}-06-01T10:00:00+00:00");
+                json!({ "id": id, "type": kind, "url": "", "sha1": "", "releaseTime": time })
+            })
             .collect();
         let json = json!({ "latest": {}, "versions": versions }).to_string();
         choose(offered(&List(json.into_bytes()))?)
     }
 
     #[test]
-    fn offers_the_releases_without_the_log4shell_hole() {
+    fn offers_what_mojang_has_for_servers() {
         let found = versions_of(&[
-            ("1.21.12", "release"),
-            ("26.5-snapshot-1", "snapshot"),
-            ("26.5", "snapshot"),
-            ("26.4.1", "release"),
-            ("26.4", "release"),
-            ("26.1", "release"),
-            ("1.21.11", "release"),
-            ("1.21.9", "release"),
-            ("1.20.6", "release"),
-            ("1.18.2", "release"),
-            ("1.18.1", "release"),
-            ("1.18", "release"),
-            ("1.17.1", "release"),
-            ("1.8.9", "release"),
-            ("../1.21", "release"),
-            ("1..21", "release"),
-            ("b1.7.3", "old_beta"),
+            ("1.21.12", "release", 2027),
+            ("26.5-snapshot-2", "snapshot", 2026),
+            ("26.4.1", "release", 2026),
+            ("26.4-rc-1", "snapshot", 2025),
+            ("1.21.11", "release", 2025),
+            ("24w14potato", "snapshot", 2024),
+            ("1.18.1", "release", 2021),
+            ("21w44a", "snapshot", 2021),
+            ("1.12.2", "release", 2017),
+            ("1.2.5", "release", 2012),
+            ("1.2.4", "release", 2012),
+            ("../1.21", "release", 2025),
+            ("1..21", "release", 2025),
+            ("1.21.", "release", 2025),
+            ("a/b", "snapshot", 2025),
+            ("..", "snapshot", 2025),
+            ("-Dx", "snapshot", 2025),
+            ("b1.7.3", "old_beta", 2011),
         ])
         .unwrap();
-        assert_eq!(found.newest, "26.4.1");
-        assert_eq!(found.previous.as_deref(), Some("1.21.12"));
         assert_eq!(
-            found.all,
-            [
-                "26.4.1", "26.4", "26.1", "1.21.12", "1.21.11", "1.21.9", "1.20.6", "1.18.2",
-                "1.18.1"
-            ]
+            found.releases,
+            ["26.4.1", "1.21.12", "1.21.11", "1.18.1", "1.12.2", "1.2.5"]
         );
+        assert_eq!(
+            found.snapshots,
+            ["26.5-snapshot-2", "26.4-rc-1", "24w14potato"]
+        );
+        assert_eq!(found.protected, ["1.12.2"]);
+        assert!(is_damaged(&versions_of(&[]).unwrap_err(), "no versions"));
     }
 
     #[test]
-    fn knows_the_family_of_a_version() {
-        let previous = |list: &[&str]| {
-            let list: Vec<_> = list.iter().map(|id| (*id, "release")).collect();
-            versions_of(&list).unwrap().previous
+    fn an_old_version_is_only_the_file_that_the_app_can_protect() {
+        let game = |id: &str, size: u64| {
+            let mut site = Fake {
+                id: id.to_owned(),
+                ..Default::default()
+            };
+            site.game["size"] = size.into();
+            find_game(&site, id).map(|game| game.size)
         };
-        assert_eq!(
-            previous(&["27.1", "26.10.2", "26.9"]).as_deref(),
-            Some("26.10.2")
-        );
-        assert_eq!(
-            previous(&["1.21.11", "1.21", "1.20.6"]).as_deref(),
-            Some("1.20.6")
-        );
-        assert_eq!(previous(&["26.4.1", "26.4"]), None);
-        assert!(is_damaged(&versions_of(&[]).unwrap_err(), "no versions"));
+        assert_eq!(game("1.12.2", 30_222_121).unwrap(), 30_222_121);
+        let error = game("1.12.2", 30_222_122).unwrap_err();
+        assert!(is_damaged(&error, "does not know"));
+        assert!(game("1.18.1", 5).is_ok());
+        assert!(game("24w14a", 5).is_ok());
     }
 
     /// `src/api.ts` repeats these shapes by hand.
@@ -1300,10 +1332,10 @@ mod tests {
     fn downloads_the_newest_version() {
         let root = tempfile::tempdir().unwrap();
         let versions = game_versions().unwrap();
-        println!("{} {:?}", versions.newest, versions.previous);
-        println!("{} versions: {:?}", versions.all.len(), versions.all);
+        println!("{:?}", versions);
+        let newest = versions.releases[0].clone();
         let plan = NewServer {
-            version: versions.newest.clone(),
+            version: newest.clone(),
             ..plan("Real")
         };
         let mut last = Arrived { done: 0, size: 0 };
@@ -1329,7 +1361,7 @@ mod tests {
         );
         println!("{}", text("version.json"));
         let server = scan(root.path()).unwrap().remove(0);
-        assert_eq!(server.minecraft_version, Some(versions.newest));
+        assert_eq!(server.minecraft_version, Some(newest));
         assert_eq!(names(root.path()), ["Real"]);
     }
 }
