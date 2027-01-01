@@ -141,7 +141,7 @@ fn choose_folder(
     let folder = folder.into_path().map_err(|e| e.to_string())?;
     // Something can have begun while the user was choosing
     check_folder_can_change(&manager)?;
-    use_folder(&app, &known, folder).map(Some)
+    use_folder(&app, &manager, &known, folder).map(Some)
 }
 
 fn check_folder_can_change(manager: &Manager) -> Result<(), String> {
@@ -152,12 +152,18 @@ fn check_folder_can_change(manager: &Manager) -> Result<(), String> {
     Ok(())
 }
 
-fn use_folder(app: &AppHandle, known: &Known, folder: PathBuf) -> Result<Chosen, String> {
+fn use_folder(
+    app: &AppHandle,
+    manager: &Manager,
+    known: &Known,
+    folder: PathBuf,
+) -> Result<Chosen, String> {
     let servers = mcsm_core::scan(&folder).map_err(explain)?;
     change_settings(app, |settings| {
         settings.servers_folder = Some(folder.clone());
     })?;
     known.replace(&servers);
+    manager.set_servers(&servers);
     Ok(Chosen { folder, servers })
 }
 
@@ -177,18 +183,23 @@ fn create_servers_folder(
 ) -> Result<Chosen, String> {
     check_folder_can_change(&manager)?;
     let folder = mcsm_core::create_servers_folder(place).map_err(explain)?;
-    use_folder(&app, &known, folder)
+    use_folder(&app, &manager, &known, folder)
 }
 
 /// Looks for the servers in the folder of the settings.
 #[tauri::command(async)]
-fn list_servers(app: AppHandle, known: State<'_, Known>) -> Result<Vec<Server>, String> {
+fn list_servers(
+    app: AppHandle,
+    manager: State<'_, Manager>,
+    known: State<'_, Known>,
+) -> Result<Vec<Server>, String> {
     let settings: Settings = json_file::load(&settings_file(&app)?).map_err(explain)?;
     let servers = match settings.servers_folder {
         Some(folder) => mcsm_core::scan(&folder).map_err(explain)?,
         None => Vec::new(),
     };
     known.replace(&servers);
+    manager.set_servers(&servers);
     Ok(servers)
 }
 

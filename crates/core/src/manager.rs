@@ -616,6 +616,12 @@ impl Manager {
         let _ = self.usage_file.set(file);
     }
 
+    /// The servers that there are now. Nobody asks for the states of an empty list, and the tasks and
+    /// the backups of the ones before would go on.
+    pub fn set_servers(&self, servers: &[Server]) {
+        lock(&self.servers).list = servers.to_vec();
+    }
+
     pub fn save_usage(&self) -> io::Result<()> {
         let Some(file) = self.usage_file.get() else {
             return Ok(());
